@@ -1,6 +1,7 @@
 // Price compare page: static files plus a small JSON/NDJSON API on top of the retail module.
 // Everything here sits behind Cloudflare Access (JWT checked on every request).
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import { gtin14 } from './retail-page.mjs';
 import { createAccessVerifier } from './access.mjs';
 import {
@@ -34,6 +35,21 @@ export function createUi({ ui, upstream, log, now = Date.now, fetchImpl, dir = n
   const loadFile = (name) => {
     if (!files.has(name)) { try { files.set(name, fs.readFileSync(new URL(name, dir))); } catch { files.set(name, null); } }
     return files.get(name);
+  };
+  // index.html refers to the script and stylesheet with a content hash, so a browser or edge cache
+  // can never pair a new page with an old script after an update.
+  const loadIndex = () => {
+    if (!files.has('#index')) {
+      let html = loadFile('index.html');
+      if (html) {
+        html = html.toString('utf8').replace(/(["'])\/ui\/(app\.js|app\.css|icon\.svg)\1/g, (m, q, f) => {
+          const b = loadFile(f);
+          return b ? `${q}/ui/${f}?v=${createHash('sha256').update(b).digest('hex').slice(0, 12)}${q}` : m;
+        });
+      }
+      files.set('#index', html);
+    }
+    return files.get('#index');
   };
 
   const hits = []; // request timestamps within the last minute
@@ -184,7 +200,7 @@ export function createUi({ ui, upstream, log, now = Date.now, fetchImpl, dir = n
     const p = url.pathname;
     const st = STATIC[p];
     if (st) {
-      const body = loadFile(st[0]);
+      const body = st[0] === 'index.html' ? loadIndex() : loadFile(st[0]);
       if (!body) return plain(res, 404, 'not found');
       return send(res, 200, body, st[1], { 'cache-control': 'no-cache' });
     }
