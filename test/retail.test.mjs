@@ -105,7 +105,7 @@ test('built code compiles and embeds hostile values only as data', async () => {
   const urls = [];
   const ctx = {
     request: { get: async (u) => { urls.push(u); return { status: () => 200, text: async () => '{"products":[]}' }; } },
-    newPage: async () => ({ close: async () => {} }),
+    newPage: async () => ({ route: async () => {}, close: async () => {} }),
   };
   const out = await runCode(code, { context: () => ctx });
   assert.equal(out.sites.power.status, 'not_found');
@@ -145,6 +145,7 @@ test('one hanging site times out, the rest come back, every tab is closed', asyn
     newPage: async () => {
       const id = n++;
       return {
+        route: async () => {},
         goto: () => new Promise(() => {}), // never resolves: a hung navigation
         url: () => 'about:blank',
         title: async () => '',
@@ -168,7 +169,7 @@ test('one hanging site times out, the rest come back, every tab is closed', asyn
 });
 
 test('blocked and error statuses are classified', async () => {
-  const mk = (get) => ({ request: { get }, newPage: async () => ({ close: async () => {} }) });
+  const mk = (get) => ({ request: { get }, newPage: async () => ({ route: async () => {}, close: async () => {} }) });
   const base = { sites: ['power'], kind: 'id', value: '1478246', need: 'basic', prisjakt: false, perSiteMs: 1000, totalMs: 2000 };
   let o = await retailMain({ context: () => mk(async () => ({ status: () => 403, text: async () => '' })) }, base);
   assert.equal(o.sites.power.status, 'blocked');
@@ -559,7 +560,7 @@ test('an EAN given as UPC-A matches a shop that stores it as 13 digits with a le
           : `<html><script type="application/ld+json">${JSON.stringify(ld)}</script></html>`),
       }),
     },
-    newPage: async () => ({ close: async () => {} }),
+    newPage: async () => ({ route: async () => {}, close: async () => {} }),
   };
   const g = checkGtin('036000291452');
   const P = { sites: ['power'], kind: 'ean', value: g.search, g14: g.g14, need: 'basic', prisjakt: false, perSiteMs: 2000, totalMs: 4000 };
@@ -639,7 +640,7 @@ test('candidates: unpriced ones are filled from the site batch (power), then dro
         return { status: () => 200, text: async () => JSON.stringify(body) };
       },
     },
-    newPage: async () => ({ close: async () => {} }),
+    newPage: async () => ({ route: async () => {}, close: async () => {} }),
   };
   const P = { sites: ['power'], kind: 'query', value: 'sony', need: 'detail', prisjakt: false, perSiteMs: 2000, totalMs: 4000 };
   const out = await retailMain({ context: () => ctx }, P);
@@ -658,6 +659,8 @@ test('candidates: elkjop fetches missing prices in one more tRPC batch', async (
   const inputOf = (u) => JSON.parse(decodeURIComponent(/input=(.*)$/.exec(u)[1]));
   const tab = {
     goto: async () => ({ status: () => 200 }),
+    route: async () => {},
+    waitForFunction: async () => ({ jsonValue: async () => 'found' }),
     waitForSelector: async () => true,
     title: async () => 'x',
     url: () => 'https://www.elkjop.no/search?q=x',
@@ -688,4 +691,65 @@ test('candidates: nothing priced says "no priced matches", nothing at all says "
   assert.equal(formatLookup('power', { sites: { power: { status: 'ok', items: [] } } }, 'normal').text, 'power: not found');
   const ek = [{ id: '1', url: 'u', dyn: trimElkDyn({ sku: '1', content: { title: 'Acc' } }) }];
   assert.equal(formatLookup('elkjop', { sites: { elkjop: { status: 'ok', items: ek } } }, 'tldr').text, 'elkjop: no priced matches');
+});
+
+test('elkjop: article lookup uses a plain fetch on the shop origin (no page render) and keeps the same data', async () => {
+  const html = `<html><script type="application/ld+json">${JSON.stringify({ '@type': 'Product', name: 'Skjerm', sku: '992559', gtin13: '8806097684046', offers: { '@type': 'Offer', price: '3490', priceCurrency: 'NOK' } })}</script><dl><dt><span>Vekt</span></dt><dd>3 kg</dd></dl></html>`;
+  const calls = [];
+  const tab = {
+    route: async () => {},
+    goto: async (u, o) => { calls.push(['goto', u, o.waitUntil]); return null; },
+    url: () => 'about:blank',
+    title: async () => '',
+    evaluate: async (fn, arg) => {
+      if (typeof arg === 'string' && arg.startsWith('<')) return [['Vekt', '3 kg']];
+      if (typeof arg === 'string') { calls.push(['fetch', arg]); return { s: 200, u: 'https://www.elkjop.no/product/x/y/992559', t: html }; }
+      if (Array.isArray(arg)) { calls.push(['dyn', arg[0]]); return [{ result: { data: { sku: '992559', content: { title: 'Skjerm' }, price: { current: [3490, 2792] } } } }]; }
+      return [['Vekt', '3 kg']]; // DOMParser spec rows
+    },
+    close: async () => {},
+  };
+  const ctx = { request: {}, newPage: async () => tab };
+  const P = { sites: ['elkjop'], kind: 'id', value: '992559', need: 'full', prisjakt: false, perSiteMs: 2000, totalMs: 4000 };
+  const out = await retailMain({ context: () => ctx }, P);
+  assert.equal(out.sites.elkjop.status, 'ok');
+  assert.equal(out.sites.elkjop.detail.id, '992559');
+  assert.equal(out.sites.elkjop.detail.url, 'https://www.elkjop.no/product/x/y/992559');
+  assert.equal(out.sites.elkjop.detail.ld.gtin, '8806097684046');
+  assert.deepEqual(out.sites.elkjop.detail.specs, [['Vekt', '3 kg']]);
+  assert.deepEqual(calls.filter((c) => c[0] === 'goto'), [['goto', 'https://www.elkjop.no/__blank', 'commit']], 'only the local blank page was loaded');
+});
+
+test('elkjop: a blocked fetch falls back to the page render', async () => {
+  const gotos = [];
+  const tab = {
+    route: async () => {},
+    goto: async (u) => { gotos.push(u); return { status: () => 200 }; },
+    waitForSelector: async () => true,
+    $$eval: async () => [JSON.stringify({ '@type': 'Product', name: 'Skjerm', sku: '992559' })],
+    url: () => 'https://www.elkjop.no/product/992559',
+    title: async () => 'x',
+    evaluate: async (fn, arg) => (typeof arg === 'string' ? { s: 429, u: arg, t: 'Security Checkpoint' } : null),
+    close: async () => {},
+  };
+  const ctx = { request: {}, newPage: async () => tab };
+  const P = { sites: ['elkjop'], kind: 'id', value: '992559', need: 'detail', prisjakt: false, perSiteMs: 2000, totalMs: 4000 };
+  const out = await retailMain({ context: () => ctx }, P);
+  assert.equal(out.sites.elkjop.status, 'ok');
+  assert.ok(gotos.includes('https://www.elkjop.no/product/992559'), 'rendered page was opened after the fetch was refused');
+});
+
+test('proshop: a no-results page answers not_found without waiting for the full timeout', async () => {
+  const tab = {
+    route: async () => {},
+    goto: async () => ({ status: () => 200 }),
+    waitForFunction: async () => ({ jsonValue: async () => 'empty' }),
+    url: () => 'https://www.proshop.no/?s=x',
+    title: async () => 'Søk',
+    close: async () => {},
+  };
+  const ctx = { request: {}, newPage: async () => tab };
+  const P = { sites: ['proshop'], kind: 'ean', value: EAN, g14: '0'.repeat(14 - EAN.length) + EAN, need: 'detail', prisjakt: false, perSiteMs: 2000, totalMs: 4000 };
+  const out = await retailMain({ context: () => ctx }, P);
+  assert.equal(out.sites.proshop.status, 'not_found');
 });

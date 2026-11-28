@@ -1,6 +1,7 @@
 // Price compare page: static files plus a small JSON/NDJSON API on top of the retail module.
 // Everything here sits behind Cloudflare Access (JWT checked on every request).
 import fs from 'node:fs';
+import { gtin14 } from './retail-page.mjs';
 import { createAccessVerifier } from './access.mjs';
 import {
   validateLookup, validateCompare, compareParams, lookupParams, createRetailRunner, siteResult, prisjaktResult, lookupResult,
@@ -101,9 +102,15 @@ export function createUi({ ui, upstream, log, now = Date.now, fetchImpl, dir = n
     const lines = [];
     const emit = (o) => { lines.push(o); out(o); };
     try {
+      const g14 = gtin14(ean);
       const jobs = sites.map(async (site) => {
+        // A product the lookup just found at this shop (same GTIN) is not fetched a second time.
+        const known = cacheGet(`shop:${site}:${g14}`);
+        if (known) return emit(known);
         const r = await run(compareParams({ ean, sites: [site], mode: 'normal', prisjakt: false }), { slot: UI_SLOT }).catch(() => ({ error: 1 }));
-        emit(r.error ? { site, status: 'error' } : siteResult(site, r.raw.sites[site]));
+        const line = r.error ? { site, status: 'error' } : siteResult(site, r.raw.sites[site]);
+        if (line.status === 'ok') cachePut(`shop:${site}:${g14}`, line);
+        emit(line);
       });
       if (prisjakt) {
         jobs.push((async () => {
@@ -148,6 +155,9 @@ export function createUi({ ui, upstream, log, now = Date.now, fetchImpl, dir = n
       active--;
     }
     if (body.product || body.candidates) cachePut(key, body);
+    // Remember the product per shop and GTIN-14 so the compare that follows does not fetch it again.
+    const pg = body.product ? gtin14(body.product.ean) : '';
+    if (pg) cachePut(`shop:${site}:${pg}`, { site, status: 'ok', product: body.product });
     sendJson(res, 200, body);
     apiLog('lookup', 200, started);
   }

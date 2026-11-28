@@ -356,6 +356,22 @@ test('lookup returns a product, candidates (priced only, as plain data) or a sta
   } finally { h.close(); }
 });
 
+test('lookup: the product found is reused by the compare that follows (no second fetch at that shop)', async () => {
+  const h = await host();
+  try {
+    const p = await (await h.get('/ui/api/lookup?site=power&id=3111517')).json();
+    assert.equal(p.product.ean, EAN);
+    const lines = await ndjson(await h.get(`/ui/api/compare?code=${EAN}`));
+    const asked = h.upstream.calls.slice(1).flatMap((c) => c.sites);
+    assert.ok(!asked.includes('power'), 'power was not fetched again');
+    assert.deepEqual(asked.sort(), ['elkjop', 'komplett', 'proshop']);
+    const pw = lines.find((l) => l.site === 'power');
+    assert.equal(pw.status, 'ok');
+    assert.equal(pw.product.id, '3111517');
+    assert.deepEqual(lines[lines.length - 1], { done: true });
+  } finally { h.close(); }
+});
+
 test('lookup validates like product_lookup', async () => {
   const h = await host();
   try {

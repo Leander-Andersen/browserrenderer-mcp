@@ -217,6 +217,21 @@ export async function retailMain(page, P) {
   const ready = async (tab, sel, ms) => {
     try { await tab.waitForSelector(sel, { state: 'attached', timeout: ms }); return true; } catch (e) { return false; }
   };
+  // Race the result selector against a "nothing found" text marker: 'found' | 'empty' | 'timeout'.
+  // lateSrc is a broader marker that only counts once the page finished loading and had 2 s to settle.
+  const readyOrEmpty = async (tab, sel, markerSrc, ms, lateSrc) => {
+    try {
+      const h = await tab.waitForFunction(([s, m, late]) => {
+        if (document.querySelector(s)) return 'found';
+        const txt = ((document.body && document.body.innerText) || '').slice(0, 4000) + ' ' + document.title;
+        if (m && new RegExp(m, 'i').test(txt)) return 'empty';
+        if (!window.__rsStart) window.__rsStart = Date.now();
+        if (late && document.readyState === 'complete' && Date.now() - window.__rsStart > 2000 && new RegExp(late, 'i').test(txt)) return 'empty';
+        return false;
+      }, [sel, markerSrc, lateSrc || ''], { timeout: ms, polling: 100 });
+      return await h.jsonValue();
+    } catch (e) { return 'timeout'; }
+  };
   const titleOf = async (tab) => tab.title().catch(() => '');
   const isBlocked = async (tab) => /checkpoint|access denied|forbidden|just a moment|captcha|blocked|attention required/i.test(await titleOf(tab));
   const open = async (tab, url) => {
@@ -233,6 +248,23 @@ export async function retailMain(page, P) {
       return text ? await r.text() : await r.json();
     } catch (e) { return null; } finally { clearTimeout(tm); }
   }, [url, asText === true]);
+  // Same-origin GET of a document without rendering it: returns { s: status, u: final url, t: text } or null.
+  const fetchPage = async (tab, url) => tab.evaluate(async (u) => {
+    const c = new AbortController();
+    const tm = setTimeout(() => c.abort(), 10000);
+    try {
+      const r = await fetch(u, { credentials: 'same-origin', signal: c.signal });
+      return { s: r.status, u: r.url, t: await r.text() };
+    } catch (e) { return null; } finally { clearTimeout(tm); }
+  }, url).catch(() => null);
+  // A tiny page on the shop's own origin that never touches the network, so fetch() runs as that origin.
+  const warm = async (tab, base) => {
+    try {
+      await tab.route(base + '/__blank', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>.</title>' }));
+      await tab.goto(base + '/__blank', { waitUntil: 'commit', timeout: 5000 });
+      return true;
+    } catch (e) { return false; }
+  };
   const lastDigits = (href) => { const m = /(\d{4,10})\/?(?:[?#].*)?$/.exec(String(href || '')); return m ? m[1] : ''; };
 
   // ---- elkjop.no ----
@@ -245,7 +277,33 @@ export async function retailMain(page, P) {
       const arr = await sameFetch(tab, url, false);
       return ids.map((id, i) => trimElkDyn(Array.isArray(arr) && arr[i] && arr[i].result && arr[i].result.data));
     };
+    const specsOf = (tab2, html) => tab2.evaluate((h) => {
+      const doc = new DOMParser().parseFromString(h, 'text/html');
+      const rows = [];
+      for (const dl of doc.querySelectorAll('dl')) {
+        const dt = dl.querySelector(':scope > dt > span');
+        const dd = dl.querySelector(':scope > dd');
+        if (dt && dd) rows.push([(dt.textContent || '').trim().slice(0, 200), (dd.textContent || '').trim().slice(0, 300)]);
+        if (rows.length >= 90) break;
+      }
+      return rows;
+    }, html).catch(() => []);
+    // Fast path: the product document fetched on the shop's origin (no rendering). null = use the tab instead.
+    const productFast = async (id) => {
+      if (!(await warm(tab, base))) return undefined;
+      const pg = await fetchPage(tab, base + '/product/' + ENC(id));
+      if (!pg) return undefined;
+      if (pg.s === 404) return null;
+      if (pg.s !== 200 || !hostOk(pg.u, 'www.elkjop.no')) return undefined;
+      const ld = trimLd(ldFromHtml(pg.t)).find((p) => p.sku || p.name);
+      if (!ld) return undefined;
+      const sku = ld.sku || id;
+      const [d] = await dyn([sku]);
+      return { id: sku, url: pg.u, ld, dyn: d, specs: full ? await specsOf(tab, pg.t) : [] };
+    };
     const product = async (id) => {
+      const fast = await productFast(id).catch(() => undefined);
+      if (fast !== undefined) return fast;
       const st = await open(tab, base + '/product/' + id);
       if (!(await ready(tab, 'script[type="application/ld+json"]', 15000))) {
         if (await isBlocked(tab)) throw fail('blocked');
@@ -276,7 +334,9 @@ export async function retailMain(page, P) {
       return d ? { status: 'ok', detail: d } : { status: 'not_found' };
     }
     await open(tab, base + '/search?q=' + ENC(q.value));
-    if (!(await ready(tab, 'a[href*="/product/"]', 15000))) {
+    const rs = await readyOrEmpty(tab, 'a[href*="/product/"]', '(^|[^0-9])0 resultater|ingen resultater|ingen treff', 15000);
+    if (rs === 'empty') return { status: 'not_found' };
+    if (rs !== 'found') {
       if (await isBlocked(tab)) throw fail('blocked');
       if (/resultater/i.test(await titleOf(tab))) return { status: 'not_found' };
       throw fail('timeout');
@@ -327,8 +387,12 @@ export async function retailMain(page, P) {
       let before = null;
       let md = null;
       if (!basic) {
-        before = await tab.locator('.product-price-before').first().textContent({ timeout: 3000 }).catch(() => null);
-        md = parseKomplettMd(await sameFetch(tab, '/md/product/' + ENC(ld.sku), true));
+        const [b, m] = await Promise.all([
+          tab.evaluate(() => { const e = document.querySelector('.product-price-before'); return e ? e.textContent : null; }).catch(() => null),
+          sameFetch(tab, '/md/product/' + ENC(ld.sku), true),
+        ]);
+        before = b;
+        md = parseKomplettMd(m);
       }
       return { id: ld.sku, url: tab.url(), ld, before: cleanText(before, 80), md };
     };
@@ -399,7 +463,9 @@ export async function retailMain(page, P) {
     }
     await open(tab, base + '/?s=' + ENC(q.value));
     const sel = 'li.site-productlist-item, script[type="application/ld+json"]';
-    if (!(await ready(tab, sel, 9000))) {
+    const rs = await readyOrEmpty(tab, sel, 'ingen (treff|produkter|resultater)|0 treff|fant ikke|no results|ingen varer', 9000, 'ingen|0 treff|fant ikke|no results');
+    if (rs === 'empty') return { status: 'not_found' };
+    if (rs !== 'found') {
       if (await isBlocked(tab)) throw fail('blocked');
       const txt = await tab.evaluate(() => (document.body ? document.body.innerText : '').slice(0, 3000)).catch(() => '');
       if (/ingen|0 treff|fant ikke|no results/i.test(txt)) return { status: 'not_found' };
@@ -507,6 +573,8 @@ export async function retailMain(page, P) {
     let out;
     try {
       tab = await ctx.newPage();
+      // Only documents, scripts, styles and data are needed: skip images, media and fonts.
+      await tab.route('**/*', (r) => (['image', 'media', 'font'].includes(r.request().resourceType()) ? r.abort() : r.continue())).catch(() => {});
       const work = SITES[site](tab, { kind: site === 'prisjakt' ? 'ean' : P.kind, value: P.value, g14: P.g14 });
       work.catch(() => {});
       out = await Promise.race([work, new Promise((res) => { timer = setTimeout(() => res({ status: 'timeout' }), budget); })]);
