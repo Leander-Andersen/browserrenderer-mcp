@@ -182,17 +182,25 @@
     renderRecent();
   }
 
+  // One table row = one <li> holding five cells: shop, price, before/discount, stock, link.
+  const cell = (cls, label, text) => {
+    const c = el('span', `c ${cls}`, text);
+    c.dataset.label = label;
+    return c;
+  };
+  const shopName = (site) => SHOP_NAME[site] || 'Prisjakt';
+
   function skeletonRow(site) {
     const li = el('li');
     li.dataset.site = site;
+    li.dataset.state = 'loading';
     li.tabIndex = -1;
     const row = el('div', 'row');
-    row.append(el('span', 'shop', SHOP_NAME[site] || 'Prisjakt'));
-    const p = el('span', 'price'); p.append(el('span', 'skel'));
-    const st = el('span', 'stock'); st.append(el('span', 'skel s'));
-    row.append(p, st);
+    const st = cell('c-status', 'Status');
+    st.append(el('span', 'skel'), el('span', 'status-text', 'Loading'));
+    row.append(cell('c-shop', 'Shop', shopName(site)), st);
     li.append(row);
-    li.setAttribute('aria-label', `${SHOP_NAME[site] || 'Prisjakt'}: waiting`);
+    li.setAttribute('aria-label', `${shopName(site)}: waiting`);
     li.setAttribute('aria-busy', 'true');
     return li;
   }
@@ -200,53 +208,66 @@
   function stockInfo(p) {
     const t = typeof p.stock === 'string' ? p.stock : '';
     const low = /\b(low|few|limited|begrenset|få)\b/i.test(t);
-    if (p.inStock === true) return { cls: low ? '' : 'in', text: t || 'In stock', say: low ? 'low stock' : 'in stock' };
+    if (p.inStock === true) return { cls: low ? 'low' : 'in', text: t || 'In stock', say: low ? 'low stock' : 'in stock' };
     if (p.inStock === false) return { cls: 'out', text: t || 'Out of stock', say: 'out of stock' };
-    return { cls: '', text: t || 'Stock unknown', say: 'stock unknown' };
+    return { cls: 'unk', text: t || 'Stock unknown', say: 'stock unknown' };
+  }
+
+  function linkCell(href, name) {
+    const c = cell('c-link', 'Link');
+    if (href) {
+      const a = el('a', 'open', 'Open');
+      a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.tabIndex = -1;
+      a.setAttribute('aria-label', `Open ${name} page`);
+      c.append(a);
+    } else c.append(el('span', 'none', '—'));
+    return c;
+  }
+  function statusRow(site, text) {
+    const row = el('div', 'row');
+    const st = cell('c-status', 'Status');
+    st.append(el('span', 'status-text', text));
+    row.append(cell('c-shop', 'Shop', shopName(site)), st, linkCell('', shopName(site)));
+    return row;
   }
 
   function fillRow(li, site, r) {
     li.removeAttribute('aria-busy');
     li.dataset.state = r.status;
-    const row = el('div', 'row');
-    const shop = el('span', 'shop', SHOP_NAME[site]);
-    row.append(shop);
     let label = `${SHOP_NAME[site]}: `;
+    let row;
     if (r.status === 'ok' && r.product) {
       const p = r.product;
-      const price = el('span', 'price');
+      row = el('div', 'row');
+      row.append(cell('c-shop', 'Shop', SHOP_NAME[site]));
+      const price = cell('c-price', 'Price');
+      const was = cell('c-was', 'Before');
       if (typeof p.price === 'number') {
         price.append(el('span', 'now', money(p.price)));
         if (typeof p.before === 'number' && p.before > p.price) {
-          price.append(el('span', 'was', money(p.before)));
+          was.append(el('span', 'was', money(p.before)));
           const pct = Math.round((1 - p.price / p.before) * 100);
-          if (pct > 0) price.append(el('span', 'pct', `-${pct}%`));
-        }
+          if (pct > 0) was.append(el('span', 'pct', `-${pct}%`));
+        } else was.append(el('span', 'none', '—'));
         label += money(p.price);
       } else {
         price.append(el('span', 'missing', 'No price'));
+        was.append(el('span', 'none', '—'));
         label += 'no price';
       }
-      row.append(price);
       const si = stockInfo(p);
-      const st = el('span', 'stock');
-      const dot = el('span', `dot ${si.cls}`); dot.setAttribute('aria-hidden', 'true');
-      st.append(dot, el('span', '', si.text));
-      row.append(st);
+      const st = cell('c-stock', 'Stock');
+      const mark = el('span', `mark ${si.cls}`); mark.setAttribute('aria-hidden', 'true');
+      st.append(mark, el('span', '', si.text));
       const href = safeUrl(p.url);
-      if (href) {
-        const a = el('a', 'open', 'Open');
-        a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.tabIndex = -1;
-        a.setAttribute('aria-label', `Open ${SHOP_NAME[site]} page`);
-        row.append(a);
-      }
+      row.append(price, was, st, linkCell(href, SHOP_NAME[site]));
       label += `, ${si.say}`;
       li.dataset.url = href;
       li.dataset.price = typeof p.price === 'number' ? String(p.price) : '';
     } else {
-      const price = el('span', 'price'); price.append(el('span', 'missing', STATUS_TEXT[r.status] || 'Error'));
-      row.append(price);
-      label += (STATUS_TEXT[r.status] || 'Error').toLowerCase();
+      const text = STATUS_TEXT[r.status] || 'Error';
+      row = statusRow(site, text);
+      label += text.toLowerCase();
       li.dataset.url = ''; li.dataset.price = '';
     }
     li.replaceChildren(row);
@@ -256,28 +277,24 @@
 
   function fillPrisjakt(li, r) {
     li.removeAttribute('aria-busy');
-    const row = el('div', 'row');
-    row.append(el('span', 'shop', 'Prisjakt'));
-    const price = el('span', 'price');
-    let label = 'Prisjakt: ';
     li.dataset.url = ''; li.dataset.price = '';
+    let label = 'Prisjakt: ';
+    let row;
     if (r && typeof r.low === 'number') {
+      li.dataset.state = 'ok';
+      row = el('div', 'row');
+      const price = cell('c-price', 'Price');
       price.append(el('span', 'now', money(r.low)));
-      li.dataset.price = String(r.low);
-      const st = el('span', 'stock', `Lowest price${typeof r.shops === 'number' ? `, ${r.shops} shops` : ''}`);
-      row.append(price, st);
+      const was = cell('c-was', 'Before'); was.append(el('span', 'none', '—'));
+      const st = cell('c-stock', 'Stock', `Lowest price${typeof r.shops === 'number' ? `, ${r.shops} shops` : ''}`);
       const href = safeUrl(r.url);
-      if (href) {
-        const a = el('a', 'open', 'Open');
-        a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.tabIndex = -1;
-        a.setAttribute('aria-label', 'Open Prisjakt page');
-        row.append(a);
-        li.dataset.url = href;
-      }
+      row.append(cell('c-shop', 'Shop', 'Prisjakt'), price, was, st, linkCell(href, 'Prisjakt'));
+      li.dataset.price = String(r.low);
+      li.dataset.url = href;
       label += `lowest ${money(r.low)}`;
     } else {
-      price.append(el('span', 'missing', 'Not found'));
-      row.append(price);
+      li.dataset.state = 'not_found';
+      row = statusRow('prisjakt', 'Not found');
       label += 'not found';
     }
     li.replaceChildren(row);
@@ -293,36 +310,47 @@
     for (const [k, v] of c) if (v > n) { best = k; n = v; }
     return best;
   };
+  const DASH = '—';
+  function curModel() {
+    return common([...S.rows.values()].filter((r) => r.result && r.result.status === 'ok' && r.result.product).map((r) => r.result.product.mpn));
+  }
+  // Cheapest in-stock shops (falls back to any not known to be out of stock).
+  function bestPool() {
+    const priced = [...S.rows.values()].filter((r) => r.result && r.result.status === 'ok' && r.result.product && typeof r.result.product.price === 'number');
+    const inStock = priced.filter((r) => r.result.product.inStock === true);
+    const pool = inStock.length ? inStock : priced.filter((r) => r.result.product.inStock !== false);
+    if (!pool.length) return [];
+    const min = Math.min(...pool.map((r) => r.result.product.price));
+    return pool.filter((x) => x.result.product.price === min);
+  }
   function renderHeader() {
     const ok = [...S.rows.values()].filter((r) => r.result && r.result.status === 'ok' && r.result.product).map((r) => r.result.product);
     const name = common(ok.map((p) => p.name));
     $('prod-name').textContent = name || (S.done ? 'No shop returned this product' : 'Looking up');
-    const meta = $('prod-meta');
-    meta.replaceChildren();
-    const mpn = common(ok.map((p) => p.mpn));
-    if (mpn) { meta.append(document.createTextNode('Model ')); meta.append(el('span', 'code', mpn)); meta.append(document.createTextNode('   ')); }
+    const mpn = curModel();
+    $('model-val').textContent = mpn || DASH;
+    $('copy-model').disabled = !mpn;
     if (S.digits) {
       const f = formatCode(S.digits, S.ctype);
-      meta.append(document.createTextNode(`${f.label} `));
-      meta.append(el('span', 'code', f.text));
+      $('code-label').textContent = f.label;
+      $('code-val').textContent = f.text;
       $('prod-foot').textContent = f.note;
     }
+    const best = bestPool();
+    $('best-val').textContent = best.length ? money(best[0].result.product.price) : DASH;
+    $('best-shop').textContent = best.length ? best.map((r) => SHOP_NAME[r.result.site] || r.result.site).join(', ') : (S.done ? 'None in stock' : '');
   }
 
   function markBest() {
     for (const { li } of S.rows.values()) li.classList.remove('best');
-    for (const li of document.querySelectorAll('#rows .tag')) li.remove();
-    const priced = [...S.rows.values()].filter((r) => r.result && r.result.status === 'ok' && r.result.product && typeof r.result.product.price === 'number');
-    const inStock = priced.filter((r) => r.result.product.inStock === true);
-    const pool = inStock.length ? inStock : priced.filter((r) => r.result.product.inStock !== false);
-    if (!pool.length) return;
-    const min = Math.min(...pool.map((r) => r.result.product.price));
-    for (const r of pool.filter((x) => x.result.product.price === min)) {
+    for (const t of document.querySelectorAll('#rows .tag')) t.remove();
+    for (const r of bestPool()) {
       r.li.classList.add('best');
-      const shop = r.li.querySelector('.shop');
+      const shop = r.li.querySelector('.c-shop');
       if (shop) shop.append(el('span', 'tag', 'Cheapest'));
       r.li.setAttribute('aria-label', `${r.li.getAttribute('aria-label')}, cheapest in stock`);
     }
+    renderHeader();
   }
 
   // ---- network ----
@@ -501,6 +529,19 @@
     if (!$('results').hidden) foot.textContent = ok ? `Copied ${what}` : `Could not copy ${what}`;
   }
 
+  function copyCode(e) {
+    if (!S.digits) return;
+    if (e) e.preventDefault();
+    const f = formatCode(S.digits, S.ctype);
+    copy(f.text, `${f.label} ${f.text}`);
+  }
+  function copyModel(e) {
+    const m = curModel();
+    if (!m) return;
+    if (e) e.preventDefault();
+    copy(m, `model ${m}`);
+  }
+
   // ---- camera ----
   let stream = null; let scanTimer = 0;
   function stopScan() {
@@ -575,6 +616,8 @@
   $('help-btn').addEventListener('click', () => toggleHelp(true));
   $('help-close').addEventListener('click', () => toggleHelp(false));
   $('help').addEventListener('click', (e) => { if (e.target === $('help')) toggleHelp(false); });
+  $('copy-code').addEventListener('click', () => copyCode());
+  $('copy-model').addEventListener('click', () => copyModel());
   $('recent-clear').addEventListener('click', () => { S.recent = []; store.set('recent', '[]'); renderRecent(); q.focus(); });
   $('scan-stop').addEventListener('click', () => { stopScan(); q.focus(); });
   $('rows').addEventListener('click', (e) => {
@@ -656,7 +699,8 @@
       case 'ArrowUp': case 'k': if (S.list) { e.preventDefault(); if (S.cur <= 0 && e.key === 'ArrowUp') focusBox(true); else setCur(S.cur - 1, true); } break;
       case 'Enter': case 'o': if (S.list && (t === document.body || (t.parentElement && t.parentElement === S.list) || t.closest && t.closest('#rows, #cands-list'))) { e.preventDefault(); activate(); } break;
       case 'c': { const li = curItem(); if (li && li.dataset.price) { e.preventDefault(); copy(li.dataset.price, `price ${li.dataset.price}`); } break; }
-      case 'e': if (S.digits) { e.preventDefault(); const f = formatCode(S.digits, S.ctype); copy(f.text, `${f.label} ${f.text}`); } break;
+      case 'e': copyCode(e); break;
+      case 'm': copyModel(e); break;
       default:
     }
   });
