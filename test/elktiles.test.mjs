@@ -51,3 +51,52 @@ test('elkjop page path: waits for the tiles to settle instead of taking the firs
   assert.equal(s.more, true);
   assert.equal(s.via, 'nav');
 });
+
+// A filtered page renders the unfiltered hits first and swaps them when its filtered query answers.
+const ALGO = 'https://z0fl7r8ubh-dsn.algolia.net/1/indexes/*/queries';
+const FILTERED = (nb, ids) => `<!doctype html><title>Søk</title><body><div id="g">${tiles(0, 48)}</div>
+<script>setTimeout(function () {
+  fetch(${JSON.stringify(ALGO)}, { method: 'POST', body: JSON.stringify({ requests: [{ query: 'x', facetFilters: [['hierarchicalCategories.lvl1:A']] }] }) })
+    .then(function (r) { return r.json(); }).then(function () {
+      setTimeout(function () { document.getElementById('g').innerHTML = ${JSON.stringify(ids.map((id) => `<a href="/product/x/y/${id}">P ${id}</a>`).join(''))}; }, 500);
+    });
+}, 200);</script></body>`;
+
+async function filteredRun(nb, ids) {
+  if (!browser) browser = await chromium.launch({ executablePath: exe, headless: true, args: ['--no-sandbox'] });
+  const ctx = await browser.newContext();
+  const handler = async (route) => {
+    const u = new URL(route.request().url());
+    if (u.hostname.endsWith('algolia.net')) {
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ results: [{ nbHits: nb, hits: ids.map((id) => ({ articleNumber: String(id) })) }] }) });
+    }
+    if (u.pathname === '/search') return route.fulfill({ status: 200, contentType: 'text/html', body: FILTERED(nb, ids) });
+    if (u.pathname.startsWith('/api/trpc/')) {
+      const input = JSON.parse(u.searchParams.get('input'));
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(Object.values(input).map((v) => ({ result: { data: { sku: v.sku, content: { title: `P ${v.sku}` }, price: { current: [100, 80] } } } }))) });
+    }
+    return route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>.</title>' });
+  };
+  const wrapped = {
+    newPage: async () => {
+      const page = await ctx.newPage();
+      await page.route('https://www.elkjop.no/**', handler);
+      await page.route(`${ALGO}**`, handler);
+      return new Proxy(page, { get: (t, k) => (k === 'route' ? async () => {} : (typeof t[k] === 'function' ? t[k].bind(t) : t[k])) });
+    },
+  };
+  const out = await retailMain({ context: () => wrapped }, { sites: ['elkjop'], kind: 'query', value: 'philips', list: true, offset: 0, limit: 10, need: 'basic', prisjakt: false, perSiteMs: 20000, totalMs: 25000, cats: { elkjop: [{ names: ['A'] }] } });
+  await ctx.close();
+  return out.sites.elkjop;
+}
+
+test('elkjop filtered page path: waits for the filtered answer instead of taking the unfiltered tiles', { skip }, async () => {
+  const s = await filteredRun(5, [200001, 200002, 200003, 200004, 200005]);
+  assert.equal(s.status, 'ok');
+  assert.deepEqual(s.items.map((i) => i.id), ['200001', '200002', '200003', '200004', '200005']);
+});
+
+test('elkjop filtered page path: a filter nothing matches is not found, whatever the page showed first', { skip }, async () => {
+  const s = await filteredRun(0, []);
+  assert.equal(s.status, 'not_found');
+});

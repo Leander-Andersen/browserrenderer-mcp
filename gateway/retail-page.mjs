@@ -633,7 +633,27 @@ export async function retailMain(page, P) {
           continue;
         }
         if (group.length > 1) throw fail('paged');
+        // A filtered page first renders the UNFILTERED hits and replaces them when its filtered query answers: wait for
+        // that answer (it also tells at once when nothing matches) and for its first hit to be on the page.
+        let answered = null;
+        if (spec && typeof tab.waitForResponse === 'function') {
+          answered = tab.waitForResponse((r) => /algolia\.net\/1\/indexes/.test(r.url()) && r.request().method() === 'POST' && /facetFilters/.test(r.request().postData() || ''), { timeout: 12000 }).catch(() => null);
+        }
         await open(tab, base + (n > 1 ? '/search/page-' + n : '/search') + '?q=' + ENC(q.value) + (spec ? elkCatQuery(spec.names) : ''));
+        if (answered) {
+          const ar = await answered;
+          let x = null;
+          try { x = ar ? (await ar.json()).results[0] : null; } catch (e) { x = null; }
+          if (x && x.nbHits === 0) { if (n > first) break; return { empty: true, total: 0 }; }
+          const want = x && Array.isArray(x.hits) ? x.hits.map((h) => String(h && h.articleNumber)).filter((id) => /^\d{4,10}$/.test(id)).slice(0, 48) : [];
+          if (want.length) {
+            // every hit of the filtered answer is on the page and the stale unfiltered tiles are gone
+            await tab.waitForFunction((ids) => {
+              const found = new Set(Array.from(document.querySelectorAll('a[href*="/product/"]'), (a) => (a.getAttribute('href') || '').match(/\/product\/[^?#]*\/(\d{4,10})(?:[/?#]|$)/)).filter(Boolean).map((m) => m[1]));
+              return ids.every((id) => found.has(id)) && found.size <= ids.length + 4;
+            }, want, { timeout: 7000, polling: 100 }).catch(() => null);
+          }
+        }
         const rs = await readyOrEmpty(tab, 'a[href*="/product/"]', '(^|[^0-9])0 resultater|ingen resultater|ingen treff', 15000);
         if (rs !== 'found') {
           if (n > first) break;
