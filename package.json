@@ -1,6 +1,6 @@
 {
   "name": "browserrenderer-mcp-vendor",
-  "version": "0.3.0-rc.4",
+  "version": "0.3.0-rc.5",
   "private": true,
   "scripts": { "test": "node --test test/*.test.mjs" },
   "description": "Vendored stock @playwright/mcp for the browserrenderer-mcp package",
