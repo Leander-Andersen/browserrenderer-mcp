@@ -202,6 +202,89 @@ export function parsePrisjakt(searchTexts, productTexts) {
   return res;
 }
 
+// Runs INSIDE the browser (via tab.evaluate) on a tab sitting on the shop's own origin: one same-origin GET of
+// a public HTML document, parsed with DOMParser right there so the (up to 1 MB) HTML never crosses to Node.
+// Self-contained on purpose. a = { kind, url, md?, full? }, kind:
+//   ld        raw JSON-LD script texts (prisjakt search and product pages)
+//   k-search  komplett.no search: the result list the page embeds as JSON
+//   k-product komplett.no product: JSON-LD, before price, and the /md/product text (a.md) when asked for
+//   p-search  proshop.no search: product cards (or, when the shop jumped to one product, its JSON-LD and DOM bits)
+//   p-product proshop.no product: JSON-LD plus DOM bits (a.full adds the spec rows)
+// Returns { s: status, u: final url, ch: challenge page seen, ... } or null when the request itself failed.
+// Nothing is parsed from a challenge page or from a status other than 200.
+export async function pageGet(a) {
+  const get = async (url, ms) => {
+    const c = new AbortController();
+    const tm = setTimeout(() => c.abort(), ms);
+    try {
+      const r = await fetch(url, { credentials: 'same-origin', signal: c.signal });
+      return { r, t: await r.text() };
+    } catch (e) { return null; } finally { clearTimeout(tm); }
+  };
+  const mdP = a.kind === 'k-product' && a.md ? get(a.md, 10000) : null;
+  const g = await get(a.url, 10000);
+  if (!g) return null;
+  const out = { s: g.r.status, u: g.r.url, ch: g.r.headers.get('cf-mitigated') === 'challenge' };
+  if (out.s !== 200) return out;
+  const doc = new DOMParser().parseFromString(g.t, 'text/html');
+  const title = doc.title || '';
+  if (/just a moment|attention required|access denied|security checkpoint|captcha|checking your browser/i.test(title)) { out.ch = true; return out; }
+  const lds = () => Array.from(doc.querySelectorAll('script[type="application/ld+json"]'), (e) => e.textContent || '').filter((t) => t.length < 600000).slice(0, 8);
+  const text = (sel, max) => { const e = doc.querySelector(sel); return e ? (e.textContent || '').trim().slice(0, max || 200) : null; };
+  const proDom = () => {
+    const specs = [];
+    if (a.full) {
+      for (const t of doc.querySelectorAll('div.specItemTitle')) {
+        const v = t.nextElementSibling;
+        if (v) specs.push([(t.textContent || '').trim().slice(0, 200), (v.textContent || '').trim().slice(0, 300)]);
+        if (specs.length >= 90) break;
+      }
+    }
+    return { pre: text('.site-currency-pre'), camp: text('.site-currency-campaign'), stock: text('.site-stock-label'), specs };
+  };
+  if (a.kind === 'ld') {
+    out.ld = lds();
+    out.title = title.slice(0, 200);
+  } else if (a.kind === 'k-search') {
+    out.k = null;
+    const el = doc.querySelector('komplett-search-results');
+    let j = null;
+    try { j = JSON.parse((el && el.getAttribute('preloadedSearchResult')) || ''); } catch (e) { j = null; }
+    if (j && Array.isArray(j.products)) {
+      const num = (v) => (typeof v === 'number' && isFinite(v) ? v : null);
+      out.k = {
+        total: num(j.totalNumberOfResultsMatchingQuery),
+        items: j.products.filter((p) => p && typeof p === 'object').slice(0, 80).map((p) => ({
+          id: p.materialNumber, mpn: p.manufacturerPartNumber, name: p.name, url: p.url, brand: p.brand, gtin: p.gtin,
+          price: p.price ? num(p.price.listPriceNumber) : null, stock: p.stock ? p.stock.availabilityStatus : '',
+        })),
+      };
+    }
+  } else if (a.kind === 'k-product') {
+    out.ld = lds();
+    out.before = text('.product-price-before', 80);
+    out.md = null;
+    if (mdP) {
+      const m = await mdP;
+      out.md = m && m.r.ok ? m.t.slice(0, 80000) : null;
+    }
+  } else if (a.kind === 'p-search') {
+    out.ld = lds();
+    out.cards = Array.from(doc.querySelectorAll('li.site-productlist-item'), (li) => {
+      const x = (sel, at) => { const e = li.querySelector(sel); return e ? (at ? e.getAttribute(at) || '' : e.textContent || '') : ''; };
+      return {
+        href: x('a.site-product-link', 'href'), name: x('h2'), title: x('a.show', 'title'),
+        price: x('.site-currency-campaign, .site-currency-lg, .site-currency-attention'), pre: x('.site-currency-pre'), stock: x('.site-stock-text'),
+      };
+    }).slice(0, 40);
+    if (out.ld.length) out.dom = proDom();
+  } else if (a.kind === 'p-product') {
+    out.ld = lds();
+    out.dom = proDom();
+  }
+  return out;
+}
+
 // The program. page = the user's current tab (never navigated); every site gets its own new tab.
 // P = { sites, kind: ean|id|query, value (for ean: the EAN-13/GTIN-14 search form), g14 (ean: the code as 14 digits), need: basic|detail|full, prisjakt, perSiteMs, totalMs }.
 // Returns { v, ms, sites: { site: { status, ms, detail?, items?, err? } }, prisjakt? }.
@@ -240,7 +323,11 @@ export async function retailMain(page, P) {
   };
   const titleOf = async (tab) => tab.title().catch(() => '');
   const isBlocked = async (tab) => /checkpoint|access denied|forbidden|just a moment|captcha|blocked|attention required/i.test(await titleOf(tab));
+  // Which way each tab got its data (reported as `via`): rendered navigation, or a plain in-page fetch.
+  const NAV = new WeakSet();
+  const FAST = new WeakSet();
   const open = async (tab, url) => {
+    NAV.add(tab);
     const r = await tab.goto(url, { waitUntil: 'domcontentloaded', timeout: 20000 });
     return r ? r.status() : 0;
   };
@@ -263,6 +350,20 @@ export async function retailMain(page, P) {
       return { s: r.status, u: r.url, t: await r.text() };
     } catch (e) { return null; } finally { clearTimeout(tm); }
   }, url).catch(() => null);
+  // pageGet (above) on the shop's origin: the parsed bits of one public document, or null when the fast path
+  // can't be trusted (request failed, challenge page, any status but 200/404, foreign host). One miss turns the
+  // fast path off for this tab and the caller falls back to rendering the page.
+  const fastGet = async (tab, base, host, a, st) => {
+    if (st.off) return null;
+    let r = null;
+    try {
+      if (!st.warm) st.warm = await warm(tab, base);
+      if (st.warm) r = await tab.evaluate(pageGet, a);
+    } catch (e) { r = null; }
+    if (!r || r.ch || (r.s !== 200 && r.s !== 404) || !hostOk(r.u, host)) { st.off = true; return null; }
+    FAST.add(tab);
+    return r;
+  };
   // A tiny page on the shop's own origin that never touches the network, so fetch() runs as that origin.
   const warm = async (tab, base) => {
     try {
@@ -404,6 +505,7 @@ export async function retailMain(page, P) {
   // ---- komplett.no ----
   const komplett = async (tab, q) => {
     const base = 'https://www.komplett.no';
+    const fx = (a) => fastGet(tab, base, 'www.komplett.no', a, q.fast);
     const collect = async () => {
       if (!(await ready(tab, 'script[type="application/ld+json"]', 12000))) {
         if (await isBlocked(tab)) throw fail('blocked');
@@ -428,24 +530,66 @@ export async function retailMain(page, P) {
       if (st === 404) return null;
       return collect();
     };
+    // Fast path for one product document: undefined = use the rendered page, null = the shop says it doesn't exist.
+    const productFast = async (url, id) => {
+      const r = await fx({ kind: 'k-product', url, md: basic || !id ? '' : base + '/md/product/' + ENC(id) });
+      if (!r) return undefined;
+      if (r.s === 404) return null;
+      const ld = trimLd(r.ld).find((p) => p.sku);
+      if (!ld) return undefined;
+      return { id: ld.sku, url: r.u, ld, before: cleanText(r.before, 80), md: basic ? null : parseKomplettMd(typeof r.md === 'string' ? r.md : '') };
+    };
+    const detailOf = async (url, id) => {
+      const f = await productFast(url, id).catch(() => undefined);
+      return f !== undefined ? f : productAt(url);
+    };
     if (q.kind === 'id') {
-      const d = await productAt(base + '/product/' + q.value);
+      const d = await detailOf(base + '/product/' + ENC(q.value), q.value);
       return d ? { status: 'ok', detail: d } : { status: 'not_found' };
     }
     // The shop lists 24 products per page and ?page=N shows pages 1..N cumulatively (the list ends at the last hit).
     const KPS = 24;
     const pages = Math.ceil((OFF + LIM) / KPS);
-    await open(tab, base + '/search?q=' + ENC(q.value) + (pages > 1 ? '&page=' + pages : ''));
-    if (/\/product\/\d+/.test(tab.url())) {
-      const d = await collect();
-      if (LIST && d) return { status: 'ok', items: [{ id: d.id, url: d.url, ld: d.ld }], more: false };
-      return d ? { status: 'ok', detail: d } : { status: 'not_found' };
+    const searchUrl = base + '/search?q=' + ENC(q.value) + (pages > 1 ? '&page=' + pages : '');
+    // Fast path for the search: the result list the page embeds. undefined = use the rendered page.
+    const searchFast = async () => {
+      const r = await fx({ kind: 'k-search', url: searchUrl });
+      if (!r || r.s !== 200) return undefined;
+      const hit = /\/product\/(\d{4,10})(?:[/?#]|$)/.exec(new URL(r.u).pathname);
+      if (hit) {
+        const d = await detailOf(r.u, hit[1]);
+        if (LIST && d) return { status: 'ok', items: [{ id: d.id, url: d.url, ld: d.ld }], more: false };
+        return d ? { status: 'ok', detail: d } : { status: 'not_found' };
+      }
+      if (!r.k) return undefined;
+      const list = r.k.items.filter((i) => /^\d{4,10}$/.test(String(i.id)) && typeof i.url === 'string').map((i) => {
+        const url = new URL(i.url, base).href;
+        return {
+          name: cleanText(i.name, 200), sku: cleanText(i.id, 40), mpn: cleanText(i.mpn, 80), gtin: gtin14(i.gtin) ? cleanText(i.gtin, 20).replace(/\D/g, '') : '',
+          brand: cleanText(i.brand, 80), description: '', url: cleanText(url, 400), props: [],
+          offers: [{ name: '', price: typeof i.price === 'number' ? String(i.price) : '', cur: 'NOK', avail: i.stock === 'Stocked' ? 'InStock' : '', cust: '', url: '' }],
+        };
+      }).filter((p) => hostOk(p.url, 'www.komplett.no')).slice(0, LIST ? 80 : 12);
+      if (!list.length && (r.k.items.length || r.k.total !== 0)) return undefined;
+      return { prods: list };
+    };
+    const fastRes = await searchFast().catch(() => undefined);
+    if (fastRes && fastRes.status) return fastRes;
+    let prods;
+    if (fastRes) prods = fastRes.prods;
+    else {
+      await open(tab, searchUrl);
+      if (/\/product\/\d+/.test(tab.url())) {
+        const d = await collect();
+        if (LIST && d) return { status: 'ok', items: [{ id: d.id, url: d.url, ld: d.ld }], more: false };
+        return d ? { status: 'ok', detail: d } : { status: 'not_found' };
+      }
+      if (!(await ready(tab, 'script[type="application/ld+json"]', 12000))) {
+        if (await isBlocked(tab)) throw fail('blocked');
+        throw fail('timeout');
+      }
+      prods = (await lds(tab, LIST ? 80 : 12)).filter((p) => p.sku && hostOk(p.url, 'www.komplett.no'));
     }
-    if (!(await ready(tab, 'script[type="application/ld+json"]', 12000))) {
-      if (await isBlocked(tab)) throw fail('blocked');
-      throw fail('timeout');
-    }
-    const prods = (await lds(tab, LIST ? 80 : 12)).filter((p) => p.sku && hostOk(p.url, 'www.komplett.no'));
     if (!prods.length) return { status: 'not_found' };
     if (LIST) {
       const slim = (p) => ({ name: p.name, sku: p.sku, mpn: p.mpn, gtin: p.gtin, brand: p.brand, url: p.url, offers: p.offers.slice(0, 1), props: [], description: '' });
@@ -457,7 +601,7 @@ export async function retailMain(page, P) {
     if (q.kind === 'ean' && !hit) return { status: 'not_found' };
     if (hit) {
       if (basic) return { status: 'ok', detail: { id: hit.sku, url: hit.url, ld: hit, before: '', md: null } };
-      const d = await productAt(hit.url);
+      const d = await detailOf(hit.url, hit.sku);
       return d ? { status: 'ok', detail: d } : { status: 'not_found' };
     }
     return { status: 'ok', items: prods.slice(OFF, OFF + LIM).map((p) => ({ id: p.sku, url: p.url, ld: p })) };
@@ -466,6 +610,15 @@ export async function retailMain(page, P) {
   // ---- proshop.no ----
   const proshop = async (tab, q) => {
     const base = 'https://www.proshop.no';
+    const fx = (a) => fastGet(tab, base, 'www.proshop.no', a, q.fast);
+    const domOf = (d) => {
+      const x = d && typeof d === 'object' ? d : {};
+      return {
+        pre: x.pre === null || x.pre === undefined ? null : cleanText(x.pre, 200), camp: x.camp === null || x.camp === undefined ? null : cleanText(x.camp, 200),
+        stock: x.stock === null || x.stock === undefined ? null : cleanText(x.stock, 200),
+        specs: Array.isArray(x.specs) ? x.specs.slice(0, 90).map((r) => [cleanText(r && r[0], 200), cleanText(r && r[1], 300)]) : [],
+      };
+    };
     const collect = async () => {
       const ld = (await lds(tab)).find((p) => p.sku || p.name);
       if (!ld) return null;
@@ -492,8 +645,24 @@ export async function retailMain(page, P) {
       }
       return collect();
     };
+    // A product from a fetched document (product page, or a search the shop answered with one product).
+    const fromFast = (r) => {
+      const ld = trimLd(r.ld).find((p) => p.sku || p.name);
+      return ld ? { id: ld.sku || lastDigits(r.u), url: r.u, ld, dom: domOf(r.dom) } : undefined;
+    };
+    // undefined = use the rendered page, null = the shop says it doesn't exist.
+    const productFast = async (url) => {
+      const r = await fx({ kind: 'p-product', url, full });
+      if (!r) return undefined;
+      if (r.s === 404) return null;
+      return fromFast(r);
+    };
+    const detailOf = async (url) => {
+      const f = await productFast(url).catch(() => undefined);
+      return f !== undefined ? f : productAt(url);
+    };
     if (q.kind === 'id') {
-      const d = await productAt(base + '/' + q.value);
+      const d = await detailOf(base + '/' + ENC(q.value));
       return d ? { status: 'ok', detail: d } : { status: 'not_found' };
     }
     // The shop lists 25 products per page (&pn=N); the window may span two pages.
@@ -502,65 +671,82 @@ export async function retailMain(page, P) {
     const lastPage = Math.floor((OFF + LIM - 1) / PPS) + 1;
     const sel = 'li.site-productlist-item, script[type="application/ld+json"]';
     const EMPTY = 'ingen (treff|produkter|resultater)|0 treff|fant ikke|no results|ingen varer';
-    const readCards = async () => {
-      const cards = await tab.$$eval('li.site-productlist-item', (els) => els.slice(0, 40).map((li) => {
-        const a = li.querySelector('a.site-product-link');
-        const img = li.querySelector('a.show');
-        const h = li.querySelector('h2');
-        const pr = li.querySelector('.site-currency-campaign, .site-currency-lg, .site-currency-attention');
-        const st = li.querySelector('.site-stock-text');
-        const pre = li.querySelector('.site-currency-pre');
-        return { href: a ? a.getAttribute('href') || '' : '', name: h ? h.textContent || '' : '', title: img ? img.getAttribute('title') || '' : '', price: pr ? pr.textContent || '' : '', pre: pre ? pre.textContent || '' : '', stock: st ? st.textContent || '' : '' };
-      }));
-      return cards.filter((c) => lastDigits(c.href)).map((c) => {
-        const name = cleanText(c.name, 200);
-        const title = cleanText(c.title, 300);
-        // The picture link is titled "<name> - <model>".
-        const mpn = name && title.startsWith(name + ' - ') ? cleanText(title.slice(name.length + 3), 80) : '';
-        return { id: lastDigits(c.href), url: new URL(c.href, base).href, name, mpn, price: cleanText(c.price, 40), pre: cleanText(c.pre, 40), stock: cleanText(c.stock, 80) };
-      });
+    const cardsOf = (cards) => (Array.isArray(cards) ? cards : []).filter((c) => lastDigits(c.href)).map((c) => {
+      const name = cleanText(c.name, 200);
+      const title = cleanText(c.title, 300);
+      // The picture link is titled "<name> - <model>".
+      const mpn = name && title.startsWith(name + ' - ') ? cleanText(title.slice(name.length + 3), 80) : '';
+      return { id: lastDigits(c.href), url: new URL(c.href, base).href, name, mpn, price: cleanText(c.price, 40), pre: cleanText(c.pre, 40), stock: cleanText(c.stock, 80) };
+    });
+    const readCards = async () => cardsOf(await tab.$$eval('li.site-productlist-item', (els) => els.slice(0, 40).map((li) => {
+      const a = li.querySelector('a.site-product-link');
+      const img = li.querySelector('a.show');
+      const h = li.querySelector('h2');
+      const pr = li.querySelector('.site-currency-campaign, .site-currency-lg, .site-currency-attention');
+      const st = li.querySelector('.site-stock-text');
+      const pre = li.querySelector('.site-currency-pre');
+      return { href: a ? a.getAttribute('href') || '' : '', name: h ? h.textContent || '' : '', title: img ? img.getAttribute('title') || '' : '', price: pr ? pr.textContent || '' : '', pre: pre ? pre.textContent || '' : '', stock: st ? st.textContent || '' : '' };
+    })));
+    // One search page -> { empty } | { direct: product|null } | { cards }; undefined = the fetch can't answer.
+    const searchUrl = (n) => base + '/?s=' + ENC(q.value) + (n > 1 ? '&pn=' + n : '');
+    const fastPage = async (n) => {
+      const r = await fx({ kind: 'p-search', url: searchUrl(n), full });
+      if (!r) return undefined;
+      if (r.s === 404) return { empty: true };
+      if (n === firstPage && OFF === 0 && trimLd(r.ld).some((p) => p.sku || p.name)) return { direct: fromFast(r) || null };
+      const cards = cardsOf(r.cards);
+      return cards.length ? { cards } : undefined;
     };
-    let all = [];
-    let lastCount = 0;
-    for (let n = firstPage; n <= lastPage && n < firstPage + 2; n++) {
-      await open(tab, base + '/?s=' + ENC(q.value) + (n > 1 ? '&pn=' + n : ''));
+    const navPage = async (n) => {
+      await open(tab, searchUrl(n));
       const rs = await readyOrEmpty(tab, sel, EMPTY, 9000, 'ingen|0 treff|fant ikke|no results');
       if (n > firstPage) {
-        if (rs !== 'found') break;
-      } else if (rs === 'empty') return OFF > 0 ? { status: 'ok', items: [], more: false } : { status: 'not_found' };
+        if (rs !== 'found') return { empty: true };
+      } else if (rs === 'empty') return { empty: true };
       else if (rs !== 'found') {
         if (await isBlocked(tab)) throw fail('blocked');
         const txt = await tab.evaluate(() => (document.body ? document.body.innerText : '').slice(0, 3000)).catch(() => '');
-        if (/ingen|0 treff|fant ikke|no results/i.test(txt)) return OFF > 0 ? { status: 'ok', items: [], more: false } : { status: 'not_found' };
+        if (/ingen|0 treff|fant ikke|no results/i.test(txt)) return { empty: true };
         throw fail('timeout');
       }
       if (n === firstPage && OFF === 0) {
         const direct = (await lds(tab)).some((p) => p.sku || p.name);
-        if (direct) {
-          const d = await collect();
-          if (LIST && d) {
-            const o = d.ld.offers && d.ld.offers[0] ? d.ld.offers[0] : {};
-            return { status: 'ok', items: [{ id: d.id, url: d.url, name: d.ld.name, mpn: d.ld.mpn, price: o.price || '', pre: (d.dom && d.dom.pre) || '', stock: (d.dom && d.dom.stock) || '' }], more: false };
-          }
-          return d ? { status: 'ok', detail: d } : { status: 'not_found' };
-        }
+        if (direct) return { direct: await collect() };
       }
-      const cs0 = await readCards();
-      lastCount = cs0.length;
-      all = all.concat(cs0);
+      return { cards: await readCards() };
+    };
+    let all = [];
+    let lastCount = 0;
+    for (let n = firstPage; n <= lastPage && n < firstPage + 2; n++) {
+      let pg = await fastPage(n).catch(() => undefined);
+      if (pg === undefined) pg = await navPage(n);
+      if (pg.empty) {
+        if (n > firstPage) break;
+        return OFF > 0 ? { status: 'ok', items: [], more: false } : { status: 'not_found' };
+      }
+      if (pg.direct !== undefined) {
+        const d = pg.direct;
+        if (LIST && d) {
+          const o = d.ld.offers && d.ld.offers[0] ? d.ld.offers[0] : {};
+          return { status: 'ok', items: [{ id: d.id, url: d.url, name: d.ld.name, mpn: d.ld.mpn, price: o.price || '', pre: (d.dom && d.dom.pre) || '', stock: (d.dom && d.dom.stock) || '' }], more: false };
+        }
+        return d ? { status: 'ok', detail: d } : { status: 'not_found' };
+      }
+      lastCount = pg.cards.length;
+      all = all.concat(pg.cards);
     }
     const start = OFF - (firstPage - 1) * PPS;
     const cs = all.slice(start, start + LIM);
     if (!cs.length) return OFF > 0 ? { status: 'ok', items: [], more: false } : { status: 'not_found' };
     if (q.kind === 'ean') {
       for (const c of cs.slice(0, 2)) {
-        const d = await productAt(c.url);
+        const d = await detailOf(c.url);
         if (d && gtin14(d.ld.gtin) === q.g14) return { status: 'ok', detail: d };
       }
       return { status: 'not_found' };
     }
     if (cs.length === 1 && !LIST) {
-      const d = await productAt(cs[0].url);
+      const d = await detailOf(cs[0].url);
       return d ? { status: 'ok', detail: d } : { status: 'not_found' };
     }
     if (LIST) return { status: 'ok', items: cs, more: lastCount >= PPS };
@@ -614,17 +800,38 @@ export async function retailMain(page, P) {
 
   // ---- prisjakt.no (compare only) ----
   const prisjakt = async (tab, q) => {
-    await open(tab, 'https://www.prisjakt.no/search?query=' + ENC(q.value));
-    if (!(await ready(tab, 'script[type="application/ld+json"]', 12000))) {
-      if (await isBlocked(tab)) throw fail('blocked');
-      throw fail('timeout');
+    const base = 'https://www.prisjakt.no';
+    const fx = (u) => fastGet(tab, base, 'www.prisjakt.no', { kind: 'ld', url: u }, q.fast);
+    const searchUrl = base + '/search?query=' + ENC(q.value);
+    let s = null;
+    let searchTexts = null;
+    // Fast path: both documents fetched on the shop's origin. A search page without any JSON-LD or title of the
+    // site isn't trusted (it's rendered instead).
+    const sr = await fx(searchUrl);
+    if (sr && sr.s === 200 && Array.isArray(sr.ld) && sr.ld.length && /prisjakt/i.test(sr.title || '')) {
+      searchTexts = sr.ld;
+      s = parsePrisjakt(searchTexts, null);
+    } else {
+      await open(tab, searchUrl);
+      if (!(await ready(tab, 'script[type="application/ld+json"]', 12000))) {
+        if (await isBlocked(tab)) throw fail('blocked');
+        throw fail('timeout');
+      }
+      searchTexts = await tab.$$eval('script[type="application/ld+json"]', (els) => els.map((e) => e.textContent || ''));
+      s = parsePrisjakt(searchTexts, null);
     }
-    const s = parsePrisjakt(await tab.$$eval('script[type="application/ld+json"]', (els) => els.map((e) => e.textContent || '')), null);
     if (!s.url || !hostOk(s.url, 'www.prisjakt.no')) return { status: 'not_found' };
     let r = s;
-    await open(tab, s.url);
-    if (await ready(tab, 'script[type="application/ld+json"]', 12000)) {
-      r = parsePrisjakt(await tab.$$eval('script[type="application/ld+json"]', (els) => els.map((e) => e.textContent || '')), await tab.$$eval('script[type="application/ld+json"]', (els) => els.map((e) => e.textContent || '')));
+    const pr = await fx(s.url);
+    let productTexts = pr && pr.s === 200 && Array.isArray(pr.ld) && pr.ld.length ? pr.ld : null;
+    if (!productTexts) {
+      await open(tab, s.url);
+      if (await ready(tab, 'script[type="application/ld+json"]', 12000)) {
+        productTexts = await tab.$$eval('script[type="application/ld+json"]', (els) => els.map((e) => e.textContent || ''));
+      }
+    }
+    if (productTexts) {
+      r = parsePrisjakt(searchTexts, productTexts);
       r.url = s.url;
       r.name = s.name;
     }
@@ -643,7 +850,7 @@ export async function retailMain(page, P) {
       tab = await ctx.newPage();
       // Only documents, scripts, styles and data are needed: skip images, media and fonts.
       await tab.route('**/*', (r) => (['image', 'media', 'font'].includes(r.request().resourceType()) ? r.abort() : r.continue())).catch(() => {});
-      const work = SITES[site](tab, { kind: site === 'prisjakt' ? 'ean' : P.kind, value: P.value, g14: P.g14 });
+      const work = SITES[site](tab, { kind: site === 'prisjakt' ? 'ean' : P.kind, value: P.value, g14: P.g14, fast: { off: false, warm: false } });
       work.catch(() => {});
       out = await Promise.race([work, new Promise((res) => { timer = setTimeout(() => res({ status: 'timeout' }), budget); })]);
     } catch (e) {
@@ -656,6 +863,7 @@ export async function retailMain(page, P) {
       if (tab) await Promise.race([tab.close().catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
     }
     out.ms = Date.now() - started;
+    if (tab && (FAST.has(tab) || NAV.has(tab))) out.via = NAV.has(tab) ? (FAST.has(tab) ? 'mixed' : 'nav') : 'fetch';
     return [site, out];
   };
 
@@ -675,7 +883,7 @@ export async function retailMain(page, P) {
   return res;
 }
 
-const EMBEDDED = [cleanText, gtin14, trimLd, ldFromHtml, trimElkDyn, trimPower, parseKomplettMd, parsePrisjakt, retailMain];
+const EMBEDDED = [cleanText, gtin14, trimLd, ldFromHtml, trimElkDyn, trimPower, parseKomplettMd, parsePrisjakt, pageGet, retailMain];
 
 // P: validated parameter object (see retail.mjs). Embedded values only ever go through JSON.stringify.
 export function buildRetailCode(P) {

@@ -98,7 +98,7 @@ function komplettLd(n) {
 test('komplett: ?page=N is cumulative, so the window is cut out of the long list; more = the page was full', async () => {
   const gotos = [];
   const tab = (count) => ({
-    route: async () => {}, goto: async (u) => { gotos.push(u); return { status: () => 200 }; },
+    route: async () => {}, goto: async (u) => { if (!u.endsWith('/__blank')) gotos.push(u); return { status: () => 200 }; }, // the fetch fast path's blank page is not a navigation of interest here
     waitForSelector: async () => true, title: async () => 'x', url: () => 'https://www.komplett.no/search?q=airfryer&list_view=list',
     $$eval: async () => [komplettLd(count)], close: async () => {},
   });
@@ -130,7 +130,7 @@ test('proshop: &pn=N with 25 per page, the window may span two pages; the model 
   const card = (n) => ({ href: `/Airfryer/Name-${n}/${3000000 + n}`, name: `Name ${n}`, title: `Name ${n} - MODEL${n}XX`, price: `${n},-`, pre: '', stock: '' });
   let page = 1;
   const tab = {
-    route: async () => {}, goto: async (u) => { gotos.push(u); page = /pn=(\d+)/.test(u) ? Number(/pn=(\d+)/.exec(u)[1]) : 1; return { status: () => 200 }; },
+    route: async () => {}, goto: async (u) => { if (u.endsWith('/__blank')) return null; gotos.push(u); page = /pn=(\d+)/.test(u) ? Number(/pn=(\d+)/.exec(u)[1]) : 1; return { status: () => 200 }; },
     waitForFunction: async () => ({ jsonValue: async () => 'found' }), title: async () => 'x', url: () => 'https://www.proshop.no/?s=airfryer',
     $$eval: async (sel) => (sel.startsWith('script') ? [] : Array.from({ length: 25 }, (_, i) => card((page - 1) * 25 + i + 1))),
     evaluate: async () => '', close: async () => {},
