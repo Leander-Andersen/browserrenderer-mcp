@@ -15,6 +15,16 @@
   --bad: #a00000;
   --mark: #d9f3e2;
     --hatch: #d4d4d4;
+  /* Shop brand colours, each with the text colour that sits on it (all >= 4.5:1; test/merge.test.mjs checks).
+     Sources: elkjop.no and komplett.no <meta name="theme-color">, proshop.no web app manifest theme_color,
+     power.no no theme-colour: its most used brand orange in the page CSS (rgb(236, 102, 8)). */
+  --s-elkjop: #041752; --s-elkjop-on: #ffffff;
+  --s-komplett: #f8b912; --s-komplett-on: #000000;
+  --s-proshop: #be0000; --s-proshop-on: #ffffff;
+  --s-power: #ec6608; --s-power-on: #000000;
+  --s-other: #e6e6e6; --s-other-on: #000000;
+  /* the row's left bar: the brand colour, lighter in dark mode so it stays visible against black */
+  --b-elkjop: #041752; --b-komplett: #f8b912; --b-proshop: #be0000; --b-power: #ec6608; --b-other: #555555;
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 }
@@ -34,6 +44,7 @@
     --bad: #ff8a80;
     --mark: #0f3a1f;
         --hatch: #2e2e2e;
+    --b-elkjop: #7b97ff; --b-proshop: #ff6a63; --b-other: #a8a8a8;
   }
 }
 * { box-sizing: border-box; }
@@ -164,12 +175,41 @@ li[data-state="loading"] .status-text { border-style: dotted; }
 @keyframes pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
 
+/* shop colours: the name always sits on its brand colour with a fixed text colour and an ink outline */
+.chip-name { display: inline-block; padding: 2px 8px; border: 2px solid var(--line); font-weight: 800; font-size: 14px; line-height: 1.25; letter-spacing: .02em; background: var(--s-other); color: var(--s-other-on); }
+.s-elkjop { background: var(--s-elkjop); color: var(--s-elkjop-on); }
+.s-komplett { background: var(--s-komplett); color: var(--s-komplett-on); }
+.s-proshop { background: var(--s-proshop); color: var(--s-proshop-on); }
+.s-power { background: var(--s-power); color: var(--s-power-on); }
+.c-shop .chip-name { font-size: 16px; }
+.table > li[data-site="elkjop"] { box-shadow: inset 8px 0 0 var(--b-elkjop), inset 10px 0 0 var(--line); }
+.table > li[data-site="komplett"] { box-shadow: inset 8px 0 0 var(--b-komplett), inset 10px 0 0 var(--line); }
+.table > li[data-site="proshop"] { box-shadow: inset 8px 0 0 var(--b-proshop), inset 10px 0 0 var(--line); }
+.table > li[data-site="power"] { box-shadow: inset 8px 0 0 var(--b-power), inset 10px 0 0 var(--line); }
+.table > li[data-site="prisjakt"] { box-shadow: inset 8px 0 0 var(--b-other), inset 10px 0 0 var(--line); }
+.table > li[aria-current="true"], .table > li.best { box-shadow: inset 10px 0 0 var(--ink); }
+.table > li.best { box-shadow: inset 10px 0 0 var(--good); }
+
+.shopstates { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 10px; }
+.shopstate { display: inline-flex; align-items: stretch; border: 2px solid var(--line); background: var(--field); font-size: 13px; font-weight: 600; }
+.shopstate .chip-name { border: 0; border-right: 2px solid var(--line); font-size: 13px; }
+.chip-state { padding: 2px 8px; align-self: center; }
+.more-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-top: 12px; }
+.more-line .foot { margin: 0; min-height: 0; }
+#more[aria-disabled="true"] { border-style: dashed; color: var(--muted); cursor: default; }
+#more.busy { background: repeating-linear-gradient(135deg, var(--hatch) 0 6px, transparent 6px 12px); }
+
 /* matches */
-.cand { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: baseline; padding: 10px 12px; }
+.cand { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: baseline; padding: 10px 12px; }
 .cand .name { overflow-wrap: anywhere; font-weight: 700; }
-.cand .id { grid-column: 1; font: 600 13px var(--mono); }
-.cand .price { grid-column: 2; grid-row: 1 / span 2; align-self: center; font: 800 18px var(--mono); font-variant-numeric: tabular-nums; }
-.cand .was { font-size: 13px; margin-left: 8px; }
+.cand .id, .cand .meta { grid-column: 1; font: 600 13px var(--mono); }
+.cand .shopchips { grid-column: 1; display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 2px; }
+.shopchip { display: inline-flex; align-items: stretch; border: 2px solid var(--line); background: var(--field); font: 700 13px var(--mono); font-variant-numeric: tabular-nums; }
+.shopchip .chip-name { border: 0; border-right: 2px solid var(--line); font: 800 13px var(--font); }
+.chip-price { padding: 2px 8px; align-self: center; white-space: nowrap; }
+.cand .price { grid-column: 2; grid-row: 1 / span 4; align-self: center; text-align: right; font: 800 18px var(--mono); font-variant-numeric: tabular-nums; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.cand .was { font-size: 13px; }
+.cand .from { font: 700 12px var(--font); }
 .cands .list > li { cursor: pointer; }
 
 .scan { margin-top: 14px; border: 2px solid var(--line); overflow: hidden; }
@@ -206,6 +246,10 @@ li[data-state="loading"] .status-text { border-style: dotted; }
   .keys { grid-template-columns: 1fr; }
   .keys dt { border-bottom: 0; padding-bottom: 0; padding-top: 8px; }
   .keys dd { padding-top: 2px; }
+}
+@media (max-width: 720px) {
+  .cand { grid-template-columns: 1fr; }
+  .cand .price { grid-column: 1; grid-row: auto; text-align: left; align-items: flex-start; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
 }
 @media (max-width: 440px) {
   .line { flex-wrap: wrap; }

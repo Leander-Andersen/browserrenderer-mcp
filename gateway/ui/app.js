@@ -9,7 +9,9 @@
     { id: 'proshop', name: 'Proshop', host: ['proshop.no', 'www.proshop.no'] },
     { id: 'power', name: 'Power', host: ['power.no', 'www.power.no'] },
   ];
-  const SHOP_NAME = Object.fromEntries(SHOPS.map((s) => [s.id, s.name]));
+  const SHOP_NAME = { all: 'All shops', ...Object.fromEntries(SHOPS.map((s) => [s.id, s.name])) };
+  const SHOP_IDS = SHOPS.map((s) => s.id);
+  const PAGE = 10; // candidates asked of each shop per page
   const CTYPES = ['auto', 'ean13', 'upca', 'gtin14'];
   const CTYPE_LABEL = { auto: 'Auto', ean13: 'EAN-13', upca: 'UPC-A', gtin14: 'GTIN-14' };
   const STATUS_TEXT = { not_found: 'Not found', blocked: 'Blocked by the shop', timeout: 'Timed out', error: 'Error' };
@@ -103,7 +105,7 @@
 
   // ---- state ----
   const S = {
-    shop: store.get('shop') && SHOP_NAME[store.get('shop')] ? store.get('shop') : 'elkjop',
+    shop: store.get('shopsel') && SHOP_NAME[store.get('shopsel')] ? store.get('shopsel') : 'all',
     ctype: CTYPES.includes(store.get('ctype')) ? store.get('ctype') : 'auto',
     pj: store.get('pj') === '1',
     recent: loadRecent(),
@@ -115,7 +117,9 @@
     histIdx: -1,
     list: null, // the list element keyboard navigation currently uses
     cur: -1,
-    candSite: 'elkjop',
+    navigated: false, // the user moved the cursor in the list themselves
+    // text search over one or all shops
+    q: '', sites: [], merger: null, shopState: new Map(), candLi: new Map(), offset: 0, loading: false,
   };
 
   const q = $('q'); const shopSel = $('shop'); const ctypeSel = $('ctype'); const pjBox = $('pj');
@@ -164,7 +168,7 @@
     if (!its.length) return;
     S.cur = Math.max(0, Math.min(its.length - 1, i));
     its.forEach((li, k) => { li.tabIndex = k === S.cur ? 0 : -1; if (k === S.cur) li.setAttribute('aria-current', 'true'); else li.removeAttribute('aria-current'); });
-    if (focus) its[S.cur].focus();
+    if (focus) { S.navigated = true; its[S.cur].focus(); }
   }
   function useList(ul, focus) {
     S.list = ul;
@@ -175,9 +179,11 @@
   // ---- views ----
   function resetView() {
     if (S.ctl) S.ctl.abort();
-    S.ctl = null; S.rows.clear(); S.pjRow = null; S.done = false; S.list = null; S.cur = -1; S.digits = '';
+    S.ctl = null; S.rows.clear(); S.pjRow = null; S.done = false; S.list = null; S.cur = -1; S.digits = ''; S.navigated = false;
+    S.merger = null; S.shopState = new Map(); S.candLi = new Map(); S.loading = false; S.offset = 0; S.sites = [];
     $('results').hidden = true; $('cands').hidden = true;
-    $('rows').replaceChildren(); $('cands-list').replaceChildren();
+    $('rows').replaceChildren(); $('cands-list').replaceChildren(); $('cands-status').replaceChildren();
+    $('cands-foot').textContent = '';
     note('');
     renderRecent();
   }
@@ -189,6 +195,12 @@
     return c;
   };
   const shopName = (site) => SHOP_NAME[site] || 'Prisjakt';
+  // The shop's name on its brand colour (never colour alone: the name is always there).
+  const shopCell = (site) => {
+    const c = cell('c-shop', 'Shop');
+    c.append(el('span', `chip-name s-${SHOP_IDS.includes(site) ? site : 'other'}`, shopName(site)));
+    return c;
+  };
 
   function skeletonRow(site) {
     const li = el('li');
@@ -198,7 +210,7 @@
     const row = el('div', 'row');
     const st = cell('c-status', 'Status');
     st.append(el('span', 'skel'), el('span', 'status-text', 'Loading'));
-    row.append(cell('c-shop', 'Shop', shopName(site)), st);
+    row.append(shopCell(site), st);
     li.append(row);
     li.setAttribute('aria-label', `${shopName(site)}: waiting`);
     li.setAttribute('aria-busy', 'true');
@@ -227,7 +239,7 @@
     const row = el('div', 'row');
     const st = cell('c-status', 'Status');
     st.append(el('span', 'status-text', text));
-    row.append(cell('c-shop', 'Shop', shopName(site)), st, linkCell('', shopName(site)));
+    row.append(shopCell(site), st, linkCell('', shopName(site)));
     return row;
   }
 
@@ -239,7 +251,7 @@
     if (r.status === 'ok' && r.product) {
       const p = r.product;
       row = el('div', 'row');
-      row.append(cell('c-shop', 'Shop', SHOP_NAME[site]));
+      row.append(shopCell(site));
       const price = cell('c-price', 'Price');
       const was = cell('c-was', 'Before');
       if (typeof p.price === 'number') {
@@ -288,7 +300,7 @@
       const was = cell('c-was', 'Before'); was.append(el('span', 'none', '—'));
       const st = cell('c-stock', 'Stock', `Lowest price${typeof r.shops === 'number' ? `, ${r.shops} shops` : ''}`);
       const href = safeUrl(r.url);
-      row.append(cell('c-shop', 'Shop', 'Prisjakt'), price, was, st, linkCell(href, 'Prisjakt'));
+      row.append(shopCell('prisjakt'), price, was, st, linkCell(href, 'Prisjakt'));
       li.dataset.price = String(r.low);
       li.dataset.url = href;
       label += `lowest ${money(r.low)}`;
@@ -368,6 +380,27 @@
     return body;
   }
 
+  // Reads an NDJSON response and calls handle(object) for every complete line as it arrives.
+  async function readNdjson(res, handle) {
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    const one = (line) => {
+      if (!line.trim()) return;
+      let o;
+      try { o = JSON.parse(line); } catch { return; }
+      handle(o);
+    };
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); one(line); }
+    }
+    one(buf);
+  }
+
   async function compare(digits, ctl) {
     S.digits = digits;
     S.rows = new Map(); S.pjRow = null; S.done = false;
@@ -431,39 +464,186 @@
     if (!best) note('No shop returned this product.', true);
   }
 
-  function showCandidates(site, cands) {
-    S.candSite = site;
-    const ul = $('cands-list');
+  // ---- text search: one merged candidate list over one or all shops ----
+  const STATE_TEXT = { wait: 'searching', not_found: 'nothing found', blocked: 'blocked', timeout: 'timed out', error: 'error' };
+
+  function renderStatus() {
+    const ul = $('cands-status');
     ul.replaceChildren();
-    for (const c of cands) {
-      const li = el('li');
-      li.tabIndex = -1;
-      const row = el('div', 'cand');
-      row.append(el('span', 'name', c.name || c.id));
-      row.append(el('span', 'id', `${SHOP_NAME[site]} article no. ${c.id}`));
-      const price = el('span', 'price');
-      price.append(el('span', 'now', money(c.price)));
-      if (typeof c.before === 'number' && c.before > c.price) price.append(el('span', 'was', money(c.before)));
-      row.append(price);
-      li.append(row);
-      li.setAttribute('aria-label', `${c.name}, ${money(c.price)}`);
-      li.dataset.id = c.id;
-      li.addEventListener('click', () => chooseCandidate(site, c.id));
+    for (const site of S.sites) {
+      const st = S.shopState.get(site);
+      const li = el('li', 'shopstate');
+      li.append(el('span', `chip-name s-${site}`, SHOP_NAME[site]));
+      const text = st.state === 'ok' ? `${st.n} found${st.more ? '' : ', no more'}` : (STATE_TEXT[st.state] || 'error');
+      li.append(el('span', 'chip-state', st.state === 'wait' && st.n ? `${st.n} found, searching more` : text));
       ul.append(li);
     }
-    $('results').hidden = true; $('recent').hidden = true; $('cands').hidden = false;
-    useList(ul, true);
-    say(`${cands.length} matches. Use the arrow keys and Enter to choose.`);
   }
 
-  async function chooseCandidate(site, id) {
+  function renderMore() {
+    const btn = $('more');
+    const canMore = S.sites.some((s) => S.shopState.get(s) && S.shopState.get(s).more);
+    btn.hidden = !S.merger || (!canMore && !S.loading);
+    btn.setAttribute('aria-disabled', S.loading || !canMore ? 'true' : 'false');
+    btn.classList.toggle('busy', S.loading);
+    $('more-label').textContent = S.loading ? 'Searching' : 'Load more';
+    const none = S.merger && S.merger.size() > 0 && !canMore && !S.loading;
+    $('cands-foot').textContent = none ? 'No more results.' : '';
+  }
+
+  function candSig(g) {
+    return JSON.stringify([g.name, g.mpn, g.brand, g.price, g.before, g.shops.map((e) => [e.site, e.price, e.before])]);
+  }
+  function fillCand(li, g) {
+    const row = el('div', 'cand');
+    row.append(el('span', 'name', g.name || '(no name)'));
+    const meta = [g.mpn ? `Model ${g.mpn}` : '', g.brand].filter(Boolean).join(' · ');
+    if (meta) row.append(el('span', 'meta', meta));
+    const chips = el('span', 'shopchips');
+    for (const e of g.shops) {
+      const c = el('span', 'shopchip');
+      c.append(el('span', `chip-name s-${e.site}`, SHOP_NAME[e.site]), el('span', 'chip-price', money(e.price)));
+      chips.append(c);
+    }
+    row.append(chips);
+    const price = el('span', 'price');
+    price.append(el('span', 'now', money(g.price)));
+    if (typeof g.before === 'number' && g.before > g.price) price.append(el('span', 'was', money(g.before)));
+    if (g.shops.length > 1) price.append(el('span', 'from', `Lowest at ${SHOP_NAME[g.cheapest]}`));
+    row.append(price);
+    li.replaceChildren(row);
+    const others = g.shops.map((e) => `${SHOP_NAME[e.site]} ${money(e.price)}`).join(', ');
+    li.setAttribute('aria-label', `${g.name}, ${money(g.price)}${g.shops.length > 1 ? `, lowest at ${SHOP_NAME[g.cheapest]}` : ` at ${SHOP_NAME[g.cheapest]}`}. ${others}`);
+  }
+
+  // Put the rows in order without moving the row that has keyboard focus (moving a focused node would drop the
+  // focus): rows that belong above it are inserted before it, the rest after it.
+  function placeRows(ul, want, pinned) {
+    if (!pinned || !want.includes(pinned)) {
+      want.forEach((li, i) => { if (ul.children[i] !== li) ul.insertBefore(li, ul.children[i] || null); });
+      return;
+    }
+    const at = Math.min([...ul.children].indexOf(pinned), want.length - 1);
+    const rest = want.filter((li) => li !== pinned);
+    for (const li of rest.slice(0, at)) ul.insertBefore(li, pinned);
+    let prev = pinned;
+    for (const li of rest.slice(at)) {
+      if (prev.nextSibling !== li) ul.insertBefore(li, prev.nextSibling);
+      prev = li;
+    }
+  }
+
+  function renderCands() {
+    const ul = $('cands-list');
+    const rows = S.merger.view();
+    const act = document.activeElement;
+    const pinned = act && act !== document.body && ul.contains(act) ? act.closest('#cands-list > li') : null;
+    const curLi = S.navigated ? items()[S.cur] : null;
+    const want = [];
+    for (const g of rows) {
+      let li = S.candLi.get(g.id);
+      if (!li) {
+        li = el('li');
+        li.tabIndex = -1;
+        li.dataset.id = String(g.id);
+        S.candLi.set(g.id, li);
+      }
+      const sig = candSig(g);
+      if (li.dataset.sig !== sig) { fillCand(li, g); li.dataset.sig = sig; }
+      want.push(li);
+    }
+    placeRows(ul, want, pinned);
+    if (!want.length) return;
+    S.list = ul;
+    setCur(curLi ? [...ul.children].indexOf(curLi) : 0, false);
+  }
+
+  function handleSearchLine(o) {
+    if (o.site && S.shopState.has(o.site)) {
+      const st = S.shopState.get(o.site);
+      if (o.status === 'ok') {
+        st.state = 'ok'; st.more = o.more === true;
+        const its = Array.isArray(o.items) ? o.items : [];
+        st.n += its.length;
+        S.merger.add(o.site, its);
+      } else { st.state = STATE_TEXT[o.status] ? o.status : 'error'; st.more = false; }
+      renderCands(); renderStatus(); renderMore();
+    } else if (o.done) {
+      for (const st of S.shopState.values()) if (st.state === 'wait') { st.state = 'error'; st.more = false; }
+      S.loading = false;
+      renderStatus(); renderMore();
+    }
+  }
+
+  async function streamSearch(sites, offset, ctl) {
+    S.loading = true;
+    for (const site of sites) S.shopState.get(site).state = 'wait';
+    renderStatus(); renderMore();
+    try {
+      const res = await api('/ui/api/search', { q: S.q, sites: sites.join(','), offset: String(offset), limit: String(PAGE) }, ctl.signal);
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(typeof body.error === 'string' ? body.error : 'The search failed.');
+      }
+      await readNdjson(res, handleSearchLine);
+    } finally {
+      if (!ctl.signal.aborted) {
+        for (const st of S.shopState.values()) if (st.state === 'wait') { st.state = 'error'; st.more = false; }
+        S.loading = false;
+        renderStatus(); renderMore();
+      }
+    }
+  }
+
+  async function searchText(query, ctl) {
+    S.q = query;
+    S.sites = S.shop === 'all' ? SHOP_IDS : [S.shop];
+    S.merger = PriceMerge.createMerger();
+    S.shopState = new Map(S.sites.map((s) => [s, { state: 'wait', more: false, n: 0 }]));
+    S.candLi = new Map(); S.offset = 0; S.navigated = false;
+    $('cands-list').replaceChildren();
+    $('results').hidden = true; $('recent').hidden = true; $('cands').hidden = false;
+    $('cands-h').textContent = S.sites.length > 1 ? 'Matches in all shops' : `Matches in ${SHOP_NAME[S.sites[0]]}`;
+    say(`Searching ${S.sites.length > 1 ? 'all shops' : SHOP_NAME[S.sites[0]]}`);
+    await streamSearch(S.sites, 0, ctl);
+    if (ctl.signal.aborted) return;
+    const rows = S.merger.view();
+    if (!rows.length) {
+      const states = [...S.shopState.values()].map((x) => x.state);
+      $('cands').hidden = true;
+      note(states.every((x) => x === 'blocked') ? 'The shops blocked the request.' : states.every((x) => x === 'timeout') ? 'The shops did not answer in time.' : states.some((x) => x === 'error') && !states.some((x) => x === 'not_found') ? 'The search failed.' : 'Nothing found.', true);
+      q.focus();
+      return;
+    }
+    say(`${rows.length} matches. Use the arrow keys and Enter to choose, L for more.`);
+    // One shop, one hit, nothing more to show: go straight to the comparison.
+    if (S.sites.length === 1 && rows.length === 1 && !S.shopState.get(S.sites[0]).more) chooseGroup(rows[0].id);
+  }
+
+  async function loadMore() {
+    if (!S.merger || S.loading || $('cands').hidden) return;
+    const sites = S.sites.filter((s) => S.shopState.get(s).more);
+    if (!sites.length) { say('No more results'); return; }
+    S.offset += PAGE;
+    const ctl = new AbortController(); S.ctl = ctl;
+    const before = S.merger.size();
+    await runSafe(() => streamSearch(sites, S.offset, ctl), ctl);
+    if (!ctl.signal.aborted) say(`${Math.max(0, S.merger.size() - before)} more matches`);
+  }
+
+  async function chooseGroup(id) {
+    const g = S.merger && S.merger.view().find((r) => r.id === id);
+    if (!g) return;
+    const pick = g.shops[0];
     resetView();
     const ctl = new AbortController(); S.ctl = ctl;
     await runSafe(async () => {
+      const code = g.ean.replace(/\D/g, '');
+      if (code && isCode(code)) return compare(code, ctl);
       note('Looking up the product...');
-      const r = await lookup({ site, id }, ctl.signal);
+      const r = await lookup({ site: pick.site, id: pick.id }, ctl.signal);
       note('');
-      await fromProduct(r, ctl);
+      return fromProduct(r, ctl);
     }, ctl);
   }
 
@@ -499,13 +679,12 @@
     q.blur();
     await runSafe(async () => {
       if (d.kind === 'code') return compare(d.digits, ctl);
-      note(d.kind === 'text' ? `Searching ${SHOP_NAME[S.shop]}...` : 'Looking up the product...');
-      let r;
-      if (d.kind === 'article') r = await lookup({ site: S.shop, id: d.id }, ctl.signal);
-      else if (d.kind === 'url') r = await lookup({ site: d.site, url: d.url }, ctl.signal);
-      else r = await lookup({ site: S.shop, query: d.query }, ctl.signal);
+      if (d.kind === 'text') return searchText(d.query, ctl);
+      note('Looking up the product...');
+      // An article number needs a shop: with "All shops" selected it is looked up at the first one.
+      const site = S.shop === 'all' ? SHOP_IDS[0] : S.shop;
+      const r = d.kind === 'article' ? await lookup({ site, id: d.id }, ctl.signal) : await lookup({ site: d.site, url: d.url }, ctl.signal);
       note('');
-      if (r.candidates) return showCandidates(d.kind === 'url' ? d.site : S.shop, r.candidates);
       if (r.product) return fromProduct(r, ctl);
       const why = { blocked: 'The shop blocked the request.', timeout: 'The shop did not answer in time.', error: 'The lookup failed.' }[r.status] || 'Nothing found.';
       note(why, true);
@@ -595,7 +774,7 @@
 
   // ---- settings ----
   function setShop(id) {
-    S.shop = id; shopSel.value = id; store.set('shop', id);
+    S.shop = id; shopSel.value = id; store.set('shopsel', id);
     say(`Searching in ${SHOP_NAME[id]}`);
   }
   function setCtype(t) {
@@ -624,6 +803,15 @@
     const li = e.target.closest('li');
     if (li) setCur([...$('rows').children].indexOf(li), false);
   });
+  $('cands-list').addEventListener('click', (e) => {
+    const li = e.target.closest('#cands-list > li');
+    if (li) chooseGroup(Number(li.dataset.id));
+  });
+  $('cands-list').addEventListener('focusin', (e) => {
+    const li = e.target.closest && e.target.closest('#cands-list > li');
+    if (li) { S.navigated = true; setCur([...$('cands-list').children].indexOf(li), false); }
+  });
+  $('more').addEventListener('click', () => loadMore());
   $('rows').addEventListener('focusin', (e) => {
     const li = e.target.closest && e.target.closest('#rows > li');
     if (li) setCur([...$('rows').children].indexOf(li), false);
@@ -638,7 +826,7 @@
   function activate() {
     const li = curItem();
     if (!li) return;
-    if (S.list === $('cands-list')) { chooseCandidate(S.candSite, li.dataset.id); return; }
+    if (S.list === $('cands-list')) { chooseGroup(Number(li.dataset.id)); return; }
     if (li.dataset.url) window.open(li.dataset.url, '_blank', 'noopener,noreferrer');
   }
 
@@ -663,8 +851,8 @@
     }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); focusBox(true); return; }
     if (e.altKey && !e.ctrlKey && !e.metaKey) {
-      const m = /^Digit([1-4])$/.exec(e.code);
-      if (m) { e.preventDefault(); setShop(SHOPS[Number(m[1]) - 1].id); return; }
+      const m = /^Digit([0-4])$/.exec(e.code);
+      if (m) { e.preventDefault(); setShop(m[1] === '0' ? 'all' : SHOPS[Number(m[1]) - 1].id); return; }
       if (e.code === 'KeyT') { e.preventDefault(); setCtype(CTYPES[(CTYPES.indexOf(S.ctype) + 1) % CTYPES.length]); return; }
       if (e.code === 'KeyP') { e.preventDefault(); setPj(!S.pj); return; }
     }
@@ -695,9 +883,10 @@
     switch (e.key) {
       case '/': e.preventDefault(); focusBox(true); break;
       case '?': e.preventDefault(); toggleHelp(true); break;
-      case 'ArrowDown': case 'j': if (S.list) { e.preventDefault(); setCur(S.cur + 1, true); } break;
-      case 'ArrowUp': case 'k': if (S.list) { e.preventDefault(); if (S.cur <= 0 && e.key === 'ArrowUp') focusBox(true); else setCur(S.cur - 1, true); } break;
+      case 'ArrowDown': case 'j': if (S.list) { e.preventDefault(); setCur(S.navigated ? S.cur + 1 : Math.max(S.cur, 0), true); } break;
+      case 'ArrowUp': case 'k': if (S.list) { e.preventDefault(); if (S.cur <= 0 && e.key === 'ArrowUp') focusBox(true); else setCur(S.navigated ? S.cur - 1 : Math.max(S.cur, 0), true); } break;
       case 'Enter': case 'o': if (S.list && (t === document.body || (t.parentElement && t.parentElement === S.list) || t.closest && t.closest('#rows, #cands-list'))) { e.preventDefault(); activate(); } break;
+      case 'l': if (!$('cands').hidden && !$('more').hidden) { e.preventDefault(); loadMore(); } break;
       case 'c': { const li = curItem(); if (li && li.dataset.price) { e.preventDefault(); copy(li.dataset.price, `price ${li.dataset.price}`); } break; }
       case 'e': copyCode(e); break;
       case 'm': copyModel(e); break;

@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { gtin14 } from './retail-page.mjs';
 import { createAccessVerifier } from './access.mjs';
 import {
-  validateLookup, validateCompare, compareParams, lookupParams, createRetailRunner, siteResult, prisjaktResult, lookupResult,
+  validateLookup, validateCompare, validateSearch, compareParams, lookupParams, searchParams, createRetailRunner, siteResult, prisjaktResult, lookupResult, searchResult,
 } from './retail.mjs';
 
 export const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; " +
@@ -19,6 +19,7 @@ const SEC_HEADERS = {
 const STATIC = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/ui/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+  '/ui/merge.js': ['merge.js', 'text/javascript; charset=utf-8'],
   '/ui/app.css': ['app.css', 'text/css; charset=utf-8'],
   '/ui/icon.svg': ['icon.svg', 'image/svg+xml'],
 };
@@ -42,7 +43,7 @@ export function createUi({ ui, upstream, log, now = Date.now, fetchImpl, dir = n
     if (!files.has('#index')) {
       let html = loadFile('index.html');
       if (html) {
-        html = html.toString('utf8').replace(/(["'])\/ui\/(app\.js|app\.css|icon\.svg)\1/g, (m, q, f) => {
+        html = html.toString('utf8').replace(/(["'])\/ui\/(app\.js|merge\.js|app\.css|icon\.svg)\1/g, (m, q, f) => {
           const b = loadFile(f);
           return b ? `${q}/ui/${f}?v=${createHash('sha256').update(b).digest('hex').slice(0, 12)}${q}` : m;
         });
@@ -145,6 +146,51 @@ export function createUi({ ui, upstream, log, now = Date.now, fetchImpl, dir = n
     apiLog('compare', 200, started, ` shops_ok=${final.filter((l) => l.status === 'ok').length}`);
   }
 
+  // ---- search (text query over several shops; one NDJSON line per shop as it answers) ----
+  const intParam = (v) => (v === null ? undefined : /^\d{1,4}$/.test(v) ? Number(v) : NaN);
+  async function search(req, res, params, started) {
+    const allowed = new Set(['q', 'sites', 'offset', 'limit']);
+    for (const k of params.keys()) if (!allowed.has(k)) return fail(res, 'search', started, 400, `Unknown parameter: ${k.slice(0, 20)}`);
+    const sitesRaw = params.get('sites');
+    const v = validateSearch({
+      query: params.get('q') ?? undefined,
+      ...(sitesRaw ? { sites: sitesRaw.split(',') } : {}),
+      offset: intParam(params.get('offset')),
+      limit: intParam(params.get('limit')),
+    });
+    if (v.error) return fail(res, 'search', started, 400, v.error);
+    const { query, sites, offset, limit } = v.value;
+    const norm = query.toLowerCase().replace(/\s+/g, ' ');
+    const keyOf = (site) => `search:${site}:${norm}:${offset}:${limit}`;
+    const hit = new Map(sites.map((s) => [s, cacheGet(keyOf(s))]));
+    const todo = sites.filter((s) => !hit.get(s));
+    if (todo.length && !acquire()) return fail(res, 'search', started, 429, 'Too many requests in progress');
+    res.writeHead(200, { ...SEC_HEADERS, 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
+    res.flushHeaders?.();
+    const out = (o) => { if (!res.writableEnded) res.write(`${JSON.stringify(o)}\n`); };
+    const lines = [];
+    const emit = (o) => { lines.push(o); out(o); };
+    for (const s of sites) if (hit.get(s)) emit(hit.get(s));
+    const ac = new AbortController();
+    res.on('close', () => { if (!res.writableEnded) ac.abort(); });
+    if (todo.length) {
+      try {
+        const run = createRetailRunner((name, a, extra) => upstream.call(extra.slot, name, a, { signal: ac.signal }), () => {});
+        await Promise.all(todo.map(async (site) => {
+          const r = await run(searchParams(site, v.value), { slot: UI_SLOT }).catch(() => ({ error: 1 }));
+          const line = r.error ? { site, status: 'error' } : searchResult(site, r.raw, offset);
+          if ((line.status === 'ok' || line.status === 'not_found') && !ac.signal.aborted) cachePut(keyOf(site), line);
+          emit(line);
+        }));
+      } finally {
+        active--;
+      }
+    }
+    out({ done: true });
+    res.end();
+    apiLog('search', 200, started, ` shops_ok=${lines.filter((l) => l.status === 'ok').length}${todo.length ? '' : ' cache=1'}`);
+  }
+
   // ---- lookup ----
   async function lookup(req, res, params, started) {
     const allowed = new Set(['site', 'id', 'url', 'query', 'ean', 'mode']);
@@ -204,15 +250,15 @@ export function createUi({ ui, upstream, log, now = Date.now, fetchImpl, dir = n
       if (!body) return plain(res, 404, 'not found');
       return send(res, 200, body, st[1], { 'cache-control': 'no-cache' });
     }
-    if (p !== '/ui/api/compare' && p !== '/ui/api/lookup') return plain(res, 404, 'not found');
-    const api = p === '/ui/api/compare' ? 'compare' : 'lookup';
+    const api = { '/ui/api/compare': 'compare', '/ui/api/lookup': 'lookup', '/ui/api/search': 'search' }[p];
+    if (!api) return plain(res, 404, 'not found');
     if (!sameOrigin(req)) return plain(res, 403, 'forbidden');
     const t = now();
     while (hits.length && t - hits[0] >= 60000) hits.shift();
     if (hits.length >= MAX_PER_MINUTE) return fail(res, api, started, 429, 'Rate limit reached, try again shortly');
     hits.push(t);
     try {
-      return await (api === 'compare' ? compare : lookup)(req, res, url.searchParams, started);
+      return await { compare, lookup, search }[api](req, res, url.searchParams, started);
     } catch (e) {
       log(`ui api=${api} error=${String(e && e.message).slice(0, 80)}`);
       if (!res.headersSent) return fail(res, api, started, 500, 'internal error');

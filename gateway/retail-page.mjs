@@ -26,7 +26,8 @@ export function gtin14(s) {
 }
 
 // JSON-LD script texts -> trimmed schema.org Product objects (@graph, arrays and ItemList entries are walked).
-export function trimLd(texts) {
+export function trimLd(texts, max) {
+  const cap = typeof max === 'number' && max > 0 ? Math.min(max, 80) : 12;
   const out = [];
   const slim = (n) => {
     const b = n.brand && typeof n.brand === 'object' ? n.brand.name : n.brand;
@@ -57,7 +58,7 @@ export function trimLd(texts) {
     };
   };
   const walk = (n, depth) => {
-    if (!n || typeof n !== 'object' || depth > 5 || out.length >= 12) return;
+    if (!n || typeof n !== 'object' || depth > 5 || out.length >= cap) return;
     if (Array.isArray(n)) { for (const x of n) walk(x, depth + 1); return; }
     if (n['@graph']) walk(n['@graph'], depth + 1);
     const t = n['@type'];
@@ -210,6 +211,11 @@ export async function retailMain(page, P) {
   const ENC = encodeURIComponent;
   const full = P.need === 'full';
   const basic = P.need === 'basic';
+  // Candidate lists: LIST = always return candidates (never jump to one product); OFF/LIM = the window of
+  // the shop's own result order to return (raw positions, so a later "more" continues where this one ended).
+  const LIST = P.list === true;
+  const LIM = Number.isInteger(P.limit) && P.limit > 0 ? Math.min(P.limit, 50) : 8;
+  const OFF = Number.isInteger(P.offset) && P.offset > 0 ? Math.min(P.offset, 500) : 0;
   const fail = (code) => { const e = new Error(code); e.code = code; return e; };
   const hostOk = (u, host) => {
     try { const x = new URL(u); return x.protocol === 'https:' && x.hostname === host && !x.username && !x.port; } catch (e) { return false; }
@@ -238,7 +244,7 @@ export async function retailMain(page, P) {
     const r = await tab.goto(url, { waitUntil: 'domcontentloaded', timeout: 20000 });
     return r ? r.status() : 0;
   };
-  const lds = async (tab) => trimLd(await tab.$$eval('script[type="application/ld+json"]', (els) => els.map((e) => e.textContent || '')).catch(() => []));
+  const lds = async (tab, max) => trimLd(await tab.$$eval('script[type="application/ld+json"]', (els) => els.map((e) => e.textContent || '')).catch(() => []), max);
   const sameFetch = async (tab, url, asText) => tab.evaluate(async ([u, text]) => {
     const c = new AbortController();
     const tm = setTimeout(() => c.abort(), 10000);
@@ -333,34 +339,54 @@ export async function retailMain(page, P) {
       const d = await product(q.value);
       return d ? { status: 'ok', detail: d } : { status: 'not_found' };
     }
-    await open(tab, base + '/search?q=' + ENC(q.value));
-    const rs = await readyOrEmpty(tab, 'a[href*="/product/"]', '(^|[^0-9])0 resultater|ingen resultater|ingen treff', 15000);
-    if (rs === 'empty') return { status: 'not_found' };
-    if (rs !== 'found') {
-      if (await isBlocked(tab)) throw fail('blocked');
-      if (/resultater/i.test(await titleOf(tab))) return { status: 'not_found' };
-      throw fail('timeout');
-    }
-    const found = await tab.$$eval('a[href*="/product/"]', (els) => {
-      const seen = new Set();
-      const out = [];
-      for (const a of els) {
-        const href = a.getAttribute('href') || '';
-        const m = /\/product\/[^?#]*\/(\d{4,10})(?:[/?#]|$)/.exec(href);
-        if (!m || seen.has(m[1])) continue;
-        seen.add(m[1]);
-        out.push({ id: m[1], href });
-        if (out.length >= 8) break;
+    // The shop shows 48 products per page (/search/page-N?q=...); the window may span two pages.
+    const PS = 48;
+    const firstPage = Math.floor(OFF / PS) + 1;
+    const lastPage = Math.floor((OFF + LIM - 1) / PS) + 1;
+    const links = [];
+    const seenIds = new Set();
+    let total = null;
+    for (let n = firstPage; n <= lastPage && n < firstPage + 2; n++) {
+      await open(tab, base + (n > 1 ? '/search/page-' + n : '/search') + '?q=' + ENC(q.value));
+      const rs = await readyOrEmpty(tab, 'a[href*="/product/"]', '(^|[^0-9])0 resultater|ingen resultater|ingen treff', 15000);
+      if (rs !== 'found') {
+        if (n > firstPage) break;
+        if (rs === 'empty') return OFF > 0 ? { status: 'ok', items: [], more: false } : { status: 'not_found' };
+        if (await isBlocked(tab)) throw fail('blocked');
+        if (/resultater/i.test(await titleOf(tab))) return OFF > 0 ? { status: 'ok', items: [], more: false } : { status: 'not_found' };
+        throw fail('timeout');
       }
-      return out;
-    });
-    if (!found.length) return { status: 'not_found' };
+      const got = await tab.$$eval('a[href*="/product/"]', (els) => {
+        const seen = new Set();
+        const out = [];
+        for (const a of els) {
+          const href = a.getAttribute('href') || '';
+          const m = /\/product\/[^?#]*\/(\d{4,10})(?:[/?#]|$)/.exec(href);
+          if (!m || seen.has(m[1])) continue;
+          seen.add(m[1]);
+          out.push({ id: m[1], href });
+          if (out.length >= 60) break;
+        }
+        return out;
+      });
+      for (const g of got) if (!seenIds.has(g.id)) { seenIds.add(g.id); links.push(g); }
+      if (LIST && n === lastPage) {
+        try {
+          total = await tab.evaluate(() => { const m = /av\s+(\d+)\s+produkter/i.exec((document.body && document.body.innerText) || ''); return m ? Number(m[1]) : null; });
+        } catch (e) { total = null; }
+      }
+    }
+    const start = OFF - (firstPage - 1) * PS;
+    const found = links.slice(start, start + LIM);
+    if (!found.length) return OFF > 0 ? { status: 'ok', items: [], more: false } : { status: 'not_found' };
     const ds = await dyn(found.map((f) => f.id));
     const items = found.map((f, i) => ({ id: f.id, url: new URL(f.href, base).href, dyn: ds[i] }));
     let hit = null;
-    if (q.kind === 'ean') hit = items.find((x) => x.dyn && gtin14(x.dyn.gtin) === q.g14) || null;
-    else if (items.length === 1) hit = items[0];
-    if (q.kind === 'ean' && !hit) return { status: 'not_found' };
+    if (!LIST) {
+      if (q.kind === 'ean') hit = items.find((x) => x.dyn && gtin14(x.dyn.gtin) === q.g14) || null;
+      else if (items.length === 1) hit = items[0];
+      if (q.kind === 'ean' && !hit) return { status: 'not_found' };
+    }
     if (hit) {
       if (full) { const d = await product(hit.id); if (d) return { status: 'ok', detail: d }; }
       return { status: 'ok', detail: { id: hit.id, url: hit.url, dyn: hit.dyn } };
@@ -371,7 +397,8 @@ export async function retailMain(page, P) {
       const ds2 = await dyn(noPrice.map((x) => x.id)).catch(() => []);
       noPrice.forEach((x, i) => { if (ds2[i] && ds2[i].price && ds2[i].price.current) x.dyn = ds2[i]; });
     }
-    return { status: 'ok', items: items.slice(0, 8) };
+    const more = total !== null ? OFF + found.length < total : found.length >= LIM;
+    return LIST ? { status: 'ok', items: items.slice(0, LIM), more, total } : { status: 'ok', items: items.slice(0, LIM) };
   };
 
   // ---- komplett.no ----
@@ -405,17 +432,25 @@ export async function retailMain(page, P) {
       const d = await productAt(base + '/product/' + q.value);
       return d ? { status: 'ok', detail: d } : { status: 'not_found' };
     }
-    await open(tab, base + '/search?q=' + ENC(q.value));
+    // The shop lists 24 products per page and ?page=N shows pages 1..N cumulatively (the list ends at the last hit).
+    const KPS = 24;
+    const pages = Math.ceil((OFF + LIM) / KPS);
+    await open(tab, base + '/search?q=' + ENC(q.value) + (pages > 1 ? '&page=' + pages : ''));
     if (/\/product\/\d+/.test(tab.url())) {
       const d = await collect();
+      if (LIST && d) return { status: 'ok', items: [{ id: d.id, url: d.url, ld: d.ld }], more: false };
       return d ? { status: 'ok', detail: d } : { status: 'not_found' };
     }
     if (!(await ready(tab, 'script[type="application/ld+json"]', 12000))) {
       if (await isBlocked(tab)) throw fail('blocked');
       throw fail('timeout');
     }
-    const prods = (await lds(tab)).filter((p) => p.sku && hostOk(p.url, 'www.komplett.no'));
+    const prods = (await lds(tab, LIST ? 80 : 12)).filter((p) => p.sku && hostOk(p.url, 'www.komplett.no'));
     if (!prods.length) return { status: 'not_found' };
+    if (LIST) {
+      const slim = (p) => ({ name: p.name, sku: p.sku, mpn: p.mpn, gtin: p.gtin, brand: p.brand, url: p.url, offers: p.offers.slice(0, 1), props: [], description: '' });
+      return { status: 'ok', items: prods.slice(OFF, OFF + LIM).map((p) => ({ id: p.sku, url: p.url, ld: slim(p) })), more: prods.length >= pages * KPS };
+    }
     let hit = null;
     if (q.kind === 'ean') hit = prods.find((p) => gtin14(p.gtin) === q.g14) || null;
     else if (prods.length === 1) hit = prods[0];
@@ -425,7 +460,7 @@ export async function retailMain(page, P) {
       const d = await productAt(hit.url);
       return d ? { status: 'ok', detail: d } : { status: 'not_found' };
     }
-    return { status: 'ok', items: prods.slice(0, 8).map((p) => ({ id: p.sku, url: p.url, ld: p })) };
+    return { status: 'ok', items: prods.slice(OFF, OFF + LIM).map((p) => ({ id: p.sku, url: p.url, ld: p })) };
   };
 
   // ---- proshop.no ----
@@ -461,31 +496,62 @@ export async function retailMain(page, P) {
       const d = await productAt(base + '/' + q.value);
       return d ? { status: 'ok', detail: d } : { status: 'not_found' };
     }
-    await open(tab, base + '/?s=' + ENC(q.value));
+    // The shop lists 25 products per page (&pn=N); the window may span two pages.
+    const PPS = 25;
+    const firstPage = Math.floor(OFF / PPS) + 1;
+    const lastPage = Math.floor((OFF + LIM - 1) / PPS) + 1;
     const sel = 'li.site-productlist-item, script[type="application/ld+json"]';
-    const rs = await readyOrEmpty(tab, sel, 'ingen (treff|produkter|resultater)|0 treff|fant ikke|no results|ingen varer', 9000, 'ingen|0 treff|fant ikke|no results');
-    if (rs === 'empty') return { status: 'not_found' };
-    if (rs !== 'found') {
-      if (await isBlocked(tab)) throw fail('blocked');
-      const txt = await tab.evaluate(() => (document.body ? document.body.innerText : '').slice(0, 3000)).catch(() => '');
-      if (/ingen|0 treff|fant ikke|no results/i.test(txt)) return { status: 'not_found' };
-      throw fail('timeout');
+    const EMPTY = 'ingen (treff|produkter|resultater)|0 treff|fant ikke|no results|ingen varer';
+    const readCards = async () => {
+      const cards = await tab.$$eval('li.site-productlist-item', (els) => els.slice(0, 40).map((li) => {
+        const a = li.querySelector('a.site-product-link');
+        const img = li.querySelector('a.show');
+        const h = li.querySelector('h2');
+        const pr = li.querySelector('.site-currency-campaign, .site-currency-lg, .site-currency-attention');
+        const st = li.querySelector('.site-stock-text');
+        const pre = li.querySelector('.site-currency-pre');
+        return { href: a ? a.getAttribute('href') || '' : '', name: h ? h.textContent || '' : '', title: img ? img.getAttribute('title') || '' : '', price: pr ? pr.textContent || '' : '', pre: pre ? pre.textContent || '' : '', stock: st ? st.textContent || '' : '' };
+      }));
+      return cards.filter((c) => lastDigits(c.href)).map((c) => {
+        const name = cleanText(c.name, 200);
+        const title = cleanText(c.title, 300);
+        // The picture link is titled "<name> - <model>".
+        const mpn = name && title.startsWith(name + ' - ') ? cleanText(title.slice(name.length + 3), 80) : '';
+        return { id: lastDigits(c.href), url: new URL(c.href, base).href, name, mpn, price: cleanText(c.price, 40), pre: cleanText(c.pre, 40), stock: cleanText(c.stock, 80) };
+      });
+    };
+    let all = [];
+    let lastCount = 0;
+    for (let n = firstPage; n <= lastPage && n < firstPage + 2; n++) {
+      await open(tab, base + '/?s=' + ENC(q.value) + (n > 1 ? '&pn=' + n : ''));
+      const rs = await readyOrEmpty(tab, sel, EMPTY, 9000, 'ingen|0 treff|fant ikke|no results');
+      if (n > firstPage) {
+        if (rs !== 'found') break;
+      } else if (rs === 'empty') return OFF > 0 ? { status: 'ok', items: [], more: false } : { status: 'not_found' };
+      else if (rs !== 'found') {
+        if (await isBlocked(tab)) throw fail('blocked');
+        const txt = await tab.evaluate(() => (document.body ? document.body.innerText : '').slice(0, 3000)).catch(() => '');
+        if (/ingen|0 treff|fant ikke|no results/i.test(txt)) return OFF > 0 ? { status: 'ok', items: [], more: false } : { status: 'not_found' };
+        throw fail('timeout');
+      }
+      if (n === firstPage && OFF === 0) {
+        const direct = (await lds(tab)).some((p) => p.sku || p.name);
+        if (direct) {
+          const d = await collect();
+          if (LIST && d) {
+            const o = d.ld.offers && d.ld.offers[0] ? d.ld.offers[0] : {};
+            return { status: 'ok', items: [{ id: d.id, url: d.url, name: d.ld.name, mpn: d.ld.mpn, price: o.price || '', pre: (d.dom && d.dom.pre) || '', stock: (d.dom && d.dom.stock) || '' }], more: false };
+          }
+          return d ? { status: 'ok', detail: d } : { status: 'not_found' };
+        }
+      }
+      const cs0 = await readCards();
+      lastCount = cs0.length;
+      all = all.concat(cs0);
     }
-    const direct = (await lds(tab)).some((p) => p.sku || p.name);
-    if (direct) {
-      const d = await collect();
-      return d ? { status: 'ok', detail: d } : { status: 'not_found' };
-    }
-    const cards = await tab.$$eval('li.site-productlist-item', (els) => els.slice(0, 8).map((li) => {
-      const a = li.querySelector('a.site-product-link');
-      const h = li.querySelector('h2');
-      const pr = li.querySelector('.site-currency-campaign, .site-currency-lg, .site-currency-attention');
-      const st = li.querySelector('.site-stock-text');
-      const pre = li.querySelector('.site-currency-pre');
-      return { href: a ? a.getAttribute('href') || '' : '', name: h ? h.textContent || '' : '', price: pr ? pr.textContent || '' : '', pre: pre ? pre.textContent || '' : '', stock: st ? st.textContent || '' : '' };
-    }));
-    const cs = cards.filter((c) => lastDigits(c.href)).map((c) => ({ id: lastDigits(c.href), url: new URL(c.href, base).href, name: cleanText(c.name, 200), price: cleanText(c.price, 40), pre: cleanText(c.pre, 40), stock: cleanText(c.stock, 80) }));
-    if (!cs.length) return { status: 'not_found' };
+    const start = OFF - (firstPage - 1) * PPS;
+    const cs = all.slice(start, start + LIM);
+    if (!cs.length) return OFF > 0 ? { status: 'ok', items: [], more: false } : { status: 'not_found' };
     if (q.kind === 'ean') {
       for (const c of cs.slice(0, 2)) {
         const d = await productAt(c.url);
@@ -493,11 +559,12 @@ export async function retailMain(page, P) {
       }
       return { status: 'not_found' };
     }
-    if (cs.length === 1) {
+    if (cs.length === 1 && !LIST) {
       const d = await productAt(cs[0].url);
       return d ? { status: 'ok', detail: d } : { status: 'not_found' };
     }
-    return { status: 'ok', items: cs.slice(0, 8) };
+    if (LIST) return { status: 'ok', items: cs, more: lastCount >= PPS };
+    return { status: 'ok', items: cs };
   };
 
   // ---- power.no (plain HTTP through the browser context; no page load) ----
@@ -519,10 +586,10 @@ export async function retailMain(page, P) {
       const api = Array.isArray(a) && a[0] ? trimPower(a[0]) : null;
       return api && api.title ? detailOf(api) : { status: 'not_found' };
     }
-    const r = await get(base + '/api/v2/productlists?size=5&q=' + ENC(q.value) + '&s=5&from=0&o=false&cd=false');
+    const r = await get(base + '/api/v2/productlists?size=' + (P.limit ? LIM : 5) + '&q=' + ENC(q.value) + '&s=5&from=' + OFF + '&o=false&cd=false');
     const j = jsonOf(r.text);
     const list = (j && Array.isArray(j.products) ? j.products : []).map(trimPower).filter((p) => p && p.title && p.id);
-    if (!list.length) return { status: 'not_found' };
+    if (!list.length) return OFF > 0 ? { status: 'ok', items: [], more: false } : { status: 'not_found' };
     if (q.kind === 'ean') {
       for (const api of list.slice(0, 3)) {
         const d = await detailOf(api);
@@ -530,7 +597,7 @@ export async function retailMain(page, P) {
       }
       return { status: 'not_found' };
     }
-    if (list.length === 1) return detailOf(list[0]);
+    if (list.length === 1 && !LIST) return detailOf(list[0]);
     // Candidates: one batch request fills the price of those the list gave none for.
     const noPrice = list.filter((p) => p.price === null);
     if (noPrice.length) {
@@ -541,7 +608,8 @@ export async function retailMain(page, P) {
         if (x && t.price !== null) { x.price = t.price; x.previous = t.previous; x.club = t.club; }
       }
     }
-    return { status: 'ok', items: list.slice(0, 8).map((p) => ({ id: p.id, url: base + p.url, api: p })) };
+    const items = list.slice(0, LIM).map((p) => ({ id: p.id, url: base + p.url, api: p }));
+    return LIST ? { status: 'ok', items, more: j && j.isLastPage === false, total: j && typeof j.totalProductCount === 'number' ? j.totalProductCount : null } : { status: 'ok', items };
   };
 
   // ---- prisjakt.no (compare only) ----
