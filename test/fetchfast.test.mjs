@@ -126,7 +126,7 @@ test('pageGet proshop: cards, a 404 miss, the product JSON-LD with price, stock 
   assert.equal(r.cards.length, 3);
   assert.deepEqual(r.cards[0], {
     href: '/Airfryer/Bosch-Serie-6-MAF671B1/3410509', name: 'Bosch Serie 6 MAF671B1', title: 'Bosch Serie 6 MAF671B1 - MAF671B1',
-    price: '1 119,00 kr', pre: '1 699,00 kr', stock: 'Bestillingsvare, 12-15 dager til forsendelse',
+    price: '1 119,00 kr', pre: '1 699,00 kr', stock: 'Bestillingsvare, 12-15 dager til forsendelse', desc: '',
   });
   assert.equal(r.cards[1].pre, '');
   assert.equal(r.dom, undefined, 'a list page has no product JSON-LD');
