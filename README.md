@@ -75,37 +75,42 @@ a few page elements). No logins, cookies or tricks; the browser's normal desktop
 
 ### Category filter
 
-`gateway/categories.json` maps each unified category to the shops' own categories (public data).
-Per shop the filter is applied the way the shop's own site does it: Power `cat=<id>` on its
-product API, Komplett the category page with `?q=` (full canonical path), Proshop `catid=` (one per
-request), Elkjøp the hierarchical category filter of its search page (or the equivalent Algolia
-facet filter on the direct path). A category that maps to several shop categories is queried
-once per shop category and merged (round-robin by rank, duplicates removed); in that case only
-the first three (Elkjøp, Komplett), four (Proshop) or hundred (Power) results of each shop
-category are read, so very deep paging inside such a category ends early. The filter only
-applies to text searches.
+`gateway/categories.json` maps each of 45 unified categories (11 groups) to the shops' own categories (public
+data). `product_lookup` takes `category` (query only; one id or a comma list; a wrong id answers with the list of
+valid ids), the page API takes `cat=a,b,c` (at most 20 ids, validated). Per shop the union of the mapped
+categories is searched the way the shop's own site filters: Power `cat=<id>` on its product API (up to 6 in
+parallel), Komplett the category page with `?q=` (full canonical path, at most 16), Proshop `catid=` (one request
+per id, at most 24), Elkjøp the hierarchical category filter of its search page (one series per category, at most 8)
+or, on the direct path, ONE Algolia query with the facet filters ORed. Several categories at one shop are merged
+(round-robin by rank, duplicates removed) and cut to the requested window; in that case only the first 3 (Elkjøp,
+Komplett), 4 (Proshop) or 100 (Power) results per shop category are read, so very deep paging ends early. A shop
+with none of the selected categories answers `no_category` ("Not sold here") and is not asked. The filter only
+applies to text searches. The page shows the categories as a checkbox tree (group boxes are tri-state, Alt+C
+focuses it, arrows / Space / Left / Right work, the selection is remembered).
 
 ### Elkjøp direct search
 
-Setting `BRMCP_ELKJOP_DIRECT=on` (default `off`) lets a request ask for the quick path: from a
-warm tab on elkjop.no the gateway makes the same two calls the shop's search page makes (GET
-`/api/algolia/signed-api-key`, then the Algolia query for 48 results per page, the signed key
-kept until its `validUntil`) and prices the hits with the shop's usual price API. About 150-250
-ms instead of about 3 s for page loading. Any failure (non-200, missing key, unexpected shape)
-falls back to loading the page; the result carries `via: api`. When the setting is `off`,
-the page's "Fast Elkjøp" box is hidden and nothing ever uses the direct path.
+Setting `BRMCP_ELKJOP_DIRECT=on` (default `off`) lets a request ask for the quick path (the "Fast Elkjøp" box, Alt+E,
+or `fast=true` in the MCP tools): from a warm tab on elkjop.no the gateway makes the same two calls the shop's search
+page makes (GET `/api/algolia/signed-api-key`, then the Algolia query for 48 results per page; the signed key is kept
+until its `validUntil`) and prices the hits with the shop's usual price API. Measured on the production browser:
+about 0.5-1.1 s per call against 3-9 s for loading the page (20 s for a few queries such as "tv"). Any failure
+(non-200, missing key, unexpected shape, an Algolia redirect rule such as "tv" to the TV category page) falls back to
+loading the page; the result carries `via: api`. When the setting is `off` the box is hidden and the direct path is
+never used, whatever the request says.
 
-Each call is ONE upstream `browser_run_code_unsafe` run of gateway-owned code
-(`gateway/retail-page.mjs`); arguments are validated strictly first (`ean` 8-14 digits, `id`
-4-10 digits, `query` up to 100 characters, `url` https on the shop's own host) and reach the
-code only through `JSON.stringify`. Every shop is looked up in its own new tab (closed
-afterwards; the current tab is never touched), in parallel, with a 25 s per-shop and 45 s
-overall deadline: a slow or blocking shop yields a per-shop status (`blocked`, `timeout`,
-`not found`, `error`) next to the shops that did answer. Roughly 1-3 page loads and 1-2
-API calls per shop and call. The gateway log gets one line per shop (`retail site=elkjop
-status=ok ms=2310`), never the EAN, query or URL. Specs are not available for power.no (its
-specification panel has no public data source we could find). All of the output is untrusted
-page data.
+### Event log
+
+The gateway writes one JSON line per shop per call to `<BRMCP_GATEWAY_DATA_DIR>/events/retail-YYYY-MM-DD.jsonl`
+(`BRMCP_EVENTS_DIR` to move it, `off` to disable): time, endpoint (`ui-search`, `ui-compare`, `ui-lookup`,
+`mcp-lookup`, `mcp-compare`), request id, shop, status, `via` (`fetch`, `nav`, `api`, `mixed`), ms, item count, more,
+the HTTP status the shop returned when it failed, a short error text from the page code (URLs without query strings,
+300 characters) and the search text or code. It is a private file (directory 0750, files 0640, group `brgateway`):
+unlike the journal it contains queries, and it never contains tokens, cookies, headers or JWTs. 14 days are kept
+(older files are deleted at start and daily), each day is capped at 20 MB. The journal lines are unchanged apart from
+`via=` on the per-shop `retail` lines and `ui retail error site=<shop> kind=backend|parse|exception`, which carry no
+query. Read it with `sudo brmcp-events [--since 1h] [--site power] [--status error] [--endpoint ui-search] [--last N]
+[--json]`.
 
 ## Price compare page
 
