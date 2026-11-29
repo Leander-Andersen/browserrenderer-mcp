@@ -310,16 +310,10 @@
 
   // ---------------- sorting ----------------
   const SORTS = ['best', 'price_asc', 'price_desc', 'disc_pct', 'disc_kr', 'value'];
+  // The discount of the offer the row shows (the cheapest shop): before vs current price. null = no before-price known.
   const discOf = (row) => {
-    let pct = null; let kr = null;
-    for (const e of row.shops || []) {
-      if (typeof e.before === 'number' && typeof e.price === 'number' && e.before > e.price) {
-        const k = e.before - e.price; const p = 1 - e.price / e.before;
-        if (pct === null || p > pct) pct = p;
-        if (kr === null || k > kr) kr = k;
-      }
-    }
-    return { pct, kr };
+    if (typeof row.before === 'number' && typeof row.price === 'number' && row.before > row.price) return { pct: 1 - row.price / row.before, kr: row.before - row.price };
+    return { pct: null, kr: null };
   };
   // rows in best-match order -> new array in the sorted order. Rows without the needed data come last, in best-match order.
   // opts: { hint, analysed: Map(rowId -> analysis), kind }
