@@ -60,7 +60,7 @@
   // ---------------- parsing ----------------
   const RES_NAMED = [
     [/\b(?:uwqhd\+?|wqhd\+)\b/, [3440, 1440]], [/\buwfhd\b|\bwfhd\b/, [2560, 1080]], [/\b(?:wqhd|qhd|1440p|2k)\b/, [2560, 1440]],
-    [/\b(?:4k|uhd|ultra ?hd|2160p)\b/, [3840, 2160]], [/\b8k\b/, [7680, 4320]], [/\b5k\b/, [5120, 2880]],
+    [/\b(?:4k|uhd|ultra ?hd|2160p)\b/, [3840, 2160]], [/\b8k\b/, [7680, 4320]], [/\b(?:5k2k|wuhd)\b/, [5120, 2160]], [/\bdqhd\b/, [5120, 1440]], [/\b5k\b/, [5120, 2880]],
     [/\b(?:fhd|full ?hd|1080p)\b/, [1920, 1080]], [/\bwuxga\b/, [1920, 1200]], [/\b(?:hd ready|720p)\b/, [1280, 720]],
   ];
   const sizeOf = (t) => {
@@ -69,21 +69,22 @@
     const v = m ? num(m[1]) : 0;
     return v >= 10 && v <= 120 ? v : 0;
   };
+  // [w, h, explicit]: explicit = written as 2560x1440 (beats a name like "HD Ready" or "QHD" from another text)
   const resOf = (t) => {
     for (const m of t.matchAll(/(\d{3,4})\s*(?:x|\*)\s*(\d{3,4})/g)) {
       const w = Number(m[1]); const h = Number(m[2]);
-      if (w >= 1000 && h >= 500 && w / h >= 1.2 && w / h <= 4 && w <= 8000) return [w, h];
+      if (w >= 1000 && h >= 500 && w / h >= 1.2 && w / h <= 4 && w <= 8000) return [w, h, true];
     }
-    for (const [re, wh] of RES_NAMED) if (re.test(t)) return wh;
+    for (const [re, wh] of RES_NAMED) if (re.test(t)) return [wh[0], wh[1], false];
     return null;
   };
   const hzOf = (t, max) => {
     let best = 0;
-    for (const m of t.matchAll(/(\d{2,3})\s*-?\s*hz\b/g)) { const v = Number(m[1]); if (v >= 50 && v <= max && v > best) best = v; }
+    for (const m of t.matchAll(/(\d{2,3})\+?\s*-?\s*hz\b/g)) { const v = Number(m[1]); if (v >= 50 && v <= max && v > best) best = v; }
     return best;
   };
   const panelOf = (t, tv) => {
-    if (/\bqd[- ]?oled\b/.test(t)) return 'QD-OLED';
+    if (/\bqd[- ]?oled\b|\bsqd\b|quantum ?dot ?oled/.test(t) && /oled/.test(t)) return 'QD-OLED';
     if (/\boled\b|\bwoled\b/.test(t)) return 'OLED';
     if (/\bmini[- ]?led\b|\bmqled\b|\bneo qled\b|\bmini led\b/.test(t)) return 'Mini-LED';
     if (/\bips\b|\bnano ?ips\b|\bfast ?ips\b/.test(t)) return tv ? 'LED' : 'IPS';
@@ -117,7 +118,7 @@
     const t = norm(text);
     const out = { size: sizeOf(t), res: resOf(t), hz: hzOf(t, tv ? 240 : 600), panel: panelOf(t, tv) };
     if (tv) {
-      const hdr = { dv: /dolby ?vision/.test(t), hdr10p: /hdr10\s?(?:\+|plus)/.test(t), hdr10: /\bhdr10\b|\bhdr\b/.test(t), hlg: /\bhlg\b/.test(t) };
+      const hdr = { dv: /dolby ?vision/.test(t), hdr10p: /hdr ?10\s?(?:\+|plus)/.test(t), hdr10: /\bhdr10\b|\bhdr\b/.test(t), hlg: /\bhlg\b/.test(t) };
       out.hdr = hdr.dv || hdr.hdr10p || hdr.hdr10 || hdr.hlg ? hdr : null;
     } else {
       out.hdr = hdrMon(t);
@@ -148,25 +149,33 @@
   };
 
   // The kind of an item: from its name/text, helped by the category ids that were searched (hint: array of ids).
-  const ACCESSORY = /forsikring|veggfeste|wall ?mount|stativ|\barm\b|holder|kabel\b|cable|adapter|deksel|\bcase\b|fjernkontroll|remote|beskytter|protector|skjermfilter|brakett|bracket|\bstand\b|sokkel|tilbeh|hylle|\bmount\b|dockingstasjon|3 ?-?\s?[åa]r\b/;
+  const ACCESSORY = /forsikring|veggfeste|wall ?mount|stativ|\barm\b|holder|kabel\b|cable|adapter|deksel|\bcase\b|fjernkontroll|remote|beskytter|protector|skjermfilter|brakett|bracket|\bstand\b|sokkel|tilbeh|hylle|\bmount\b|dockingstasjon|\b3 ?-?\s?[åa]r\b/;
+  const ENCLOSURE = /\d-?bay\b|nasync|network storage|nas[- ]?(?:server|enclosure)|\bdock\b|kloner|duplicator|\bdas\b|raid[- ]?(?:enclosure|box)|\bunas\b/;
+  // One text -> the storage/RAM/power bank kind it names, or ''.
+  function unitKind(t) {
+    if (ENCLOSURE.test(t)) return '';
+    if (/power ?bank|powerbank|batteribank|ekstern(?:t)? batteri/.test(t) && mahOf(t)) return 'powerbank';
+    if (/micro[- ]?sd|sdxc|sdhc|\bsd[- ]?kort|minnekort|memory card/.test(t) && capacityGb(t)) return 'sd';
+    if (/usb[- ]?(?:minne|flash|stick|pen|pinne)|minnepenn|minnepinn|flash ?drive|memory stick|jumpdrive|\bdatatraveler|\bcruzer|\bflashminne/.test(t) && capacityGb(t)) return 'usb';
+    if (/\bram\b|\bddr[2-5]\b|\bdimm\b/.test(t) && !/\bssd\b|nvme|m\.2|grafikk|graphics/.test(t) && capacityGb(t)) return 'ram';
+    if (/\bssd\b|nvme|m\.2|solid state/.test(t) && capacityGb(t)) return 'ssd';
+    if (/harddisk|hard ?drive|\bhdd\b|barracuda|ironwolf|\bwd (?:red|blue|black|purple)|ultrastar|skyhawk/.test(t) && capacityGb(t)) return 'hdd';
+    return '';
+  }
   function kindOf(name, text, hint) {
     const n = norm(name);
     const t = n + ' ' + norm(text);
     const kinds = new Set();
     for (const id of Array.isArray(hint) ? hint : []) for (const k of CATEGORY_KINDS[id] || []) kinds.add(k);
-    const pick = (k) => (!kinds.size || kinds.has(k) ? k : '');
-    if (/\bram\b|\bddr[2-5]\b|\bdimm\b/.test(t) && !/\bssd\b|nvme|m\.2|grafikk|graphics/.test(t) && capacityGb(t)) { const k = pick('ram'); if (k) return k; }
-    if (/power ?bank|powerbank|batteribank|ekstern(?:t)? batteri/.test(t) && mahOf(t)) { const k = pick('powerbank'); if (k) return k; }
-    if (/micro ?sd|sdxc|sdhc|\bsd[- ]?kort|minnekort|memory card/.test(t) && capacityGb(t)) { const k = pick('sd'); if (k) return k; }
-    if (/usb[- ]?(?:minne|flash|stick|pen)|minnepenn|flash ?drive|memory stick|\bdatatraveler|\bcruzer/.test(t) && capacityGb(t)) { const k = pick('usb'); if (k) return k; }
-    if (/\bssd\b|nvme|m\.2|solid state/.test(t) && capacityGb(t) && !/\bnas\b/.test(t)) { const k = pick('ssd'); if (k) return k; }
-    if (/harddisk|hard ?drive|\bhdd\b|barracuda|ironwolf|\bwd (?:red|blue|black|purple)|ultrastar|skyhawk/.test(t) && capacityGb(t)) { const k = pick('hdd'); if (k) return k; }
+    // storage, RAM, power banks: what the name says first, then the short description
+    const uk = unitKind(n) || unitKind(t);
+    if (uk && (!kinds.size || kinds.has(uk))) return uk;
     const isTv = /(?:^|[^a-z])tv(?:$|[^a-z])|fjernsyn|television/.test(n) && !/tv[- ]?(?:boks|box|stick|feste|stativ|bord|benk|skap)|projektor|soundbar/.test(n);
     const size = sizeOf(t);
     if (isTv && size >= 24 && (!kinds.size || kinds.has('tv'))) return 'tv';
     if (kinds.has('tv') && !kinds.has('monitor') && size >= 24 && !ACCESSORY.test(n)) return 'tv';
     const monWord = /\bmonitor\b|\bskjerm\b|\bdisplay\b|gaming-?skjerm|spillskjerm/.test(n);
-    if ((monWord || kinds.has('monitor')) && !isTv && !ACCESSORY.test(n)) return size || resOf(t) ? 'monitor' : '';
+    if ((monWord || kinds.has('monitor')) && !isTv && !ACCESSORY.test(n) && (!kinds.size || kinds.has('monitor'))) return size || resOf(t) ? 'monitor' : '';
     return '';
   }
 
@@ -179,9 +188,12 @@
         const p = parseDisplay(s, kind === 'tv');
         for (const k of Object.keys(out)) {
           if (k === 'curved' || k === 'usbc' || k === 'kvm') out[k] = out[k] || p[k] === true;
+          else if (k === 'res') { if (p.res && (!out.res || (!out.res[2] && p.res[2]))) out.res = p.res; }
+          else if (k === 'panel') { if (p.panel && (!out.panel || (out.panel === 'OLED' && p.panel === 'QD-OLED'))) out.panel = p.panel; }
           else if (!out[k] && p[k]) out[k] = p[k];
         }
       }
+      if (out.res) out.res = [out.res[0], out.res[1]];
       return out;
     }
     if (kind === 'powerbank') { for (const s of list) { const v = mahOf(s); if (v) return { mah: v }; } return { mah: 0 }; }
