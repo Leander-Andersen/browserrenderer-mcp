@@ -831,7 +831,7 @@ export async function retailMain(page, P) {
       }
     }
     if (productTexts) {
-      r = parsePrisjakt(productTexts, productTexts);
+      r = parsePrisjakt(searchTexts, productTexts);
       r.url = s.url;
       r.name = s.name;
     }

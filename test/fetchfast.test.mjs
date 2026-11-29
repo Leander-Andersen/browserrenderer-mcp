@@ -318,7 +318,7 @@ test('proshop: product id lookup (mode=full) from the product document', { skip 
   await b.close();
 });
 
-test('prisjakt: search and product documents by fetch; same low price as the rendered path gives', { skip }, async () => {
+test('prisjakt: search and product documents by fetch; the variant the search pointed at gives the low price', { skip }, async () => {
   const b = await bridgeFor({
     [`${PJ}/search?query=${EAN}`]: { body: fx('prisjakt.search.html') },
     [`${PJ}/product.php?p=6219512&a-116257=Black`]: { body: fx('prisjakt.product.html') },
@@ -328,7 +328,7 @@ test('prisjakt: search and product documents by fetch; same low price as the ren
   const pj = out.prisjakt;
   assert.equal(pj.status, 'ok');
   assert.equal(pj.via, 'fetch');
-  assert.deepEqual(pj.detail, { name: 'Sony WH-1000XM5 trådløs over-ear hodetelefoner', url: `${PJ}/product.php?p=6219512&a-116257=Black`, low: 3012, shops: 10 });
+  assert.deepEqual(pj.detail, { name: 'Sony WH-1000XM5 trådløs over-ear hodetelefoner', url: `${PJ}/product.php?p=6219512&a-116257=Black`, low: 2846, shops: 12 });
   assert.ok(onlyBlank(t.gotos));
   await b.close();
 });
