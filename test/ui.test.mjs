@@ -279,7 +279,18 @@ test('compare: a backend error becomes status error and is not cached', async ()
     const lines = await ndjson(await h.get(`/ui/api/compare?code=${EAN}&sites=power`));
     assert.deepEqual(lines, [{ site: 'power', status: 'error' }, { done: true }]);
     await (await h.get(`/ui/api/compare?code=${EAN}&sites=power`)).text();
-    assert.equal(n, 2, 'errors are not cached');
+    assert.equal(n, 4, 'one retry per request, and errors are not cached');
+  } finally { h.close(); }
+});
+
+test('compare: a backend error that goes away on the retry gives the normal result', async () => {
+  let n = 0;
+  const upstream = { calls: [], async call() { n++; return n === 1 ? { isError: true, content: [{ type: 'text', text: 'boom' }] } : { content: [{ type: 'text', text: '### Result\n' + JSON.stringify({ v: 1, ms: 5, sites: { power: { status: 'not_found', ms: 5 } } }) }] }; } };
+  const h = await host({ upstream });
+  try {
+    const lines = await ndjson(await h.get(`/ui/api/compare?code=${EAN}&sites=power`));
+    assert.deepEqual(lines, [{ site: 'power', status: 'not_found' }, { done: true }]);
+    assert.equal(n, 2);
   } finally { h.close(); }
 });
 

@@ -93,7 +93,8 @@ test('runner writes one event per shop with the search text, and runner-level fa
   await junk(searchParams('power', v), {}, { endpoint: 'mcp-lookup', rid: 'r2' });
   const boom = createRetailRunner(async () => { throw new Error('socket hang up'); }, () => {}, events);
   await assert.rejects(boom(searchParams('power', v), {}, { endpoint: 'mcp-lookup', rid: 'r3' }));
-  assert.deepEqual(lines.map((l) => l.kind), ['backend', 'parse', 'exception']);
+  assert.deepEqual(lines.map((l) => l.kind), ['backend', 'backend', 'parse', 'exception']);
+  assert.equal(lines[0].retry, true, 'the first backend error is retried once');
   assert.ok(lines.every((l) => l.status === 'error' && l.site === 'power'));
   // the file never holds anything the runner was not given: no code, no upstream arguments
   assert.ok(!JSON.stringify(lines).includes('browser_run_code'));

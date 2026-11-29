@@ -681,7 +681,20 @@ export function createRetailRunner(callUpstream, log = () => {}, events = null) 
       emit({ site: names, status: 'error', kind: 'exception', err: sanitizeErr(e && e.message), ms: null });
       throw e;
     }
-    const text = resultText(res);
+    let text = resultText(res);
+    // Several page calls share one browser session; a call can occasionally be refused while another
+    // call's tab opens or closes. The lookup only reads public pages, so one retry is safe.
+    if (res.isError && !extra?.signal?.aborted) {
+      log(`ui retail error site=${names} kind=backend retry=1`);
+      emit({ site: names, status: 'error', kind: 'backend', err: sanitizeErr(text), ms: null, retry: true });
+      await new Promise((r) => setTimeout(r, 300));
+      try { res = await callUpstream('browser_run_code_unsafe', { code }, extra); } catch (e) {
+        log(`ui retail error site=${names} kind=exception`);
+        emit({ site: names, status: 'error', kind: 'exception', err: sanitizeErr(e && e.message), ms: null });
+        throw e;
+      }
+      text = resultText(res);
+    }
     if (res.isError) {
       log(`ui retail error site=${names} kind=backend`);
       emit({ site: names, status: 'error', kind: 'backend', err: sanitizeErr(text), ms: null });
