@@ -77,7 +77,7 @@ test('runner writes one event per shop with the search text, and runner-level fa
   } })}\n### Ran Playwright code\n` }] };
   const v = validateSearch({ query: 'my tv', category: 'tvs,projectors', fast: true }).value;
   const run = createRetailRunner(async () => ok, () => {}, events);
-  await run(searchParams('power', v, { elkDirect: true }), {}, { endpoint: 'ui-search', rid: 'abc123', arg: 'my tv', cat: 'projectors,tvs', offset: 10 });
+  await run(searchParams('elkjop', v, { elkDirect: true }), {}, { endpoint: 'ui-search', rid: 'abc123', arg: 'my tv', cat: 'projectors,tvs', offset: 10 });
   assert.equal(lines.length, 2);
   const power = lines.find((l) => l.site === 'power');
   assert.deepEqual(power, { endpoint: 'ui-search', rid: 'abc123', site: 'power', status: 'ok', via: 'fetch', ms: 120, items: 2, more: true, q: 'my tv', cat: 'projectors,tvs', offset: 10, fast: true });

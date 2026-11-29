@@ -179,7 +179,7 @@ export function validateCompare(args) {
 // Parameters for buildRetailCode (everything in here was validated above).
 // The direct Elkjop path and the category filter travel as data too. elkDirect is only ever true when the server
 // setting is on (opts.elkDirect) AND the request asked for it (v.fast); without opts nothing here can enable it.
-const directOn = (v, opts) => Boolean(opts && opts.elkDirect === true && v && v.fast === true);
+const directOn = (v, opts, sites) => Boolean(opts && opts.elkDirect === true && v && v.fast === true && sites.includes('elkjop'));
 const catsFor = (id, sites) => {
   const cats = {};
   for (const s of sites) cats[s] = categorySpecs(id, s);
@@ -189,12 +189,12 @@ export function lookupParams(v, opts) {
   const g = v.kind === 'ean' ? checkGtin(v.value) : null;
   return {
     sites: [v.site], kind: v.kind, value: g ? g.search : v.value, ...(g ? { g14: g.g14 } : {}), need: NEED[v.mode], ...(v.limit ? { limit: v.limit } : {}), prisjakt: false, perSiteMs: PER_SITE_MS, totalMs: TOTAL_MS,
-    ...(directOn(v, opts) ? { elkDirect: true } : {}), ...(v.categories ? { cats: catsFor(v.categories, [v.site]) } : {}),
+    ...(directOn(v, opts, [v.site]) ? { elkDirect: true } : {}), ...(v.categories ? { cats: catsFor(v.categories, [v.site]) } : {}),
   };
 }
 export function compareParams(v, opts) {
   const g = checkGtin(v.ean);
-  return { sites: v.sites, kind: 'ean', value: g.search, g14: g.g14, need: v.mode === 'normal' ? 'detail' : 'basic', prisjakt: v.prisjakt, perSiteMs: PER_SITE_MS, totalMs: TOTAL_MS, ...(directOn(v, opts) ? { elkDirect: true } : {}) };
+  return { sites: v.sites, kind: 'ean', value: g.search, g14: g.g14, need: v.mode === 'normal' ? 'detail' : 'basic', prisjakt: v.prisjakt, perSiteMs: PER_SITE_MS, totalMs: TOTAL_MS, ...(directOn(v, opts, v.sites) ? { elkDirect: true } : {}) };
 }
 
 // ---- normalisation ----
@@ -639,7 +639,7 @@ export function validateSearch(args) {
 export function searchParams(site, v, opts) {
   return {
     sites: [site], kind: 'query', value: v.query, list: true, offset: v.offset, limit: v.limit, need: 'basic', prisjakt: false, perSiteMs: PER_SITE_MS, totalMs: TOTAL_MS,
-    ...(directOn(v, opts) ? { elkDirect: true } : {}), ...(v.categories ? { cats: catsFor(v.categories, [site]) } : {}),
+    ...(directOn(v, opts, [site]) ? { elkDirect: true } : {}), ...(v.categories ? { cats: catsFor(v.categories, [site]) } : {}),
   };
 }
 
