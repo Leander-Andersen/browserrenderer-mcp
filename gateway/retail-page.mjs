@@ -270,7 +270,9 @@ export function parseAlgolia(j) {
       gtin: typeof h.GTIN === 'string' || typeof h.GTIN === 'number' ? String(h.GTIN).replace(/\D/g, '').slice(0, 14) : '',
     });
   }
-  return { total, page: n(r.page), pages: n(r.nbPages), hits };
+  // An Algolia redirect rule (the shop's own page would jump to a category page, e.g. for "tv") is reported as such.
+  const rd = r.renderingContent && r.renderingContent.redirect && typeof r.renderingContent.redirect.url === 'string' ? r.renderingContent.redirect.url.slice(0, 200) : '';
+  return { total, page: n(r.page), pages: n(r.nbPages), redirect: rd, hits };
 }
 
 // category page URLs of the other shops
@@ -316,7 +318,7 @@ export async function elkAlgolia(a) {
   if (!x || !Array.isArray(x.hits)) return { s: 200, key, j: null };
   return {
     s: 200, key,
-    j: { results: [{ nbHits: x.nbHits, page: x.page, nbPages: x.nbPages, hitsPerPage: x.hitsPerPage, hits: x.hits.slice(0, 100).map((h) => ({ articleNumber: h && h.articleNumber, productUrl: h && h.productUrl, GTIN: h && h.GTIN })) }] },
+    j: { results: [{ renderingContent: x.renderingContent && x.renderingContent.redirect && typeof x.renderingContent.redirect.url === 'string' ? { redirect: { url: x.renderingContent.redirect.url.slice(0, 200) } } : undefined, nbHits: x.nbHits, page: x.page, nbPages: x.nbPages, hitsPerPage: x.hitsPerPage, hits: x.hits.slice(0, 100).map((h) => ({ articleNumber: h && h.articleNumber, productUrl: h && h.productUrl, GTIN: h && h.GTIN })) }] },
   };
 }
 
@@ -588,6 +590,7 @@ export async function retailMain(page, P) {
         if (r && r.key) { store.key = r.key; store.until = keyUntil(r.key); }
         const p = r && r.s === 200 ? parseAlgolia(r.j) : null;
         if (!p) throw fail('shape');
+        if (p.redirect) throw fail('redirect'); // the page would show a category instead: let the page do it
         API.add(tab);
         return { total: p.total, links: p.hits.map((h) => ({ id: h.id, href: hostOk(h.url, 'www.elkjop.no') ? h.url : '/product/' + h.id })) };
       } catch (e) { q.fast.aoff = true; return null; }
@@ -817,7 +820,7 @@ export async function retailMain(page, P) {
     if (!prods.length) return { status: 'not_found' };
     if (LIST) {
       const slim = (p) => ({ name: p.name, sku: p.sku, mpn: p.mpn, gtin: p.gtin, brand: p.brand, url: p.url, offers: p.offers.slice(0, 1), props: [], description: '' });
-      const more = multi ? lists.some((l) => l.length >= pages * KPS) || prods.length > OFF + LIM : prods.length >= pages * KPS;
+      const more = (specs[0] !== null && prods.length > OFF + LIM) || (multi ? lists.some((l) => l.length >= pages * KPS) : prods.length >= pages * KPS);
       return { status: 'ok', items: prods.slice(OFF, OFF + LIM).map((p) => ({ id: p.sku, url: p.url, ld: slim(p) })), more };
     }
     let hit = null;
@@ -991,7 +994,7 @@ export async function retailMain(page, P) {
       const d = await detailOf(cs[0].url);
       return d ? { status: 'ok', detail: d } : { status: 'not_found' };
     }
-    if (LIST) return { status: 'ok', items: cs, more: lastCount >= PPS || (multi && all.length > start + LIM) };
+    if (LIST) return { status: 'ok', items: cs, more: lastCount >= PPS || (catids[0] !== null && all.length > start + LIM) };
     return { status: 'ok', items: cs };
   };
 

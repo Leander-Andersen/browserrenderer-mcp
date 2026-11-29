@@ -58,6 +58,8 @@ test('parseAlgolia reads a real (trimmed) response and rejects a changed shape',
   for (const bad of [null, {}, { results: [] }, { results: [{ hits: [] }] }, { results: [{ nbHits: 1, hits: [{ articleNumber: 'x' }] }] },
     { results: [{ nbHits: 1, hits: [null] }] }, { results: [{ nbHits: '3', hits: [] }] }]) assert.equal(parseAlgolia(bad), null, JSON.stringify(bad));
   assert.deepEqual(parseAlgolia({ results: [{ nbHits: 0, hits: [] }] }).hits, []);
+  assert.equal(p.redirect, '');
+  assert.equal(parseAlgolia({ results: [{ nbHits: 2011, hits: [], renderingContent: { redirect: { url: '/tv-lyd-og-smarte-hjem/tv-og-tilbehor/tv' } } }] }).redirect, '/tv-lyd-og-smarte-hjem/tv-og-tilbehor/tv');
 });
 
 test('category URL builders, per shop', () => {
@@ -275,6 +277,16 @@ test('elkjop direct path: EAN lookup picks the product whose GTIN matches', asyn
   delete globalThis.__brmcpElk;
 });
 
+test('elkjop direct path: a query the shop redirects to a category (Algolia redirect rule, "tv") is left to the page', async () => {
+  delete globalThis.__brmcpElk;
+  const redirected = { s: 200, key: KEY, j: { results: [{ nbHits: 2011, page: 0, nbPages: 42, hits: [hit(1001)], renderingContent: { redirect: { url: '/tv-lyd-og-smarte-hjem/tv-og-tilbehor/tv' } } }] } };
+  const tab = elkTab({ algolia: () => redirected, pageIds: () => [3001, 3002] });
+  const out = await run(ctxOf(tab), P('elkjop', { value: 'tv', limit: 2, elkDirect: true }));
+  assert.deepEqual(out.sites.elkjop.items.map((i) => i.id), ['3001', '3002'], 'what the page shows, not the plain text search');
+  assert.equal(out.sites.elkjop.via, 'nav');
+  delete globalThis.__brmcpElk;
+});
+
 test('elkjop direct path: any failure (status, missing key, shape change, throw) falls back to the page path', async () => {
   for (const bad of [() => ({ s: 500, key: '', j: null }), () => ({ s: 0, key: '', j: null }), () => null, () => ({ s: 200, key: KEY, j: { results: [{ nbHits: 3, hits: [{ articleNumber: 'abc' }] }] } }), () => { throw new Error('boom'); }]) {
     delete globalThis.__brmcpElk;
@@ -367,6 +379,26 @@ test('komplett category: the category page with ?q= (full path); several paths m
   const paged = await run(ctxOf(tab), P('komplett', { offset: 25, limit: 10, cats: { komplett: [{ path: '/category/1/a/b' }] } }));
   assert.equal(gotos[0], 'https://www.komplett.no/category/1/a/b?q=airfryer&page=2');
   assert.deepEqual(paged.sites.komplett.items, []);
+});
+
+test('a category list shorter than a page still says "more" when the window leaves some behind (komplett, proshop)', async () => {
+  const kTab = {
+    route: async () => {}, goto: async () => ({ status: () => 200 }), waitForSelector: async () => true, title: async () => 'x',
+    url: () => 'https://www.komplett.no/category/1/a/b?q=airfryer', $$eval: async () => [komplettLd(Array.from({ length: 12 }, (_, i) => 1000 + i))], close: async () => {},
+  };
+  const k = await run(ctxOf(kTab), P('komplett', { limit: 10, cats: { komplett: [{ path: '/category/1/a/b' }] } }));
+  assert.equal(k.sites.komplett.items.length, 10);
+  assert.equal(k.sites.komplett.more, true, '12 hits, 10 shown');
+  const k2 = await run(ctxOf(kTab), P('komplett', { offset: 10, limit: 10, cats: { komplett: [{ path: '/category/1/a/b' }] } }));
+  assert.equal(k2.sites.komplett.items.length, 2);
+  assert.equal(k2.sites.komplett.more, false);
+  const card = (n) => ({ href: `/Cat/Name-${n}/${3000000 + n}`, name: `Name ${n}`, title: `Name ${n} - M${n}`, price: `${n},-`, pre: '', stock: '' });
+  const pTab = {
+    route: async () => {}, goto: async (u) => (u.endsWith('/__blank') ? null : { status: () => 200 }), waitForFunction: async () => ({ jsonValue: async () => 'found' }), title: async () => 'x',
+    url: () => 'https://www.proshop.no/?s=airfryer', $$eval: async (sel) => (sel.startsWith('script') ? [] : Array.from({ length: 12 }, (_, i) => card(i + 1))), evaluate: async () => '', close: async () => {},
+  };
+  const p = await run(ctxOf(pTab), P('proshop', { limit: 10, cats: { proshop: [{ catid: 'a' }] } }));
+  assert.equal(p.sites.proshop.more, true);
 });
 
 test('proshop category: one catid per request, series merged by product id, window from the merged list', async () => {
