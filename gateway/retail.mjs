@@ -39,6 +39,7 @@ export const RETAIL_DEFS = [
         id: { type: 'string', description: "Shop's article number (4-10 digits)" },
         ean: { type: 'string', description: 'EAN, UPC or GTIN' },
         query: { type: 'string', maxLength: 100 },
+        limit: { type: 'integer', minimum: 1, maximum: 20, description: 'query only: how many candidates, default 5' },
         mode: { type: 'string', enum: MODES, description: 'Default normal' },
       },
       required: ['site'],
@@ -98,7 +99,7 @@ export function idFromUrl(site, pathname) {
 // -> { value: { site, kind, value, mode } } or { error }
 export function validateLookup(args) {
   const a = A(args);
-  const known = new Set(['site', 'url', 'id', 'ean', 'query', 'mode']);
+  const known = new Set(['site', 'url', 'id', 'ean', 'query', 'mode', 'limit']);
   for (const k of Object.keys(a)) if (!known.has(k)) return { error: `Unknown argument: ${k}` };
   if (!SITE_NAMES.includes(a.site)) return { error: `site must be one of ${SITE_NAMES.join(', ')}` };
   const mode = a.mode === undefined ? 'normal' : a.mode;
@@ -108,6 +109,10 @@ export function validateLookup(args) {
   const kind = given[0];
   const v = a[kind];
   if (typeof v !== 'string') return { error: `${kind} must be a string` };
+  if (a.limit !== undefined) {
+    if (kind !== 'query') return { error: 'limit only applies to query' };
+    if (!Number.isInteger(a.limit) || a.limit < 1 || a.limit > 20) return { error: 'limit must be an integer from 1 to 20' };
+  }
   if (kind === 'ean') {
     const g = checkGtin(v);
     if (g.error) return { error: g.error };
@@ -121,7 +126,7 @@ export function validateLookup(args) {
     const q = v.trim();
     if (q.length < 1 || q.length > 100) return { error: 'query must be 1-100 characters' };
     if (CONTROL_RE.test(q)) return { error: 'query must not contain control characters' };
-    return { value: { site: a.site, kind: 'query', value: q, mode } };
+    return { value: { site: a.site, kind: 'query', value: q, mode, ...(a.limit !== undefined ? { limit: a.limit } : {}) } };
   }
   // url: https, exactly the shop's domain (optionally www.), no credentials or port; reduced to the product id.
   let u;
@@ -159,7 +164,7 @@ export function validateCompare(args) {
 // Parameters for buildRetailCode (everything in here was validated above).
 export function lookupParams(v) {
   const g = v.kind === 'ean' ? checkGtin(v.value) : null;
-  return { sites: [v.site], kind: v.kind, value: g ? g.search : v.value, ...(g ? { g14: g.g14 } : {}), need: NEED[v.mode], prisjakt: false, perSiteMs: PER_SITE_MS, totalMs: TOTAL_MS };
+  return { sites: [v.site], kind: v.kind, value: g ? g.search : v.value, ...(g ? { g14: g.g14 } : {}), need: NEED[v.mode], ...(v.limit ? { limit: v.limit } : {}), prisjakt: false, perSiteMs: PER_SITE_MS, totalMs: TOTAL_MS };
 }
 export function compareParams(v) {
   const g = checkGtin(v.ean);
@@ -341,29 +346,40 @@ export function normalizeDetail(site, d) {
   } catch { return null; }
 }
 
-// One raw candidate -> { site, id, name, price, before, url }
+// One raw candidate -> { site, id, name, price, before, url, mpn, ean, brand }
 export function normalizeItem(site, it) {
   if (!it || typeof it !== 'object') return null;
   let name = '';
   let price = null;
   let before = null;
+  let mpn = '';
+  let ean = '';
+  let brand = '';
   if (site === 'elkjop') {
     name = (it.dyn && it.dyn.title) || '';
     ({ price, before } = elkPrice(it.dyn, null));
+    if (it.dyn) ({ mpn, gtin: ean, brand } = it.dyn);
   } else if (site === 'komplett') {
     name = it.ld ? it.ld.name : '';
     price = it.ld ? ldPrice(it.ld).price : null;
+    if (it.ld) ({ mpn, gtin: ean, brand } = it.ld);
   } else if (site === 'proshop') {
     name = it.name;
     price = parseMoney(it.price);
     const pre = parseMoney(it.pre);
     before = pre !== null && price !== null && pre > price ? pre : null;
+    mpn = it.mpn;
   } else if (site === 'power') {
     name = it.api ? it.api.title : '';
     price = it.api && typeof it.api.price === 'number' ? it.api.price : null;
     before = it.api && typeof it.api.previous === 'number' && price !== null && it.api.previous > price ? it.api.previous : null;
+    if (it.api) ({ mpn, brand } = it.api);
   }
-  return { site, id: T(it.id, 40), name: T(name, 200), price, before, url: T(it.url, 400) };
+  const g = String(ean || '').replace(/\D/g, '');
+  return {
+    site, id: T(it.id, 40), name: T(name, 200), price, before, url: T(it.url, 400),
+    mpn: T(mpn, 80), ean: g.length >= 8 && g.length <= 14 ? g : '', brand: T(brand, 80),
+  };
 }
 
 // ---- formatting ----
@@ -432,7 +448,7 @@ const STATUS_TEXT = {
 const statusText = (s) => STATUS_TEXT[s.status] || s.status || 'error';
 
 // Lookup of one site -> result text.
-export function formatLookup(site, raw, mode) {
+export function formatLookup(site, raw, mode, limit = 5) {
   const s = raw && raw.sites ? raw.sites[site] : null;
   if (!s) return { text: `${site}: no result`, isError: true };
   if (s.status !== 'ok') return { text: `${site}: ${statusText(s)}${s.err ? ` (${T(s.err, 120)})` : ''}`, isError: s.status === 'error' };
@@ -444,7 +460,7 @@ export function formatLookup(site, raw, mode) {
   const all = (Array.isArray(s.items) ? s.items : []).map((i) => normalizeItem(site, i)).filter(Boolean);
   if (!all.length) return { text: `${site}: not found`, isError: false };
   // Candidates without a price are left out.
-  const items = all.filter((i) => typeof i.price === 'number').slice(0, 5);
+  const items = all.filter((i) => typeof i.price === 'number').slice(0, limit);
   if (!items.length) return { text: `${site}: no priced matches`, isError: false };
   const lines = items.map((i) => `${i.id}  ${i.name}  ${priceText(i)}  ${i.url}`);
   return { text: `${items.length} candidates on ${site} (article no, name, price, url); look up one with id:\n${lines.join('\n')}`, isError: false };
@@ -557,6 +573,61 @@ export function lookupResult(site, raw) {
   return items.length ? { candidates: items.map((i) => ({ id: i.id, name: i.name, price: i.price, before: i.before, url: i.url })) } : { status: 'not_found' };
 }
 
+// ---- candidate search (the page's text search; one call per shop, streamed by the page API) ----
+
+export const SEARCH_LIMIT_DEFAULT = 10;
+export const SEARCH_LIMIT_MAX = 20;
+export const SEARCH_OFFSET_MAX = 200;
+
+// -> { value: { query, sites, offset, limit } } or { error }
+export function validateSearch(args) {
+  const a = A(args);
+  const known = new Set(['query', 'sites', 'offset', 'limit']);
+  for (const k of Object.keys(a)) if (!known.has(k)) return { error: `Unknown argument: ${k}` };
+  if (typeof a.query !== 'string') return { error: 'query must be a string' };
+  const query = a.query.trim();
+  if (query.length < 1 || query.length > 100) return { error: 'query must be 1-100 characters' };
+  if (CONTROL_RE.test(query)) return { error: 'query must not contain control characters' };
+  let sites = SITE_NAMES;
+  if (a.sites !== undefined) {
+    if (!Array.isArray(a.sites) || a.sites.length < 1 || a.sites.length > 4 || a.sites.some((x) => !SITE_NAMES.includes(x))) {
+      return { error: `sites must be a non-empty subset of ${SITE_NAMES.join(', ')}` };
+    }
+    if (new Set(a.sites).size !== a.sites.length) return { error: 'sites must not contain duplicates' };
+    sites = SITE_NAMES.filter((x) => a.sites.includes(x));
+  }
+  const offset = a.offset === undefined ? 0 : a.offset;
+  if (!Number.isInteger(offset) || offset < 0 || offset > SEARCH_OFFSET_MAX) return { error: `offset must be an integer from 0 to ${SEARCH_OFFSET_MAX}` };
+  const limit = a.limit === undefined ? SEARCH_LIMIT_DEFAULT : a.limit;
+  if (!Number.isInteger(limit) || limit < 1 || limit > SEARCH_LIMIT_MAX) return { error: `limit must be an integer from 1 to ${SEARCH_LIMIT_MAX}` };
+  return { value: { query, sites, offset, limit } };
+}
+
+export function searchParams(site, v) {
+  return { sites: [site], kind: 'query', value: v.query, list: true, offset: v.offset, limit: v.limit, need: 'basic', prisjakt: false, perSiteMs: PER_SITE_MS, totalMs: TOTAL_MS };
+}
+
+const shopUrl = (site, u) => {
+  try {
+    const x = new URL(u);
+    return x.protocol === 'https:' && (x.hostname === DOMAINS[site] || x.hostname === `www.${DOMAINS[site]}`) && !x.username && !x.password && !x.port ? x.href : '';
+  } catch { return ''; }
+};
+
+// Raw run of one shop's list -> { site, status, items?, more? }. rank = the shop's own position (1-based, raw order,
+// counted across pages), so priced-only filtering never shifts it. Unpriced candidates are left out.
+export function searchResult(site, raw, offset = 0) {
+  const s = raw && raw.sites ? raw.sites[site] : null;
+  if (!s || s.status !== 'ok') return { site, status: s && UI_STATUSES.has(s.status) ? s.status : 'error' };
+  const all = (Array.isArray(s.items) ? s.items : []).map((i, idx) => ({ n: normalizeItem(site, i), rank: offset + idx + 1 })).filter((x) => x.n);
+  const items = all
+    .filter(({ n }) => typeof n.price === 'number' && n.id && n.name)
+    .map(({ n, rank }) => ({ id: n.id, name: n.name, price: n.price, before: n.before, url: shopUrl(site, n.url), mpn: n.mpn, ean: n.ean, brand: n.brand, rank }));
+  const more = s.more === true && all.length > 0;
+  if (!items.length && !more && offset === 0) return { site, status: 'not_found' };
+  return { site, status: 'ok', items, more };
+}
+
 // ---- tool handlers ----
 
 // One browser run for validated params -> { raw, rawTextChars } | { error, rawTextChars }.
@@ -585,7 +656,7 @@ export function createRetailTools(callUpstream, log = () => {}) {
     if (v.error) return { result: errorResult(v.error) };
     const r = await run(lookupParams(v.value), extra);
     if (r.error) return { result: errorResult(r.error), rawTextChars: r.rawTextChars };
-    const f = formatLookup(v.value.site, r.raw, v.value.mode);
+    const f = formatLookup(v.value.site, r.raw, v.value.mode, v.value.limit);
     return { result: f.isError ? errorResult(f.text) : textResult(f.text), rawTextChars: r.rawTextChars, capped: true };
   }
 

@@ -8,6 +8,7 @@
 <title>Price compare</title>
 <link rel="icon" type="image/svg+xml" href="/ui/icon.svg">
 <link rel="stylesheet" href="/ui/app.css">
+<script src="/ui/merge.js" defer></script>
 <script src="/ui/app.js" defer></script>
 </head>
 <body>
@@ -29,6 +30,7 @@
       <label class="field">
         <span class="cap">Search in</span>
         <select id="shop">
+          <option value="all">All shops</option>
           <option value="elkjop">Elkjøp</option>
           <option value="komplett">Komplett</option>
           <option value="proshop">Proshop</option>
@@ -73,7 +75,12 @@
 
   <section id="cands" class="cands" aria-labelledby="cands-h" hidden>
     <div class="sec-head"><h2 id="cands-h">Matches</h2></div>
+    <ul id="cands-status" class="shopstates" aria-label="Shops"></ul>
     <ul id="cands-list" class="list" aria-label="Matches"></ul>
+    <div class="more-line">
+      <button type="button" id="more" class="secondary" aria-disabled="false" hidden><span id="more-label">Load more</span> <kbd>l</kbd></button>
+      <p id="cands-foot" class="foot"></p>
+    </div>
   </section>
 
   <section id="results" class="results" aria-labelledby="prod-name" hidden>
@@ -116,11 +123,13 @@
       <dt><kbd>Enter</kbd></dt><dd>Search</dd>
       <dt><kbd>Esc</kbd></dt><dd>Clear the box, or go back from the results to the box</dd>
       <dt><kbd>↑</kbd> <kbd>↓</kbd> in the box</dt><dd>Earlier searches, like shell history</dd>
-      <dt><kbd>Alt</kbd>+<kbd>1</kbd>..<kbd>4</kbd></dt><dd>Shop: Elkjøp, Komplett, Proshop, Power</dd>
+      <dt><kbd>Alt</kbd>+<kbd>0</kbd></dt><dd>Search in all shops</dd>
+      <dt><kbd>Alt</kbd>+<kbd>1</kbd>..<kbd>4</kbd></dt><dd>Search in one shop: Elkjøp, Komplett, Proshop, Power</dd>
       <dt><kbd>Alt</kbd>+<kbd>T</kbd></dt><dd>Cycle the code type</dd>
       <dt><kbd>Alt</kbd>+<kbd>P</kbd></dt><dd>Prisjakt on or off</dd>
       <dt><kbd>↓</kbd> <kbd>↑</kbd> <kbd>j</kbd> <kbd>k</kbd></dt><dd>Move between rows or matches</dd>
       <dt><kbd>Enter</kbd> <kbd>o</kbd></dt><dd>Open the shop page, or choose the match</dd>
+      <dt><kbd>l</kbd></dt><dd>Load more matches (also <kbd>Enter</kbd> on the Load more button)</dd>
       <dt><kbd>c</kbd></dt><dd>Copy the price of the row</dd>
       <dt><kbd>e</kbd></dt><dd>Copy the code (EAN / GTIN)</dd>
       <dt><kbd>m</kbd></dt><dd>Copy the model number</dd>
