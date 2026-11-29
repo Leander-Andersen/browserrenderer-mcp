@@ -20,7 +20,7 @@ APP="$STAGE/opt/browserrenderer-mcp"
 cp package.json package-lock.json "$APP/"
 (cd "$APP" && npm ci --omit=dev --no-audit --no-fund --ignore-scripts)
 cp packaging/bin/start.sh packaging/bin/install-bundled-chromium packaging/bin/identity.mjs packaging/bin/identity-lib.mjs "$APP/bin/"
-cp gateway/*.mjs "$APP/gateway/"
+cp gateway/*.mjs gateway/categories.json "$APP/gateway/"
 cp gateway/ui/* "$APP/gateway/ui/"
 cp packaging/etc/browserrenderer-mcp.env packaging/etc/notify.env "$STAGE/etc/browserrenderer-mcp/"
 cp packaging/systemd/browserrenderer-mcp.service packaging/systemd/browserrenderer-gateway.service "$STAGE/lib/systemd/system/"

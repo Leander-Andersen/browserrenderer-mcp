@@ -108,6 +108,10 @@
     shop: store.get('shopsel') && SHOP_NAME[store.get('shopsel')] ? store.get('shopsel') : 'all',
     ctype: CTYPES.includes(store.get('ctype')) ? store.get('ctype') : 'auto',
     pj: store.get('pj') === '1',
+    fast: store.get('fast') === '1', // the user's wish; only sent when the server allows it (fastOk)
+    fastOk: false,
+    cat: store.get('cat') || 'all', cats: new Map(), // unified id -> label
+    qcat: '', // the category of the running text search
     recent: loadRecent(),
     digits: '', // canonical code of the current results
     rows: new Map(), // site -> { li, result }
@@ -122,8 +126,8 @@
     q: '', sites: [], merger: null, shopState: new Map(), candLi: new Map(), offset: 0, loading: false,
   };
 
-  const q = $('q'); const shopSel = $('shop'); const ctypeSel = $('ctype'); const pjBox = $('pj');
-  shopSel.value = S.shop; ctypeSel.value = S.ctype; pjBox.checked = S.pj;
+  const q = $('q'); const shopSel = $('shop'); const ctypeSel = $('ctype'); const pjBox = $('pj'); const catSel = $('cat'); const fastBox = $('fast');
+  shopSel.value = S.shop; ctypeSel.value = S.ctype; pjBox.checked = S.pj; fastBox.checked = S.fast;
 
   // ---- announcements ----
   let liveTimer = 0;
@@ -367,6 +371,7 @@
 
   // ---- network ----
   async function api(path, params, signal) {
+    if (S.fastOk && S.fast) params = { ...params, fast: '1' };
     const url = `${path}?${new URLSearchParams(params)}`;
     const res = await fetch(url, { signal, credentials: 'same-origin', headers: { accept: 'application/json' } });
     if (res.status === 429) throw new Error('Too many searches at once. Wait a moment and try again.');
@@ -465,7 +470,7 @@
   }
 
   // ---- text search: one merged candidate list over one or all shops ----
-  const STATE_TEXT = { wait: 'searching', not_found: 'nothing found', blocked: 'blocked', timeout: 'timed out', error: 'error' };
+  const STATE_TEXT = { wait: 'searching', not_found: 'nothing found', no_category: 'Not sold here', blocked: 'blocked', timeout: 'timed out', error: 'error' };
 
   function renderStatus() {
     const ul = $('cands-status');
@@ -580,7 +585,9 @@
     for (const site of sites) S.shopState.get(site).state = 'wait';
     renderStatus(); renderMore();
     try {
-      const res = await api('/ui/api/search', { q: S.q, sites: sites.join(','), offset: String(offset), limit: String(PAGE) }, ctl.signal);
+      const sp = { q: S.q, sites: sites.join(','), offset: String(offset), limit: String(PAGE) };
+      if (S.qcat) sp.cat = S.qcat;
+      const res = await api('/ui/api/search', sp, ctl.signal);
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(typeof body.error === 'string' ? body.error : 'The search failed.');
@@ -597,13 +604,14 @@
 
   async function searchText(query, ctl) {
     S.q = query;
+    S.qcat = S.cat !== 'all' && S.cats.has(S.cat) ? S.cat : '';
     S.sites = S.shop === 'all' ? SHOP_IDS : [S.shop];
     S.merger = PriceMerge.createMerger();
     S.shopState = new Map(S.sites.map((s) => [s, { state: 'wait', more: false, n: 0 }]));
     S.candLi = new Map(); S.offset = 0; S.navigated = false;
     $('cands-list').replaceChildren();
     $('results').hidden = true; $('recent').hidden = true; $('cands').hidden = false;
-    $('cands-h').textContent = S.sites.length > 1 ? 'Matches in all shops' : `Matches in ${SHOP_NAME[S.sites[0]]}`;
+    $('cands-h').textContent = (S.sites.length > 1 ? 'Matches in all shops' : `Matches in ${SHOP_NAME[S.sites[0]]}`) + (S.qcat ? `, ${S.cats.get(S.qcat)}` : '');
     say(`Searching ${S.sites.length > 1 ? 'all shops' : SHOP_NAME[S.sites[0]]}`);
     await streamSearch(S.sites, 0, ctl);
     if (ctl.signal.aborted) return;
@@ -611,7 +619,7 @@
     if (!rows.length) {
       const states = [...S.shopState.values()].map((x) => x.state);
       $('cands').hidden = true;
-      note(states.every((x) => x === 'blocked') ? 'The shops blocked the request.' : states.every((x) => x === 'timeout') ? 'The shops did not answer in time.' : states.some((x) => x === 'error') && !states.some((x) => x === 'not_found') ? 'The search failed.' : 'Nothing found.', true);
+      note(states.every((x) => x === 'no_category') ? 'No selected shop sells that category.' : states.every((x) => x === 'blocked') ? 'The shops blocked the request.' : states.every((x) => x === 'timeout') ? 'The shops did not answer in time.' : states.some((x) => x === 'error') && !states.some((x) => x === 'not_found') ? 'The search failed.' : 'Nothing found.', true);
       q.focus();
       return;
     }
@@ -782,6 +790,15 @@
     say(`Code type ${CTYPE_LABEL[t]}`);
     if (S.digits) renderHeader();
   }
+  function setCat(id) {
+    S.cat = S.cats.has(id) ? id : 'all'; catSel.value = S.cat; store.set('cat', S.cat);
+    say(S.cat === 'all' ? 'All categories' : `Category ${S.cats.get(S.cat)}`);
+  }
+  function setFast(on) {
+    if (!S.fastOk) return;
+    S.fast = on; fastBox.checked = on; store.set('fast', on ? '1' : '0');
+    say(`Fast Elkjøp ${on ? 'on' : 'off'}`);
+  }
   function setPj(on) {
     S.pj = on; pjBox.checked = on; store.set('pj', on ? '1' : '0');
     say(`Prisjakt ${on ? 'on' : 'off'}`);
@@ -792,6 +809,8 @@
   shopSel.addEventListener('change', () => setShop(shopSel.value));
   ctypeSel.addEventListener('change', () => setCtype(ctypeSel.value));
   pjBox.addEventListener('change', () => setPj(pjBox.checked));
+  catSel.addEventListener('change', () => setCat(catSel.value));
+  fastBox.addEventListener('change', () => setFast(fastBox.checked));
   $('help-btn').addEventListener('click', () => toggleHelp(true));
   $('help-close').addEventListener('click', () => toggleHelp(false));
   $('help').addEventListener('click', (e) => { if (e.target === $('help')) toggleHelp(false); });
@@ -855,6 +874,8 @@
       if (m) { e.preventDefault(); setShop(m[1] === '0' ? 'all' : SHOPS[Number(m[1]) - 1].id); return; }
       if (e.code === 'KeyT') { e.preventDefault(); setCtype(CTYPES[(CTYPES.indexOf(S.ctype) + 1) % CTYPES.length]); return; }
       if (e.code === 'KeyP') { e.preventDefault(); setPj(!S.pj); return; }
+      if (e.code === 'KeyE') { e.preventDefault(); setFast(!S.fast); return; }
+      if (e.code === 'KeyC') { e.preventDefault(); catSel.focus(); return; }
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
 
@@ -901,6 +922,33 @@
     check.then((sup) => { if (want.some((f) => sup.includes(f))) $('cam').hidden = false; }).catch(() => {});
     $('cam').addEventListener('click', startScan);
   }
+  // What the server offers: the category list and whether the direct Elkjøp path is enabled.
+  async function loadConfig() {
+    try {
+      const res = await fetch('/ui/api/config', { credentials: 'same-origin', headers: { accept: 'application/json' } });
+      if (!res.ok) return;
+      const cfg = await res.json();
+      if (Array.isArray(cfg.categories)) {
+        for (const g of cfg.categories) {
+          const og = document.createElement('optgroup');
+          og.label = g.name_no && g.name_no !== g.name ? `${g.name} (${g.name_no})` : String(g.name);
+          for (const c of Array.isArray(g.items) ? g.items : []) {
+            const label = c.name_no && c.name_no !== c.name ? `${c.name} (${c.name_no})` : String(c.name);
+            S.cats.set(c.id, label);
+            const o = document.createElement('option');
+            o.value = c.id; o.textContent = label;
+            og.append(o);
+          }
+          catSel.append(og);
+        }
+        S.cat = S.cats.has(S.cat) ? S.cat : 'all';
+        catSel.value = S.cat;
+      }
+      S.fastOk = cfg.elkDirect === true;
+      $('fast-field').hidden = !S.fastOk;
+    } catch { /* the page works without it */ }
+  }
+  S.ready = loadConfig();
   renderRecent();
   q.focus();
 })();

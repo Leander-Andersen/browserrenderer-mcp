@@ -7,6 +7,7 @@ import { createAccessVerifier } from './access.mjs';
 import {
   validateLookup, validateCompare, validateSearch, compareParams, lookupParams, searchParams, createRetailRunner, siteResult, prisjaktResult, lookupResult, searchResult,
 } from './retail.mjs';
+import { categorySpecs, categoryTree, validateCategory } from './categories.mjs';
 
 export const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; " +
   "media-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
@@ -30,7 +31,7 @@ export const CACHE_MS = 600000;
 export const CACHE_MAX = 200;
 
 // opts: { ui: cfg.ui, upstream: { call(slot, name, args, extra) }, log, now?, fetchImpl?, dir? }
-export function createUi({ ui, upstream, log, now = Date.now, fetchImpl, dir = new URL('./ui/', import.meta.url) }) {
+export function createUi({ ui, upstream, log, elkDirect = false, now = Date.now, fetchImpl, dir = new URL('./ui/', import.meta.url) }) {
   const verifier = ui.authOff ? null : createAccessVerifier({ team: ui.team, aud: ui.aud, fetchImpl, now });
   const files = new Map();
   const loadFile = (name) => {
@@ -85,11 +86,24 @@ export function createUi({ ui, upstream, log, now = Date.now, fetchImpl, dir = n
   };
 
   const apiLog = (api, status, started, extra = '') => log(`ui api=${api} status=${status} ms=${now() - started}${extra}`);
+  // The request's fast flag ("1"/"0") only counts when the server setting BRMCP_ELKJOP_DIRECT is on.
+  const fastOf = (params) => {
+    const f = params.get('fast');
+    if (f === null) return { direct: false };
+    if (f !== '1' && f !== '0') return { bad: 'fast must be 0 or 1' };
+    return { direct: elkDirect && f === '1' };
+  };
+  const dkey = (direct) => (direct ? ':d' : '');
+  const opts = { elkDirect };
+  const runnerFor = (ac) => createRetailRunner((name, a, extra) => upstream.call(extra.slot, name, a, { signal: ac.signal }), log);
 
   // ---- compare ----
   async function compare(req, res, params, started) {
-    const allowed = new Set(['code', 'sites', 'prisjakt']);
+    const allowed = new Set(['code', 'sites', 'prisjakt', 'fast']);
     for (const k of params.keys()) if (!allowed.has(k)) return fail(res, 'compare', started, 400, `Unknown parameter: ${k.slice(0, 20)}`);
+    const fa = fastOf(params);
+    if (fa.bad) return fail(res, 'compare', started, 400, fa.bad);
+    const { direct } = fa;
     const sitesRaw = params.get('sites');
     const pj = params.get('prisjakt');
     if (pj !== null && pj !== '1' && pj !== '0') return fail(res, 'compare', started, 400, 'prisjakt must be 0 or 1');
@@ -101,7 +115,7 @@ export function createUi({ ui, upstream, log, now = Date.now, fetchImpl, dir = n
     });
     if (v.error) return fail(res, 'compare', started, 400, v.error);
     const { ean, sites, prisjakt } = v.value;
-    const key = `compare:${ean}:${sites.join(',')}:${prisjakt ? 1 : 0}`;
+    const key = `compare:${ean}:${sites.join(',')}:${prisjakt ? 1 : 0}${dkey(direct)}`;
     const cached = cacheGet(key);
     if (!cached && !acquire()) return fail(res, 'compare', started, 429, 'Too many requests in progress');
     res.writeHead(200, { ...SEC_HEADERS, 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
@@ -115,18 +129,19 @@ export function createUi({ ui, upstream, log, now = Date.now, fetchImpl, dir = n
     }
     const ac = new AbortController();
     res.on('close', () => { if (!res.writableEnded) ac.abort(); });
-    const run = createRetailRunner((name, args, extra) => upstream.call(extra.slot, name, args, { signal: ac.signal }), () => {});
+    const run = runnerFor(ac);
     const lines = [];
     const emit = (o) => { lines.push(o); out(o); };
     try {
       const g14 = gtin14(ean);
       const jobs = sites.map(async (site) => {
         // A product the lookup just found at this shop (same GTIN) is not fetched a second time.
-        const known = cacheGet(`shop:${site}:${g14}`);
+        const shopKey = `shop:${site}:${g14}${site === 'elkjop' ? dkey(direct) : ''}`;
+        const known = cacheGet(shopKey);
         if (known) return emit(known);
-        const r = await run(compareParams({ ean, sites: [site], mode: 'normal', prisjakt: false }), { slot: UI_SLOT }).catch(() => ({ error: 1 }));
+        const r = await run(compareParams({ ean, sites: [site], mode: 'normal', prisjakt: false, fast: direct }, opts), { slot: UI_SLOT }).catch(() => ({ error: 1 }));
         const line = r.error ? { site, status: 'error' } : siteResult(site, r.raw.sites[site]);
-        if (line.status === 'ok') cachePut(`shop:${site}:${g14}`, line);
+        if (line.status === 'ok') cachePut(shopKey, line);
         emit(line);
       });
       if (prisjakt) {
@@ -149,20 +164,30 @@ export function createUi({ ui, upstream, log, now = Date.now, fetchImpl, dir = n
   // ---- search (text query over several shops; one NDJSON line per shop as it answers) ----
   const intParam = (v) => (v === null ? undefined : /^\d{1,4}$/.test(v) ? Number(v) : NaN);
   async function search(req, res, params, started) {
-    const allowed = new Set(['q', 'sites', 'offset', 'limit']);
+    const allowed = new Set(['q', 'sites', 'offset', 'limit', 'cat', 'fast']);
     for (const k of params.keys()) if (!allowed.has(k)) return fail(res, 'search', started, 400, `Unknown parameter: ${k.slice(0, 20)}`);
+    const fa = fastOf(params);
+    if (fa.bad) return fail(res, 'search', started, 400, fa.bad);
+    const { direct } = fa;
+    const catRaw = params.get('cat');
+    if (catRaw !== null && validateCategory(catRaw).error) return fail(res, 'search', started, 400, 'Unknown category');
     const sitesRaw = params.get('sites');
     const v = validateSearch({
       query: params.get('q') ?? undefined,
       ...(sitesRaw ? { sites: sitesRaw.split(',') } : {}),
       offset: intParam(params.get('offset')),
       limit: intParam(params.get('limit')),
+      ...(catRaw !== null ? { category: catRaw } : {}),
+      ...(direct ? { fast: true } : {}),
     });
     if (v.error) return fail(res, 'search', started, 400, v.error);
     const { query, sites, offset, limit } = v.value;
     const norm = query.toLowerCase().replace(/\s+/g, ' ');
-    const keyOf = (site) => `search:${site}:${norm}:${offset}:${limit}`;
-    const hit = new Map(sites.map((s) => [s, cacheGet(keyOf(s))]));
+    const category = v.value.category || '';
+    const keyOf = (site) => `search:${site}:${norm}:${offset}:${limit}:${category}${site === 'elkjop' ? dkey(direct) : ''}`;
+    // A shop without a category of that kind is not asked at all.
+    const none = category ? sites.filter((s) => !categorySpecs(category, s).length) : [];
+    const hit = new Map(sites.map((s) => [s, none.includes(s) ? { site: s, status: 'no_category' } : cacheGet(keyOf(s))]));
     const todo = sites.filter((s) => !hit.get(s));
     if (todo.length && !acquire()) return fail(res, 'search', started, 429, 'Too many requests in progress');
     res.writeHead(200, { ...SEC_HEADERS, 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
@@ -175,9 +200,9 @@ export function createUi({ ui, upstream, log, now = Date.now, fetchImpl, dir = n
     res.on('close', () => { if (!res.writableEnded) ac.abort(); });
     if (todo.length) {
       try {
-        const run = createRetailRunner((name, a, extra) => upstream.call(extra.slot, name, a, { signal: ac.signal }), () => {});
+        const run = runnerFor(ac);
         await Promise.all(todo.map(async (site) => {
-          const r = await run(searchParams(site, v.value), { slot: UI_SLOT }).catch(() => ({ error: 1 }));
+          const r = await run(searchParams(site, v.value, opts), { slot: UI_SLOT }).catch(() => ({ error: 1 }));
           const line = r.error ? { site, status: 'error' } : searchResult(site, r.raw, offset);
           if ((line.status === 'ok' || line.status === 'not_found') && !ac.signal.aborted) cachePut(keyOf(site), line);
           emit(line);
@@ -193,16 +218,20 @@ export function createUi({ ui, upstream, log, now = Date.now, fetchImpl, dir = n
 
   // ---- lookup ----
   async function lookup(req, res, params, started) {
-    const allowed = new Set(['site', 'id', 'url', 'query', 'ean', 'mode']);
+    const allowed = new Set(['site', 'id', 'url', 'query', 'ean', 'mode', 'fast']);
     for (const k of params.keys()) if (!allowed.has(k)) return fail(res, 'lookup', started, 400, `Unknown parameter: ${k.slice(0, 20)}`);
+    const fa = fastOf(params);
+    if (fa.bad) return fail(res, 'lookup', started, 400, fa.bad);
+    const { direct } = fa;
     const args = {};
-    for (const k of allowed) if (params.has(k)) args[k] = params.get(k);
+    for (const k of allowed) if (k !== 'fast' && params.has(k)) args[k] = params.get(k);
+    if (direct) args.fast = true;
     if (args.mode === undefined) args.mode = 'normal';
     else if (args.mode !== 'normal' && args.mode !== 'full') return fail(res, 'lookup', started, 400, 'mode must be normal or full');
     const v = validateLookup(args);
     if (v.error) return fail(res, 'lookup', started, 400, v.error);
     const { site, kind, value, mode } = v.value;
-    const key = `lookup:${site}:${kind}:${kind === 'query' ? value.toLowerCase().replace(/\s+/g, ' ') : value}:${mode}`;
+    const key = `lookup:${site}:${kind}:${kind === 'query' ? value.toLowerCase().replace(/\s+/g, ' ') : value}:${mode}${site === 'elkjop' ? dkey(direct) : ''}`;
     const cached = cacheGet(key);
     if (cached) { sendJson(res, 200, cached); return apiLog('lookup', 200, started, ' cache=1'); }
     if (!acquire()) return fail(res, 'lookup', started, 429, 'Too many requests in progress');
@@ -210,8 +239,8 @@ export function createUi({ ui, upstream, log, now = Date.now, fetchImpl, dir = n
     res.on('close', () => { if (!res.writableEnded) ac.abort(); });
     let body;
     try {
-      const run = createRetailRunner((name, a, extra) => upstream.call(extra.slot, name, a, { signal: ac.signal }), () => {});
-      const r = await run(lookupParams(v.value), { slot: UI_SLOT });
+      const run = runnerFor(ac);
+      const r = await run(lookupParams(v.value, opts), { slot: UI_SLOT });
       body = r.error ? { status: 'error' } : lookupResult(site, r.raw);
     } finally {
       active--;
@@ -219,7 +248,7 @@ export function createUi({ ui, upstream, log, now = Date.now, fetchImpl, dir = n
     if (body.product || body.candidates) cachePut(key, body);
     // Remember the product per shop and GTIN-14 so the compare that follows does not fetch it again.
     const pg = body.product ? gtin14(body.product.ean) : '';
-    if (pg) cachePut(`shop:${site}:${pg}`, { site, status: 'ok', product: body.product });
+    if (pg) cachePut(`shop:${site}:${pg}${site === 'elkjop' ? dkey(direct) : ''}`, { site, status: 'ok', product: body.product });
     sendJson(res, 200, body);
     apiLog('lookup', 200, started);
   }
@@ -250,9 +279,10 @@ export function createUi({ ui, upstream, log, now = Date.now, fetchImpl, dir = n
       if (!body) return plain(res, 404, 'not found');
       return send(res, 200, body, st[1], { 'cache-control': 'no-cache' });
     }
-    const api = { '/ui/api/compare': 'compare', '/ui/api/lookup': 'lookup', '/ui/api/search': 'search' }[p];
+    const api = { '/ui/api/compare': 'compare', '/ui/api/lookup': 'lookup', '/ui/api/search': 'search', '/ui/api/config': 'config' }[p];
     if (!api) return plain(res, 404, 'not found');
     if (!sameOrigin(req)) return plain(res, 403, 'forbidden');
+    if (api === 'config') return sendJson(res, 200, { elkDirect, categories: categoryTree() });
     const t = now();
     while (hits.length && t - hits[0] >= 60000) hits.shift();
     if (hits.length >= MAX_PER_MINUTE) return fail(res, api, started, 429, 'Rate limit reached, try again shortly');

@@ -61,11 +61,39 @@ a few page elements). No logins, cookies or tricks; the browser's normal desktop
   before-price, campaign note, availability and stock) or `full` (adds up to 60 spec rows /
   4000 chars and a description of up to 600 chars). An `ean` or `query` that matches several
   products returns up to 5 candidates (article number, name, price, url) to pick from; an
-  EAN match goes straight to the product.
+  EAN match goes straight to the product. Optional `category` (query only): a unified
+  category id (45 leaf categories, for example `headphones`, `air-fryers`; the error message
+  of a wrong id lists them all) restricts the search to that category at every shop; a shop
+  that has no such category answers `not sold in this category`.
 - `product_compare {ean, sites?, mode?, prisjakt?}`: the same EAN on all (or the chosen) shops
   in one call: product, model, cheapest shop and one line per shop with price and stock
   (`mode=normal` adds before-price, stock detail and url). `prisjakt=true` adds one line with
   the Prisjakt lowest price and shop count.
+- Both take an optional boolean `fast`: search Elkjøp through its own search API (see
+  Elkjøp direct search below). Honoured only when `BRMCP_ELKJOP_DIRECT=on`; the output is the
+  same, it is just quicker.
+
+### Category filter
+
+`gateway/categories.json` maps each unified category to the shops' own categories (public data).
+Per shop the filter is applied the way the shop's own site does it: Power `cat=<id>` on its
+product API, Komplett the category page with `?q=` (full canonical path), Proshop `catid=` (one per
+request), Elkjøp the hierarchical category filter of its search page (or the equivalent Algolia
+facet filter on the direct path). A category that maps to several shop categories is queried
+once per shop category and merged (round-robin by rank, duplicates removed); in that case only
+the first three (Elkjøp, Komplett), four (Proshop) or hundred (Power) results of each shop
+category are read, so very deep paging inside such a category ends early. The filter only
+applies to text searches.
+
+### Elkjøp direct search
+
+Setting `BRMCP_ELKJOP_DIRECT=on` (default `off`) lets a request ask for the quick path: from a
+warm tab on elkjop.no the gateway makes the same two calls the shop's search page makes (GET
+`/api/algolia/signed-api-key`, then the Algolia query for 48 results per page, the signed key
+kept until its `validUntil`) and prices the hits with the shop's usual price API. About 150-250
+ms instead of about 3 s for page loading. Any failure (non-200, missing key, unexpected shape)
+falls back to loading the page; the result carries `via: api`. When the setting is `off`,
+the page's "Fast Elkjøp" box is hidden and nothing ever uses the direct path.
 
 Each call is ONE upstream `browser_run_code_unsafe` run of gateway-owned code
 (`gateway/retail-page.mjs`); arguments are validated strictly first (`ean` 8-14 digits, `id`

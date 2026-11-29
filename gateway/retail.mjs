@@ -6,6 +6,7 @@
 // Only what the shops serve to any anonymous visitor is read: no logins, no cookies, no tricks.
 import { errorResult, textResult, resultText, parseEvalResult } from './shape.mjs';
 import { buildRetailCode, cleanText, gtin14 } from './retail-page.mjs';
+import { validateCategory, categorySpecs } from './categories.mjs';
 
 export const LOOKUP_NAME = 'product_lookup';
 export const COMPARE_NAME = 'product_compare';
@@ -41,6 +42,8 @@ export const RETAIL_DEFS = [
         query: { type: 'string', maxLength: 100 },
         limit: { type: 'integer', minimum: 1, maximum: 20, description: 'query only: how many candidates, default 5' },
         mode: { type: 'string', enum: MODES, description: 'Default normal' },
+        category: { type: 'string', description: 'query only' },
+        fast: { type: 'boolean' },
       },
       required: ['site'],
       additionalProperties: false,
@@ -59,6 +62,7 @@ export const RETAIL_DEFS = [
         sites: { type: 'array', items: { type: 'string', enum: SITE_NAMES }, maxItems: 4, description: 'Default all four' },
         mode: { type: 'string', enum: ['tldr', 'normal'], description: 'Default tldr' },
         prisjakt: { type: 'boolean', description: 'Default false' },
+        fast: { type: 'boolean' },
       },
       required: ['ean'],
       additionalProperties: false,
@@ -99,7 +103,7 @@ export function idFromUrl(site, pathname) {
 // -> { value: { site, kind, value, mode } } or { error }
 export function validateLookup(args) {
   const a = A(args);
-  const known = new Set(['site', 'url', 'id', 'ean', 'query', 'mode', 'limit']);
+  const known = new Set(['site', 'url', 'id', 'ean', 'query', 'mode', 'limit', 'category', 'fast']);
   for (const k of Object.keys(a)) if (!known.has(k)) return { error: `Unknown argument: ${k}` };
   if (!SITE_NAMES.includes(a.site)) return { error: `site must be one of ${SITE_NAMES.join(', ')}` };
   const mode = a.mode === undefined ? 'normal' : a.mode;
@@ -109,6 +113,14 @@ export function validateLookup(args) {
   const kind = given[0];
   const v = a[kind];
   if (typeof v !== 'string') return { error: `${kind} must be a string` };
+  if (a.fast !== undefined && typeof a.fast !== 'boolean') return { error: 'fast must be a boolean' };
+  const extra = a.fast === true ? { fast: true } : {};
+  if (a.category !== undefined) {
+    if (kind !== 'query') return { error: 'category only applies to query' };
+    const c = validateCategory(a.category);
+    if (c.error) return { error: c.error };
+    extra.category = c.value;
+  }
   if (a.limit !== undefined) {
     if (kind !== 'query') return { error: 'limit only applies to query' };
     if (!Number.isInteger(a.limit) || a.limit < 1 || a.limit > 20) return { error: 'limit must be an integer from 1 to 20' };
@@ -116,17 +128,17 @@ export function validateLookup(args) {
   if (kind === 'ean') {
     const g = checkGtin(v);
     if (g.error) return { error: g.error };
-    return { value: { site: a.site, kind: 'ean', value: g.digits, mode } };
+    return { value: { site: a.site, kind: 'ean', value: g.digits, mode, ...extra } };
   }
   if (kind === 'id') {
     if (!ID_RE.test(v)) return { error: 'id must be 4-10 digits' };
-    return { value: { site: a.site, kind: 'id', value: v, mode } };
+    return { value: { site: a.site, kind: 'id', value: v, mode, ...extra } };
   }
   if (kind === 'query') {
     const q = v.trim();
     if (q.length < 1 || q.length > 100) return { error: 'query must be 1-100 characters' };
     if (CONTROL_RE.test(q)) return { error: 'query must not contain control characters' };
-    return { value: { site: a.site, kind: 'query', value: q, mode, ...(a.limit !== undefined ? { limit: a.limit } : {}) } };
+    return { value: { site: a.site, kind: 'query', value: q, mode, ...(a.limit !== undefined ? { limit: a.limit } : {}), ...extra } };
   }
   // url: https, exactly the shop's domain (optionally www.), no credentials or port; reduced to the product id.
   let u;
@@ -137,13 +149,13 @@ export function validateLookup(args) {
   }
   const id = idFromUrl(a.site, u.pathname);
   if (!id) return { error: `url is not a ${d} product page; try id or query` };
-  return { value: { site: a.site, kind: 'id', value: id, mode } };
+  return { value: { site: a.site, kind: 'id', value: id, mode, ...extra } };
 }
 
 // -> { value: { ean, sites, mode, prisjakt } } or { error }
 export function validateCompare(args) {
   const a = A(args);
-  const known = new Set(['ean', 'sites', 'mode', 'prisjakt']);
+  const known = new Set(['ean', 'sites', 'mode', 'prisjakt', 'fast']);
   for (const k of Object.keys(a)) if (!known.has(k)) return { error: `Unknown argument: ${k}` };
   const g = checkGtin(a.ean);
   if (g.error) return { error: g.error };
@@ -158,17 +170,29 @@ export function validateCompare(args) {
   const mode = a.mode === undefined ? 'tldr' : a.mode;
   if (mode !== 'tldr' && mode !== 'normal') return { error: 'mode must be tldr or normal' };
   if (a.prisjakt !== undefined && typeof a.prisjakt !== 'boolean') return { error: 'prisjakt must be a boolean' };
-  return { value: { ean: g.digits, sites, mode, prisjakt: a.prisjakt === true } };
+  if (a.fast !== undefined && typeof a.fast !== 'boolean') return { error: 'fast must be a boolean' };
+  return { value: { ean: g.digits, sites, mode, prisjakt: a.prisjakt === true, ...(a.fast === true ? { fast: true } : {}) } };
 }
 
 // Parameters for buildRetailCode (everything in here was validated above).
-export function lookupParams(v) {
+// The direct Elkjop path and the category filter travel as data too. elkDirect is only ever true when the server
+// setting is on (opts.elkDirect) AND the request asked for it (v.fast); without opts nothing here can enable it.
+const directOn = (v, opts) => Boolean(opts && opts.elkDirect === true && v && v.fast === true);
+const catsFor = (id, sites) => {
+  const cats = {};
+  for (const s of sites) cats[s] = categorySpecs(id, s);
+  return cats;
+};
+export function lookupParams(v, opts) {
   const g = v.kind === 'ean' ? checkGtin(v.value) : null;
-  return { sites: [v.site], kind: v.kind, value: g ? g.search : v.value, ...(g ? { g14: g.g14 } : {}), need: NEED[v.mode], ...(v.limit ? { limit: v.limit } : {}), prisjakt: false, perSiteMs: PER_SITE_MS, totalMs: TOTAL_MS };
+  return {
+    sites: [v.site], kind: v.kind, value: g ? g.search : v.value, ...(g ? { g14: g.g14 } : {}), need: NEED[v.mode], ...(v.limit ? { limit: v.limit } : {}), prisjakt: false, perSiteMs: PER_SITE_MS, totalMs: TOTAL_MS,
+    ...(directOn(v, opts) ? { elkDirect: true } : {}), ...(v.category ? { cats: catsFor(v.category, [v.site]) } : {}),
+  };
 }
-export function compareParams(v) {
+export function compareParams(v, opts) {
   const g = checkGtin(v.ean);
-  return { sites: v.sites, kind: 'ean', value: g.search, g14: g.g14, need: v.mode === 'normal' ? 'detail' : 'basic', prisjakt: v.prisjakt, perSiteMs: PER_SITE_MS, totalMs: TOTAL_MS };
+  return { sites: v.sites, kind: 'ean', value: g.search, g14: g.g14, need: v.mode === 'normal' ? 'detail' : 'basic', prisjakt: v.prisjakt, perSiteMs: PER_SITE_MS, totalMs: TOTAL_MS, ...(directOn(v, opts) ? { elkDirect: true } : {}) };
 }
 
 // ---- normalisation ----
@@ -443,7 +467,7 @@ export function formatProduct(p, mode) {
 }
 
 const STATUS_TEXT = {
-  not_found: 'not found', blocked: 'blocked by the site', timeout: 'timed out', error: 'error',
+  not_found: 'not found', no_category: 'not sold in this category', blocked: 'blocked by the site', timeout: 'timed out', error: 'error',
 };
 const statusText = (s) => STATUS_TEXT[s.status] || s.status || 'error';
 
@@ -533,7 +557,7 @@ export function formatCompare(ean, raw, mode, wantPrisjakt) {
 
 // ---- structured results (for the price compare page) ----
 
-const UI_STATUSES = new Set(['not_found', 'blocked', 'timeout', 'error']);
+const UI_STATUSES = new Set(['not_found', 'no_category', 'blocked', 'timeout', 'error']);
 const numOrNull = (n) => (typeof n === 'number' && Number.isFinite(n) ? n : null);
 
 // Normalised product -> the plain object the page API serves (no specs, no description).
@@ -582,8 +606,15 @@ export const SEARCH_OFFSET_MAX = 200;
 // -> { value: { query, sites, offset, limit } } or { error }
 export function validateSearch(args) {
   const a = A(args);
-  const known = new Set(['query', 'sites', 'offset', 'limit']);
+  const known = new Set(['query', 'sites', 'offset', 'limit', 'category', 'fast']);
   for (const k of Object.keys(a)) if (!known.has(k)) return { error: `Unknown argument: ${k}` };
+  if (a.fast !== undefined && typeof a.fast !== 'boolean') return { error: 'fast must be a boolean' };
+  let category;
+  if (a.category !== undefined) {
+    const c = validateCategory(a.category);
+    if (c.error) return { error: c.error };
+    category = c.value;
+  }
   if (typeof a.query !== 'string') return { error: 'query must be a string' };
   const query = a.query.trim();
   if (query.length < 1 || query.length > 100) return { error: 'query must be 1-100 characters' };
@@ -600,11 +631,14 @@ export function validateSearch(args) {
   if (!Number.isInteger(offset) || offset < 0 || offset > SEARCH_OFFSET_MAX) return { error: `offset must be an integer from 0 to ${SEARCH_OFFSET_MAX}` };
   const limit = a.limit === undefined ? SEARCH_LIMIT_DEFAULT : a.limit;
   if (!Number.isInteger(limit) || limit < 1 || limit > SEARCH_LIMIT_MAX) return { error: `limit must be an integer from 1 to ${SEARCH_LIMIT_MAX}` };
-  return { value: { query, sites, offset, limit } };
+  return { value: { query, sites, offset, limit, ...(category ? { category } : {}), ...(a.fast === true ? { fast: true } : {}) } };
 }
 
-export function searchParams(site, v) {
-  return { sites: [site], kind: 'query', value: v.query, list: true, offset: v.offset, limit: v.limit, need: 'basic', prisjakt: false, perSiteMs: PER_SITE_MS, totalMs: TOTAL_MS };
+export function searchParams(site, v, opts) {
+  return {
+    sites: [site], kind: 'query', value: v.query, list: true, offset: v.offset, limit: v.limit, need: 'basic', prisjakt: false, perSiteMs: PER_SITE_MS, totalMs: TOTAL_MS,
+    ...(directOn(v, opts) ? { elkDirect: true } : {}), ...(v.category ? { cats: catsFor(v.category, [site]) } : {}),
+  };
 }
 
 const shopUrl = (site, u) => {
@@ -635,26 +669,39 @@ export function searchResult(site, raw, offset = 0) {
 export function createRetailRunner(callUpstream, log = () => {}) {
   return async function run(params, extra) {
     const code = buildRetailCode(params);
-    const res = await callUpstream('browser_run_code_unsafe', { code }, extra);
+    const names = [...(params.sites || []), ...(params.prisjakt ? ['prisjakt'] : [])].join(',');
+    let res;
+    try { res = await callUpstream('browser_run_code_unsafe', { code }, extra); } catch (e) {
+      log(`ui retail error site=${names} kind=exception`);
+      throw e;
+    }
     const text = resultText(res);
-    if (res.isError) return { error: 'The browser could not run the lookup (backend error). Try again shortly.', rawTextChars: text.length };
+    if (res.isError) {
+      log(`ui retail error site=${names} kind=backend`);
+      return { error: 'The browser could not run the lookup (backend error). Try again shortly.', rawTextChars: text.length };
+    }
     const obj = parseEvalResult(text);
     if (!obj || typeof obj !== 'object' || !obj.sites || typeof obj.sites !== 'object' || text.length > MAX_RAW) {
+      log(`ui retail error site=${names} kind=parse`);
       return { error: 'Unexpected result from the browser. Try again.', rawTextChars: text.length };
     }
-    for (const [site, s] of Object.entries(obj.sites)) log(`retail site=${site} status=${s && s.status} ms=${s && s.ms}`);
+    for (const [site, s] of Object.entries(obj.sites)) log(`retail site=${site} status=${s && s.status} ms=${s && s.ms}${s && s.via ? ` via=${String(s.via).slice(0, 8)}` : ''}`);
     if (obj.prisjakt) log(`retail site=prisjakt status=${obj.prisjakt.status} ms=${obj.prisjakt.ms}`);
     return { raw: obj, rawTextChars: text.length };
   };
 }
 
-export function createRetailTools(callUpstream, log = () => {}) {
+// opts.elkDirect: the server setting BRMCP_ELKJOP_DIRECT; a request's fast=true only counts when it is on.
+export function createRetailTools(callUpstream, log = () => {}, opts = {}) {
   const run = createRetailRunner(callUpstream, log);
 
   async function lookup(args, extra) {
     const v = validateLookup(args);
     if (v.error) return { result: errorResult(v.error) };
-    const r = await run(lookupParams(v.value), extra);
+    if (v.value.category && !categorySpecs(v.value.category, v.value.site).length) {
+      return { result: textResult(`${v.value.site}: ${statusText({ status: 'no_category' })}`), rawTextChars: 0, capped: true };
+    }
+    const r = await run(lookupParams(v.value, opts), extra);
     if (r.error) return { result: errorResult(r.error), rawTextChars: r.rawTextChars };
     const f = formatLookup(v.value.site, r.raw, v.value.mode, v.value.limit);
     return { result: f.isError ? errorResult(f.text) : textResult(f.text), rawTextChars: r.rawTextChars, capped: true };
@@ -663,7 +710,7 @@ export function createRetailTools(callUpstream, log = () => {}) {
   async function compare(args, extra) {
     const v = validateCompare(args);
     if (v.error) return { result: errorResult(v.error) };
-    const r = await run(compareParams(v.value), extra);
+    const r = await run(compareParams(v.value, opts), extra);
     if (r.error) return { result: errorResult(r.error), rawTextChars: r.rawTextChars };
     return { result: textResult(formatCompare(v.value.ean, r.raw, v.value.mode, v.value.prisjakt)), rawTextChars: r.rawTextChars, capped: true };
   }

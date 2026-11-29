@@ -63,7 +63,7 @@ const uiUpstream = createUiUpstream({
     };
   },
 });
-const ui = createUi({ ui: cfg.ui, upstream: uiUpstream, log });
+const ui = createUi({ ui: cfg.ui, upstream: uiUpstream, log, elkDirect: cfg.elkjopDirect });
 if (!cfg.ui.enabled) log('ui disabled (BRMCP_ACCESS_TEAM/BRMCP_ACCESS_AUD not set)');
 else if (cfg.ui.authOff) log('WARNING: ui auth is OFF (BRMCP_UI_AUTH=off, loopback only)');
 else log('ui enabled');
@@ -209,7 +209,7 @@ function createSession() {
   }
 
   const browser = createBrowserTools(cfg, callUpstream, log);
-  const retail = createRetailTools(callUpstream, log);
+  const retail = createRetailTools(callUpstream, log, { elkDirect: cfg.elkjopDirect });
 
   server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
     const { name: calledName, arguments: callArgs } = req.params;

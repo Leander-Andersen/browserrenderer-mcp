@@ -70,8 +70,12 @@ export function loadConfig() {
   if (uiAuth === 'off' && bind !== '127.0.0.1') throw new Error('BRMCP_UI_AUTH=off is only allowed with BRMCP_BIND=127.0.0.1 (loopback)');
   const ui = { authOff: uiAuth === 'off', team: accessTeam, aud: accessAud, enabled: uiAuth === 'off' || Boolean(accessTeam && accessAud) };
 
+  const elkDirect = str('BRMCP_ELKJOP_DIRECT', 'off').toLowerCase();
+  if (elkDirect !== 'on' && elkDirect !== 'off') throw new Error('BRMCP_ELKJOP_DIRECT must be on or off');
+
   return {
     ui,
+    elkjopDirect: elkDirect === 'on',
     hostnames,
     bind,
     port: int('BRMCP_PORT', 8931, { min: 1, max: 65535 }),

@@ -38,6 +38,12 @@
         </select>
       </label>
       <label class="field">
+        <span class="cap">Category</span>
+        <select id="cat">
+          <option value="all">All categories</option>
+        </select>
+      </label>
+      <label class="field">
         <span class="cap">Code type</span>
         <select id="ctype">
           <option value="auto">Auto</option>
@@ -49,6 +55,10 @@
       <label class="field check">
         <span class="cap">Also check</span>
         <span class="checkbox"><input type="checkbox" id="pj"><span>Prisjakt</span></span>
+      </label>
+      <label class="field check" id="fast-field" hidden>
+        <span class="cap">Elkjøp</span>
+        <span class="checkbox"><input type="checkbox" id="fast"><span>Fast Elkjøp</span></span>
       </label>
       <button type="button" id="cam" class="secondary" hidden>Scan barcode</button>
     </div>
@@ -125,8 +135,10 @@
       <dt><kbd>↑</kbd> <kbd>↓</kbd> in the box</dt><dd>Earlier searches, like shell history</dd>
       <dt><kbd>Alt</kbd>+<kbd>0</kbd></dt><dd>Search in all shops</dd>
       <dt><kbd>Alt</kbd>+<kbd>1</kbd>..<kbd>4</kbd></dt><dd>Search in one shop: Elkjøp, Komplett, Proshop, Power</dd>
+      <dt><kbd>Alt</kbd>+<kbd>C</kbd></dt><dd>Focus the category list (text searches only)</dd>
       <dt><kbd>Alt</kbd>+<kbd>T</kbd></dt><dd>Cycle the code type</dd>
       <dt><kbd>Alt</kbd>+<kbd>P</kbd></dt><dd>Prisjakt on or off</dd>
+      <dt><kbd>Alt</kbd>+<kbd>E</kbd></dt><dd>Fast Elkjøp on or off (when the server allows it)</dd>
       <dt><kbd>↓</kbd> <kbd>↑</kbd> <kbd>j</kbd> <kbd>k</kbd></dt><dd>Move between rows or matches</dd>
       <dt><kbd>Enter</kbd> <kbd>o</kbd></dt><dd>Open the shop page, or choose the match</dd>
       <dt><kbd>l</kbd></dt><dd>Load more matches (also <kbd>Enter</kbd> on the Load more button)</dd>
