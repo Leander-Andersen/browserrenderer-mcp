@@ -262,10 +262,13 @@ export function parseAlgolia(j) {
   const total = n(r.nbHits);
   if (total === null) return null;
   const hits = [];
+  let skipped = 0;
   for (const h of r.hits) {
     if (!h || typeof h !== 'object') return null;
     const id = typeof h.articleNumber === 'string' || typeof h.articleNumber === 'number' ? String(h.articleNumber) : '';
-    if (!/^\d{4,10}$/.test(id)) return null;
+    // A hit without a numeric article number (a marketplace item, seen at the top of the cheapest-first list) has no
+    // product page the rest of the code can read; the shop's own page links only numbered products too, so it is skipped.
+    if (!/^\d{4,10}$/.test(id)) { skipped++; continue; }
     const hit = {
       id, url: typeof h.productUrl === 'string' ? h.productUrl.slice(0, 400) : '',
       gtin: typeof h.GTIN === 'string' || typeof h.GTIN === 'number' ? String(h.GTIN).replace(/\D/g, '').slice(0, 14) : '',
@@ -273,6 +276,7 @@ export function parseAlgolia(j) {
     if (typeof h.sp === 'string' && h.sp) hit.sp = h.sp.slice(0, 260);
     hits.push(hit);
   }
+  if (!hits.length && skipped) return null; // nothing readable: the shape changed, let the page do it
   // An Algolia redirect rule (the shop's own page would jump to a category page, e.g. for "tv") is reported as such.
   const rd = r.renderingContent && r.renderingContent.redirect && typeof r.renderingContent.redirect.url === 'string' ? r.renderingContent.redirect.url.slice(0, 200) : '';
   return { total, page: n(r.page), pages: n(r.nbPages), redirect: rd, hits };
