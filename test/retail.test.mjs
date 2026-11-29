@@ -19,7 +19,7 @@ const EAN = '4548736132580';
 
 test('tool definitions are small, strict and named', () => {
   assert.deepEqual([...RETAIL_NAMES].sort(), ['product_compare', 'product_lookup']);
-  assert.ok(JSON.stringify(RETAIL_DEFS).length <= 1800, `defs are ${JSON.stringify(RETAIL_DEFS).length} chars`);
+  assert.ok(JSON.stringify(RETAIL_DEFS).length <= 1880, `defs are ${JSON.stringify(RETAIL_DEFS).length} chars`);
   for (const d of RETAIL_DEFS) {
     assert.equal(d.inputSchema.additionalProperties, false);
     assert.match(d.description, /untrusted/i);

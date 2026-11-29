@@ -27,6 +27,8 @@ const DESC_CHARS = 600;
 const MAX_RAW = 120000;
 
 const ANNOT = { readOnlyHint: true };
+// Cheapest or dearest first, as the shops' own sort menus do it (the default is each shop's own relevance order).
+export const SORTS = ['price_asc', 'price_desc'];
 
 export const RETAIL_DEFS = [
   {
@@ -45,6 +47,7 @@ export const RETAIL_DEFS = [
         limit: { type: 'integer', minimum: 1, maximum: 20, description: 'query only: how many candidates, default 5' },
         mode: { type: 'string', enum: MODES, description: 'Default normal' },
         category: { type: 'string', description: 'query only' },
+        sort: { type: 'string', enum: SORTS, description: 'query only' },
         fast: { type: 'boolean' },
       },
       required: ['site'],
@@ -105,7 +108,7 @@ export function idFromUrl(site, pathname) {
 // -> { value: { site, kind, value, mode } } or { error }
 export function validateLookup(args) {
   const a = A(args);
-  const known = new Set(['site', 'url', 'id', 'ean', 'query', 'mode', 'limit', 'category', 'fast']);
+  const known = new Set(['site', 'url', 'id', 'ean', 'query', 'mode', 'limit', 'category', 'sort', 'fast']);
   for (const k of Object.keys(a)) if (!known.has(k)) return { error: `Unknown argument: ${k}` };
   if (!SITE_NAMES.includes(a.site)) return { error: `site must be one of ${SITE_NAMES.join(', ')}` };
   const mode = a.mode === undefined ? 'normal' : a.mode;
@@ -122,6 +125,11 @@ export function validateLookup(args) {
     const c = validateCategories(a.category);
     if (c.error) return { error: c.error };
     extra.categories = c.value;
+  }
+  if (a.sort !== undefined) {
+    if (kind !== 'query') return { error: 'sort only applies to query' };
+    if (!SORTS.includes(a.sort)) return { error: `sort must be one of ${SORTS.join(', ')}` };
+    extra.sort = a.sort;
   }
   if (a.limit !== undefined) {
     if (kind !== 'query') return { error: 'limit only applies to query' };
@@ -189,7 +197,7 @@ export function lookupParams(v, opts) {
   const g = v.kind === 'ean' ? checkGtin(v.value) : null;
   return {
     sites: [v.site], kind: v.kind, value: g ? g.search : v.value, ...(g ? { g14: g.g14 } : {}), need: NEED[v.mode], ...(v.limit ? { limit: v.limit } : {}), prisjakt: false, perSiteMs: PER_SITE_MS, totalMs: TOTAL_MS,
-    ...(directOn(v, opts, [v.site]) ? { elkDirect: true } : {}), ...(v.categories ? { cats: catsFor(v.categories, [v.site]) } : {}),
+    ...(directOn(v, opts, [v.site]) ? { elkDirect: true } : {}), ...(v.categories ? { cats: catsFor(v.categories, [v.site]) } : {}), ...(v.sort ? { sort: v.sort } : {}),
   };
 }
 export function compareParams(v, opts) {
@@ -381,30 +389,36 @@ export function normalizeItem(site, it) {
   let mpn = '';
   let ean = '';
   let brand = '';
+  let specs = '';
   if (site === 'elkjop') {
     name = (it.dyn && it.dyn.title) || '';
     ({ price, before } = elkPrice(it.dyn, null));
     if (it.dyn) ({ mpn, gtin: ean, brand } = it.dyn);
+    specs = it.sp;
   } else if (site === 'komplett') {
     name = it.ld ? it.ld.name : '';
     price = it.ld ? ldPrice(it.ld).price : null;
     if (it.ld) ({ mpn, gtin: ean, brand } = it.ld);
+    if (it.ld) { specs = it.ld.spec; if (typeof it.ld.was === 'number' && price !== null && it.ld.was > price) before = it.ld.was; }
   } else if (site === 'proshop') {
     name = it.name;
     price = parseMoney(it.price);
     const pre = parseMoney(it.pre);
     before = pre !== null && price !== null && pre > price ? pre : null;
     mpn = it.mpn;
+    specs = it.spec;
   } else if (site === 'power') {
     name = it.api ? it.api.title : '';
     price = it.api && typeof it.api.price === 'number' ? it.api.price : null;
     before = it.api && typeof it.api.previous === 'number' && price !== null && it.api.previous > price ? it.api.previous : null;
     if (it.api) ({ mpn, brand } = it.api);
+    specs = it.api && it.api.sales ? it.api.sales : it.api && it.api.desc;
   }
   const g = String(ean || '').replace(/\D/g, '');
   return {
     site, id: T(it.id, 40), name: T(name, 200), price, before, url: T(it.url, 400),
     mpn: T(mpn, 80), ean: g.length >= 8 && g.length <= 14 ? g : '', brand: T(brand, 80),
+    ...(specs ? { specs: T(specs, 240) } : {}),
   };
 }
 
@@ -608,7 +622,7 @@ export const SEARCH_OFFSET_MAX = 200;
 // -> { value: { query, sites, offset, limit } } or { error }
 export function validateSearch(args) {
   const a = A(args);
-  const known = new Set(['query', 'sites', 'offset', 'limit', 'category', 'fast']);
+  const known = new Set(['query', 'sites', 'offset', 'limit', 'category', 'sort', 'fast']);
   for (const k of Object.keys(a)) if (!known.has(k)) return { error: `Unknown argument: ${k}` };
   if (a.fast !== undefined && typeof a.fast !== 'boolean') return { error: 'fast must be a boolean' };
   let category;
@@ -629,17 +643,18 @@ export function validateSearch(args) {
     if (new Set(a.sites).size !== a.sites.length) return { error: 'sites must not contain duplicates' };
     sites = SITE_NAMES.filter((x) => a.sites.includes(x));
   }
+  if (a.sort !== undefined && !SORTS.includes(a.sort)) return { error: `sort must be one of ${SORTS.join(', ')}` };
   const offset = a.offset === undefined ? 0 : a.offset;
   if (!Number.isInteger(offset) || offset < 0 || offset > SEARCH_OFFSET_MAX) return { error: `offset must be an integer from 0 to ${SEARCH_OFFSET_MAX}` };
   const limit = a.limit === undefined ? SEARCH_LIMIT_DEFAULT : a.limit;
   if (!Number.isInteger(limit) || limit < 1 || limit > SEARCH_LIMIT_MAX) return { error: `limit must be an integer from 1 to ${SEARCH_LIMIT_MAX}` };
-  return { value: { query, sites, offset, limit, ...(category ? { categories: category } : {}), ...(a.fast === true ? { fast: true } : {}) } };
+  return { value: { query, sites, offset, limit, ...(category ? { categories: category } : {}), ...(a.sort ? { sort: a.sort } : {}), ...(a.fast === true ? { fast: true } : {}) } };
 }
 
 export function searchParams(site, v, opts) {
   return {
     sites: [site], kind: 'query', value: v.query, list: true, offset: v.offset, limit: v.limit, need: 'basic', prisjakt: false, perSiteMs: PER_SITE_MS, totalMs: TOTAL_MS,
-    ...(directOn(v, opts, [site]) ? { elkDirect: true } : {}), ...(v.categories ? { cats: catsFor(v.categories, [site]) } : {}),
+    ...(directOn(v, opts, [site]) ? { elkDirect: true } : {}), ...(v.categories ? { cats: catsFor(v.categories, [site]) } : {}), ...(v.sort ? { sort: v.sort } : {}),
   };
 }
 
@@ -658,7 +673,7 @@ export function searchResult(site, raw, offset = 0) {
   const all = (Array.isArray(s.items) ? s.items : []).map((i, idx) => ({ n: normalizeItem(site, i), rank: offset + idx + 1 })).filter((x) => x.n);
   const items = all
     .filter(({ n }) => typeof n.price === 'number' && n.id && n.name)
-    .map(({ n, rank }) => ({ id: n.id, name: n.name, price: n.price, before: n.before, url: shopUrl(site, n.url), mpn: n.mpn, ean: n.ean, brand: n.brand, rank }));
+    .map(({ n, rank }) => ({ id: n.id, name: n.name, price: n.price, before: n.before, url: shopUrl(site, n.url), mpn: n.mpn, ean: n.ean, brand: n.brand, rank, ...(n.specs ? { specs: n.specs } : {}) }));
   const more = s.more === true && all.length > 0;
   if (!items.length && !more && offset === 0) return { site, status: 'not_found' };
   return { site, status: 'ok', items, more };

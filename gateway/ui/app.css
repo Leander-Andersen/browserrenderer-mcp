@@ -282,3 +282,17 @@ li[data-state="loading"] .status-text { border-style: dotted; }
 .cat-tree [role="group"] { margin-left: 22px; }
 .cat-tree [aria-expanded="false"] > [role="group"] { display: none; }
 .cat-tree [role="group"] .cname { font-weight: 500; }
+
+/* sort, value score, back */
+.backbar { margin-bottom: 10px; }
+.cand .specs { grid-column: 1; font: 600 13px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+.cand .vchip { grid-column: 1; justify-self: start; background: var(--mark); color: var(--ink); border: 2px solid var(--line); min-height: 0; padding: 1px 8px; font: 800 13px var(--mono); font-variant-numeric: tabular-nums; cursor: pointer; }
+.cand .vchip::after { content: " \25BE"; }
+.cand .vchip[aria-expanded="true"]::after { content: " \25B4"; }
+.vbreak { grid-column: 1 / -1; margin: 4px 0 0; padding: 6px 10px; border: 2px dashed var(--line); background: var(--field); display: grid; grid-template-columns: auto auto 1fr; gap: 2px 14px; font: 600 13px var(--mono); font-variant-numeric: tabular-nums; }
+.vbreak .vl { font-family: var(--font); font-weight: 700; }
+.vbreak .vp { text-align: right; }
+.vbreak .vsum { grid-column: 1 / -1; border-top: 2px solid var(--line); padding-top: 3px; font-weight: 800; }
+.vbreak .vnote { grid-column: 1 / -1; color: var(--muted); font-family: var(--font); font-weight: 600; }
+#sort-hint { color: var(--muted); }
+#sort option:disabled { color: var(--muted); }

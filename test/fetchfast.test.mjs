@@ -90,7 +90,7 @@ test('pageGet komplett search: the embedded result list, a miss, and a long list
   assert.deepEqual(r.k.items[0], {
     id: '1213311', mpn: 'WH1000XM5B.CE7', name: 'Sony WH-1000XM5 trådløse hodetelefoner, Over-Ear  (sort)',
     url: '/product/1213311/tv-lyd-bilde/hodetelefoner-tilbehoer/hodetelefoner/sony-wh-1000xm5-traadloese-hodetelefoner-over-ear-sort',
-    brand: 'Sony', gtin: EAN, price: 3790, stock: 'Stocked',
+    brand: 'Sony', gtin: EAN, price: 3790, stock: 'Stocked', desc: '', was: null,
   });
   assert.equal(r.k.total, 1);
   r = await b.bridge({ kind: 'k-search', url: `${KO}/search?q=8806097684046` });

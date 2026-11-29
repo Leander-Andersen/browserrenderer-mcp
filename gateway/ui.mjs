@@ -22,6 +22,7 @@ const STATIC = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/ui/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/ui/merge.js': ['merge.js', 'text/javascript; charset=utf-8'],
+  '/ui/value.js': ['value.js', 'text/javascript; charset=utf-8'],
   '/ui/app.css': ['app.css', 'text/css; charset=utf-8'],
   '/ui/icon.svg': ['icon.svg', 'image/svg+xml'],
 };
@@ -45,7 +46,7 @@ export function createUi({ ui, upstream, log, elkDirect = false, events = null, 
     if (!files.has('#index')) {
       let html = loadFile('index.html');
       if (html) {
-        html = html.toString('utf8').replace(/(["'])\/ui\/(app\.js|merge\.js|app\.css|icon\.svg)\1/g, (m, q, f) => {
+        html = html.toString('utf8').replace(/(["'])\/ui\/(app\.js|merge\.js|value\.js|app\.css|icon\.svg)\1/g, (m, q, f) => {
           const b = loadFile(f);
           return b ? `${q}/ui/${f}?v=${createHash('sha256').update(b).digest('hex').slice(0, 12)}${q}` : m;
         });
@@ -167,7 +168,7 @@ export function createUi({ ui, upstream, log, elkDirect = false, events = null, 
   // ---- search (text query over several shops; one NDJSON line per shop as it answers) ----
   const intParam = (v) => (v === null ? undefined : /^\d{1,4}$/.test(v) ? Number(v) : NaN);
   async function search(req, res, params, started) {
-    const allowed = new Set(['q', 'sites', 'offset', 'limit', 'cat', 'fast']);
+    const allowed = new Set(['q', 'sites', 'offset', 'limit', 'cat', 'sort', 'fast']);
     for (const k of params.keys()) if (!allowed.has(k)) return fail(res, 'search', started, 400, `Unknown parameter: ${k.slice(0, 20)}`);
     const fa = fastOf(params);
     if (fa.bad) return fail(res, 'search', started, 400, fa.bad);
@@ -182,6 +183,7 @@ export function createUi({ ui, upstream, log, elkDirect = false, events = null, 
       offset: intParam(params.get('offset')),
       limit: intParam(params.get('limit')),
       ...(catV ? { category: catV.value } : {}),
+      ...(params.has('sort') ? { sort: params.get('sort') } : {}),
       ...(direct ? { fast: true } : {}),
     });
     if (v.error) return fail(res, 'search', started, 400, v.error);
@@ -189,7 +191,8 @@ export function createUi({ ui, upstream, log, elkDirect = false, events = null, 
     const norm = query.toLowerCase().replace(/\s+/g, ' ');
     const categories = v.value.categories || [];
     const category = [...categories].sort().join(',');
-    const keyOf = (site) => `search:${site}:${norm}:${offset}:${limit}:${category}${site === 'elkjop' ? dkey(direct) : ''}`;
+    const sort = v.value.sort || '';
+    const keyOf = (site) => `search:${site}:${norm}:${offset}:${limit}:${category}:${sort}${site === 'elkjop' ? dkey(direct) : ''}`;
     // A shop without a category of that kind is not asked at all.
     const none = categories.length ? sites.filter((s) => !categorySpecs(categories, s).length) : [];
     const hit = new Map(sites.map((s) => [s, none.includes(s) ? { site: s, status: 'no_category' } : cacheGet(keyOf(s))]));
