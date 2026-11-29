@@ -29,6 +29,10 @@ case "$1" in
     mkdir -p "$G"
     chown brgateway:brgateway "$G"
     chmod 0750 "$G"
+    # Event log of the retail lookups (private; the gateway also creates it lazily).
+    mkdir -p "$G/events"
+    chown brgateway:brgateway "$G/events"
+    chmod 0750 "$G/events"
     # notify.env holds SMTP credentials: root:brgateway 0640 (conffile, so every configure).
     if [ -e "$NOTIFY" ]; then
       chown root:brgateway "$NOTIFY"

@@ -445,7 +445,7 @@ test('log lines carry no arguments, codes, queries or tokens', async () => {
     await (await h.get('/ui/api/lookup?site=power&id=999999')).text();
     assert.ok(h.logs.length >= 3);
     for (const l of h.logs) {
-      assert.match(l, /^ui api=(compare|lookup) status=\d+ ms=\d+( shops_ok=\d+)?( cache=1)?$/);
+      assert.match(l, /^(ui api=(compare|lookup) status=\d+ ms=\d+( shops_ok=\d+)?( cache=1)?|retail site=[a-z]+ status=[a-z_]+ ms=\d+( via=[a-z]+)?)$/);
       assert.ok(!l.includes(EAN) && !/secret|999999/.test(l));
     }
   } finally { h.close(); }

@@ -192,9 +192,10 @@ test('search: log lines carry no query, shop data or arguments', async () => {
   const h = await host();
   try {
     await ndjson(await h.get('/ui/api/search?q=my%20secret%20thing&sites=power'));
+    for (const l of h.logs) assert.match(l, /^(ui api=search status=\d+ ms=\d+( shops_ok=\d+)?( cache=1)?|retail site=[a-z]+ status=[a-z_]+ ms=\d+( via=[a-z]+)?)$/);
     const text = h.logs.join('\n');
     assert.match(text, /api=search status=200/);
-    assert.ok(!/secret|thing|power|sites|offset|limit/i.test(text), text);
+    assert.ok(!/secret|thing|sites|offset|limit/i.test(text), text);
   } finally { h.close(); }
 });
 

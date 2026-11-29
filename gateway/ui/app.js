@@ -108,6 +108,13 @@
     shop: store.get('shopsel') && SHOP_NAME[store.get('shopsel')] ? store.get('shopsel') : 'all',
     ctype: CTYPES.includes(store.get('ctype')) ? store.get('ctype') : 'auto',
     pj: store.get('pj') === '1',
+    fast: store.get('fast') === '1', // the user's wish; only sent when the server allows it (fastOk)
+    fastOk: false,
+    sel: new Set(), // checked leaf categories (unified ids)
+    cats: new Map(), // unified id -> English name (all leaves the server offers)
+    groups: [], // [{ id, name, items: [{ id, name }] }]
+    qcat: [], // the categories of the running text search
+    treeCur: null, // the tree item that has the roving tabindex
     recent: loadRecent(),
     digits: '', // canonical code of the current results
     rows: new Map(), // site -> { li, result }
@@ -122,8 +129,8 @@
     q: '', sites: [], merger: null, shopState: new Map(), candLi: new Map(), offset: 0, loading: false,
   };
 
-  const q = $('q'); const shopSel = $('shop'); const ctypeSel = $('ctype'); const pjBox = $('pj');
-  shopSel.value = S.shop; ctypeSel.value = S.ctype; pjBox.checked = S.pj;
+  const q = $('q'); const shopSel = $('shop'); const ctypeSel = $('ctype'); const pjBox = $('pj'); const fastBox = $('fast');
+  shopSel.value = S.shop; ctypeSel.value = S.ctype; pjBox.checked = S.pj; fastBox.checked = S.fast;
 
   // ---- announcements ----
   let liveTimer = 0;
@@ -367,6 +374,7 @@
 
   // ---- network ----
   async function api(path, params, signal) {
+    if (S.fastOk && S.fast) params = { ...params, fast: '1' };
     const url = `${path}?${new URLSearchParams(params)}`;
     const res = await fetch(url, { signal, credentials: 'same-origin', headers: { accept: 'application/json' } });
     if (res.status === 429) throw new Error('Too many searches at once. Wait a moment and try again.');
@@ -465,7 +473,7 @@
   }
 
   // ---- text search: one merged candidate list over one or all shops ----
-  const STATE_TEXT = { wait: 'searching', not_found: 'nothing found', blocked: 'blocked', timeout: 'timed out', error: 'error' };
+  const STATE_TEXT = { wait: 'searching', not_found: 'nothing found', no_category: 'Not sold here', blocked: 'blocked', timeout: 'timed out', error: 'error' };
 
   function renderStatus() {
     const ul = $('cands-status');
@@ -580,7 +588,9 @@
     for (const site of sites) S.shopState.get(site).state = 'wait';
     renderStatus(); renderMore();
     try {
-      const res = await api('/ui/api/search', { q: S.q, sites: sites.join(','), offset: String(offset), limit: String(PAGE) }, ctl.signal);
+      const sp = { q: S.q, sites: sites.join(','), offset: String(offset), limit: String(PAGE) };
+      if (S.qcat.length) sp.cat = S.qcat.join(',');
+      const res = await api('/ui/api/search', sp, ctl.signal);
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(typeof body.error === 'string' ? body.error : 'The search failed.');
@@ -597,6 +607,7 @@
 
   async function searchText(query, ctl) {
     S.q = query;
+    S.qcat = [...S.sel].filter((id) => S.cats.has(id));
     S.sites = S.shop === 'all' ? SHOP_IDS : [S.shop];
     S.merger = PriceMerge.createMerger();
     S.shopState = new Map(S.sites.map((s) => [s, { state: 'wait', more: false, n: 0 }]));
@@ -604,6 +615,8 @@
     $('cands-list').replaceChildren();
     $('results').hidden = true; $('recent').hidden = true; $('cands').hidden = false;
     $('cands-h').textContent = S.sites.length > 1 ? 'Matches in all shops' : `Matches in ${SHOP_NAME[S.sites[0]]}`;
+    $('cat-line').textContent = S.qcat.length ? `Filtered: ${catSummary(S.qcat)}` : '';
+    $('cat-line').hidden = !S.qcat.length;
     say(`Searching ${S.sites.length > 1 ? 'all shops' : SHOP_NAME[S.sites[0]]}`);
     await streamSearch(S.sites, 0, ctl);
     if (ctl.signal.aborted) return;
@@ -611,7 +624,7 @@
     if (!rows.length) {
       const states = [...S.shopState.values()].map((x) => x.state);
       $('cands').hidden = true;
-      note(states.every((x) => x === 'blocked') ? 'The shops blocked the request.' : states.every((x) => x === 'timeout') ? 'The shops did not answer in time.' : states.some((x) => x === 'error') && !states.some((x) => x === 'not_found') ? 'The search failed.' : 'Nothing found.', true);
+      note(states.every((x) => x === 'no_category') ? 'No selected shop sells that category.' : states.every((x) => x === 'blocked') ? 'The shops blocked the request.' : states.every((x) => x === 'timeout') ? 'The shops did not answer in time.' : states.some((x) => x === 'error') && !states.some((x) => x === 'not_found') ? 'The search failed.' : 'Nothing found.', true);
       q.focus();
       return;
     }
@@ -782,6 +795,145 @@
     say(`Code type ${CTYPE_LABEL[t]}`);
     if (S.digits) renderHeader();
   }
+  // ---- category tree (ARIA tree with checkboxes: group boxes are tri-state) ----
+  // "Headphones, Soundbars +2": the first two names, then how many more.
+  function catSummary(ids) {
+    const names = ids.map((id) => S.cats.get(id)).filter(Boolean);
+    return names.length > 2 ? `${names.slice(0, 2).join(', ')} +${names.length - 2}` : names.join(', ');
+  }
+  const treeItems = () => [...$('cat-tree').querySelectorAll('[role="treeitem"]')];
+  const visibleItems = () => treeItems().filter((li) => {
+    for (let p = li.parentElement && li.parentElement.closest('[role="treeitem"]'); p; p = p.parentElement && p.parentElement.closest('[role="treeitem"]')) {
+      if (p.getAttribute('aria-expanded') !== 'true') return false;
+    }
+    return true;
+  });
+  function renderTreeState() {
+    for (const g of S.groups) {
+      const li = $('cat-tree').querySelector(`[data-group="${g.id}"]`);
+      if (!li) continue;
+      const n = g.items.filter((c) => S.sel.has(c.id)).length;
+      const state = n === 0 ? 'false' : (n === g.items.length ? 'true' : 'mixed');
+      li.setAttribute('aria-checked', state);
+      const box = li.querySelector(':scope > .crow input');
+      box.checked = state === 'true'; box.indeterminate = state === 'mixed';
+      for (const c of g.items) {
+        const cli = li.querySelector(`[data-cat="${c.id}"]`);
+        cli.setAttribute('aria-checked', S.sel.has(c.id) ? 'true' : 'false');
+        cli.querySelector('input').checked = S.sel.has(c.id);
+      }
+    }
+    const ids = [...S.sel];
+    $('cat-count').textContent = ids.length ? `${ids.length} checked: ${catSummary(ids)}` : 'all';
+    $('cat-clear').disabled = !ids.length;
+  }
+  function saveSel() { store.set('cats', [...S.sel].join(',')); renderTreeState(); }
+  function toggleLeaf(id, on) {
+    if (on === undefined ? S.sel.has(id) : !on) S.sel.delete(id); else S.sel.add(id);
+    saveSel();
+    say(`${S.cats.get(id)} ${S.sel.has(id) ? 'checked' : 'unchecked'}`);
+  }
+  function toggleGroup(gid, on) {
+    const g = S.groups.find((x) => x.id === gid);
+    if (!g) return;
+    const all = g.items.every((c) => S.sel.has(c.id));
+    const want = on === undefined ? !all : on;
+    for (const c of g.items) { if (want) S.sel.add(c.id); else S.sel.delete(c.id); }
+    saveSel();
+    say(`${g.name} ${want ? 'checked' : 'unchecked'}`);
+  }
+  function clearSel() { S.sel.clear(); saveSel(); say('Categories cleared'); }
+  function setExpanded(li, on) {
+    if (li.getAttribute('aria-expanded') === null) return;
+    li.setAttribute('aria-expanded', on ? 'true' : 'false');
+    const t = li.querySelector(':scope > .crow .tog');
+    if (t) { t.textContent = on ? '-' : '+'; t.setAttribute('aria-label', on ? 'Collapse' : 'Expand'); }
+  }
+  function focusTreeItem(li) {
+    if (!li) return;
+    for (const x of treeItems()) x.tabIndex = -1;
+    li.tabIndex = 0; S.treeCur = li; li.focus();
+  }
+  function buildTree(groups) {
+    const ul = $('cat-tree');
+    ul.replaceChildren();
+    const row = (item, name, kind, onBox) => {
+      const r = el('div', 'crow');
+      const tog = el('button', kind === 'group' ? 'tog' : 'tog none', kind === 'group' ? '+' : '');
+      tog.type = 'button'; tog.tabIndex = -1; tog.setAttribute('aria-label', 'Expand');
+      const box = el('input'); box.type = 'checkbox'; box.tabIndex = -1; box.setAttribute('aria-hidden', 'true');
+      box.addEventListener('change', () => onBox(box.checked));
+      r.append(tog, box, el('span', 'cname', name));
+      // a click on the row toggles the box; the expander only opens and closes
+      r.addEventListener('click', (e) => {
+        if (e.target === box) return;
+        if (e.target === tog) { setExpanded(item, item.getAttribute('aria-expanded') !== 'true'); return; }
+        box.click();
+      });
+      item.append(r);
+    };
+    for (const g of groups) {
+      const li = el('li');
+      li.setAttribute('role', 'treeitem'); li.setAttribute('aria-expanded', 'false'); li.setAttribute('aria-checked', 'false');
+      li.dataset.group = g.id; li.tabIndex = -1;
+      li.setAttribute('aria-label', g.name);
+      row(li, g.name_no && g.name_no !== g.name ? `${g.name} (${g.name_no})` : g.name, 'group', (on) => toggleGroup(g.id, on));
+      const sub = el('ul'); sub.setAttribute('role', 'group');
+      for (const c of g.items) {
+        const cli = el('li');
+        cli.setAttribute('role', 'treeitem'); cli.setAttribute('aria-checked', 'false'); cli.dataset.cat = c.id; cli.tabIndex = -1;
+        cli.setAttribute('aria-label', c.name);
+        row(cli, c.name_no && c.name_no !== c.name ? `${c.name} (${c.name_no})` : c.name, 'leaf', (on) => toggleLeaf(c.id, on));
+        sub.append(cli);
+      }
+      li.append(sub);
+      ul.append(li);
+    }
+    // groups holding a checked leaf start open
+    for (const g of groups) if (g.items.some((c) => S.sel.has(c.id))) setExpanded(ul.querySelector(`[data-group="${g.id}"]`), true);
+    renderTreeState();
+    const first = ul.querySelector('[role="treeitem"]');
+    if (first) { first.tabIndex = 0; S.treeCur = first; }
+  }
+  function treeKey(e) {
+    const li = e.target.closest && e.target.closest('[role="treeitem"]');
+    if (!li || e.target !== li) return;
+    const vis = visibleItems();
+    const i = vis.indexOf(li);
+    const isGroup = li.dataset.group !== undefined;
+    const open = li.getAttribute('aria-expanded') === 'true';
+    let handled = true;
+    switch (e.key) {
+      case 'ArrowDown': focusTreeItem(vis[Math.min(vis.length - 1, i + 1)]); break;
+      case 'ArrowUp': focusTreeItem(vis[Math.max(0, i - 1)]); break;
+      case 'Home': focusTreeItem(vis[0]); break;
+      case 'End': focusTreeItem(vis[vis.length - 1]); break;
+      case 'ArrowRight':
+        if (isGroup && !open) setExpanded(li, true);
+        else if (isGroup) focusTreeItem(li.querySelector('[role="treeitem"]'));
+        break;
+      case 'ArrowLeft':
+        if (isGroup && open) setExpanded(li, false);
+        else if (!isGroup) focusTreeItem(li.parentElement.closest('[role="treeitem"]'));
+        break;
+      case ' ': case 'Enter':
+        if (isGroup) toggleGroup(li.dataset.group); else toggleLeaf(li.dataset.cat);
+        break;
+      default: handled = false;
+    }
+    if (handled) { e.preventDefault(); e.stopPropagation(); }
+  }
+  function openCats() {
+    const d = $('cat-panel');
+    if (d.hidden) return;
+    d.open = true;
+    focusTreeItem(S.treeCur && S.treeCur.isConnected ? S.treeCur : $('cat-tree').querySelector('[role="treeitem"]'));
+  }
+  function setFast(on) {
+    if (!S.fastOk) return;
+    S.fast = on; fastBox.checked = on; store.set('fast', on ? '1' : '0');
+    say(`Fast Elkjøp ${on ? 'on' : 'off'}`);
+  }
   function setPj(on) {
     S.pj = on; pjBox.checked = on; store.set('pj', on ? '1' : '0');
     say(`Prisjakt ${on ? 'on' : 'off'}`);
@@ -792,6 +944,13 @@
   shopSel.addEventListener('change', () => setShop(shopSel.value));
   ctypeSel.addEventListener('change', () => setCtype(ctypeSel.value));
   pjBox.addEventListener('change', () => setPj(pjBox.checked));
+  $('cat-clear').addEventListener('click', clearSel);
+  $('cat-tree').addEventListener('keydown', treeKey);
+  $('cat-tree').addEventListener('focusin', (e) => {
+    const li = e.target.closest && e.target.closest('[role="treeitem"]');
+    if (li && e.target === li && li !== S.treeCur) { for (const x of treeItems()) x.tabIndex = -1; li.tabIndex = 0; S.treeCur = li; }
+  });
+  fastBox.addEventListener('change', () => setFast(fastBox.checked));
   $('help-btn').addEventListener('click', () => toggleHelp(true));
   $('help-close').addEventListener('click', () => toggleHelp(false));
   $('help').addEventListener('click', (e) => { if (e.target === $('help')) toggleHelp(false); });
@@ -855,8 +1014,11 @@
       if (m) { e.preventDefault(); setShop(m[1] === '0' ? 'all' : SHOPS[Number(m[1]) - 1].id); return; }
       if (e.code === 'KeyT') { e.preventDefault(); setCtype(CTYPES[(CTYPES.indexOf(S.ctype) + 1) % CTYPES.length]); return; }
       if (e.code === 'KeyP') { e.preventDefault(); setPj(!S.pj); return; }
+      if (e.code === 'KeyE') { e.preventDefault(); setFast(!S.fast); return; }
+      if (e.code === 'KeyC') { e.preventDefault(); openCats(); return; }
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (t && t.closest && t.closest('#cat-tree') && e.key !== '?' && e.key !== '/') return; // the tree handles its own keys
 
     if (t === q) {
       if (e.key === 'ArrowUp' && (q.value === '' || S.histIdx >= 0)) {
@@ -901,6 +1063,26 @@
     check.then((sup) => { if (want.some((f) => sup.includes(f))) $('cam').hidden = false; }).catch(() => {});
     $('cam').addEventListener('click', startScan);
   }
+  // What the server offers: the category list and whether the direct Elkjøp path is enabled.
+  async function loadConfig() {
+    try {
+      const res = await fetch('/ui/api/config', { credentials: 'same-origin', headers: { accept: 'application/json' } });
+      if (!res.ok) return;
+      const cfg = await res.json();
+      if (Array.isArray(cfg.categories) && cfg.categories.length) {
+        S.groups = cfg.categories.map((g) => ({ id: String(g.id), name: String(g.name), name_no: String(g.name_no || ''), items: (Array.isArray(g.items) ? g.items : []).map((c) => ({ id: String(c.id), name: String(c.name), name_no: String(c.name_no || '') })) }));
+        for (const g of S.groups) for (const c of g.items) S.cats.set(c.id, c.name);
+        S.sel = new Set((store.get('cats') || '').split(',').filter((id) => S.cats.has(id)));
+        buildTree(S.groups);
+        const panel = $('cat-panel');
+        panel.hidden = false;
+        panel.open = window.matchMedia && window.matchMedia('(min-width: 721px)').matches;
+      }
+      S.fastOk = cfg.elkDirect === true;
+      $('fast-field').hidden = !S.fastOk;
+    } catch { /* the page works without it */ }
+  }
+  S.ready = loadConfig();
   renderRecent();
   q.focus();
 })();
