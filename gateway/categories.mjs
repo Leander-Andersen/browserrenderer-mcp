@@ -18,17 +18,39 @@ export function validateCategory(id) {
   return { value: id };
 }
 
-// Per-shop filter specs of a category, trimmed to what the browser code needs ([] = the shop has none).
-export function categorySpecs(id, site) {
-  const c = BY_ID.get(id);
-  const list = c && c.shops && Array.isArray(c.shops[site]) ? c.shops[site] : [];
+export const MAX_CATEGORIES = 20;
+
+// A selection: "a,b,c" or an array of unified ids -> { value: [ids] } (deduplicated, in the order given) or { error }.
+export function validateCategories(raw) {
+  const list = Array.isArray(raw) ? raw : (typeof raw === 'string' ? raw.split(',') : null);
+  if (!list || list.length < 1) return { error: `category must be one of: ${CATEGORY_IDS.join(', ')}` };
+  const ids = [];
+  for (const x of list) {
+    const v = validateCategory(x);
+    if (v.error) return v;
+    if (!ids.includes(v.value)) ids.push(v.value);
+  }
+  if (ids.length > MAX_CATEGORIES) return { error: `at most ${MAX_CATEGORIES} categories at once` };
+  return { value: ids };
+}
+
+// Per-shop filter specs of a selection (one id or a list), trimmed to what the browser code needs and deduplicated
+// ([] = the shop has none of the selected categories).
+export function categorySpecs(idOrIds, site) {
+  const ids = Array.isArray(idOrIds) ? idOrIds : [idOrIds];
   const out = [];
-  for (const s of list) {
-    if (!s || typeof s !== 'object') continue;
-    if (site === 'elkjop' && Array.isArray(s.names) && s.names.length) out.push({ names: s.names.map(String) });
-    else if (site === 'komplett' && typeof s.path === 'string' && /^\/category\/\d+\//.test(s.path)) out.push({ path: s.path });
-    else if (site === 'proshop' && typeof s.catid === 'string' && s.catid) out.push({ catid: s.catid });
-    else if (site === 'power' && Number.isInteger(s.id)) out.push({ id: s.id });
+  const seen = new Set();
+  const add = (spec) => { const k = JSON.stringify(spec); if (!seen.has(k)) { seen.add(k); out.push(spec); } };
+  for (const id of ids) {
+    const c = BY_ID.get(id);
+    const list = c && c.shops && Array.isArray(c.shops[site]) ? c.shops[site] : [];
+    for (const s of list) {
+      if (!s || typeof s !== 'object') continue;
+      if (site === 'elkjop' && Array.isArray(s.names) && s.names.length) add({ names: s.names.map(String) });
+      else if (site === 'komplett' && typeof s.path === 'string' && /^\/category\/\d+\//.test(s.path)) add({ path: s.path });
+      else if (site === 'proshop' && typeof s.catid === 'string' && s.catid) add({ catid: s.catid });
+      else if (site === 'power' && Number.isInteger(s.id)) add({ id: s.id });
+    }
   }
   return out;
 }

@@ -7,7 +7,8 @@ import { createAccessVerifier } from './access.mjs';
 import {
   validateLookup, validateCompare, validateSearch, compareParams, lookupParams, searchParams, createRetailRunner, siteResult, prisjaktResult, lookupResult, searchResult,
 } from './retail.mjs';
-import { categorySpecs, categoryTree, validateCategory } from './categories.mjs';
+import { randomBytes } from 'node:crypto';
+import { categorySpecs, categoryTree, validateCategories } from './categories.mjs';
 
 export const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; " +
   "media-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
@@ -31,7 +32,7 @@ export const CACHE_MS = 600000;
 export const CACHE_MAX = 200;
 
 // opts: { ui: cfg.ui, upstream: { call(slot, name, args, extra) }, log, now?, fetchImpl?, dir? }
-export function createUi({ ui, upstream, log, elkDirect = false, now = Date.now, fetchImpl, dir = new URL('./ui/', import.meta.url) }) {
+export function createUi({ ui, upstream, log, elkDirect = false, events = null, now = Date.now, fetchImpl, dir = new URL('./ui/', import.meta.url) }) {
   const verifier = ui.authOff ? null : createAccessVerifier({ team: ui.team, aud: ui.aud, fetchImpl, now });
   const files = new Map();
   const loadFile = (name) => {
@@ -95,7 +96,8 @@ export function createUi({ ui, upstream, log, elkDirect = false, now = Date.now,
   };
   const dkey = (direct) => (direct ? ':d' : '');
   const opts = { elkDirect };
-  const runnerFor = (ac) => createRetailRunner((name, a, extra) => upstream.call(extra.slot, name, a, { signal: ac.signal }), log);
+  const runnerFor = (ac) => createRetailRunner((name, a, extra) => upstream.call(extra.slot, name, a, { signal: ac.signal }), log, events);
+  const rid = () => randomBytes(4).toString('hex');
 
   // ---- compare ----
   async function compare(req, res, params, started) {
@@ -130,6 +132,7 @@ export function createUi({ ui, upstream, log, elkDirect = false, now = Date.now,
     const ac = new AbortController();
     res.on('close', () => { if (!res.writableEnded) ac.abort(); });
     const run = runnerFor(ac);
+    const reqId = rid();
     const lines = [];
     const emit = (o) => { lines.push(o); out(o); };
     try {
@@ -139,14 +142,14 @@ export function createUi({ ui, upstream, log, elkDirect = false, now = Date.now,
         const shopKey = `shop:${site}:${g14}${site === 'elkjop' ? dkey(direct) : ''}`;
         const known = cacheGet(shopKey);
         if (known) return emit(known);
-        const r = await run(compareParams({ ean, sites: [site], mode: 'normal', prisjakt: false, fast: direct }, opts), { slot: UI_SLOT }).catch(() => ({ error: 1 }));
+        const r = await run(compareParams({ ean, sites: [site], mode: 'normal', prisjakt: false, fast: direct }, opts), { slot: UI_SLOT }, { endpoint: 'ui-compare', rid: reqId, arg: ean }).catch(() => ({ error: 1 }));
         const line = r.error ? { site, status: 'error' } : siteResult(site, r.raw.sites[site]);
         if (line.status === 'ok') cachePut(shopKey, line);
         emit(line);
       });
       if (prisjakt) {
         jobs.push((async () => {
-          const r = await run(compareParams({ ean, sites: [], mode: 'normal', prisjakt: true }), { slot: UI_SLOT }).catch(() => ({ error: 1 }));
+          const r = await run(compareParams({ ean, sites: [], mode: 'normal', prisjakt: true }), { slot: UI_SLOT }, { endpoint: 'ui-compare', rid: reqId, arg: ean }).catch(() => ({ error: 1 }));
           emit({ prisjakt: r.error ? null : prisjaktResult(r.raw.prisjakt) });
         })());
       }
@@ -170,24 +173,28 @@ export function createUi({ ui, upstream, log, elkDirect = false, now = Date.now,
     if (fa.bad) return fail(res, 'search', started, 400, fa.bad);
     const { direct } = fa;
     const catRaw = params.get('cat');
-    if (catRaw !== null && validateCategory(catRaw).error) return fail(res, 'search', started, 400, 'Unknown category');
+    const catV = catRaw === null ? null : validateCategories(catRaw);
+    if (catV && catV.error) return fail(res, 'search', started, 400, catV.error.startsWith('at most') ? catV.error : 'Unknown category');
     const sitesRaw = params.get('sites');
     const v = validateSearch({
       query: params.get('q') ?? undefined,
       ...(sitesRaw ? { sites: sitesRaw.split(',') } : {}),
       offset: intParam(params.get('offset')),
       limit: intParam(params.get('limit')),
-      ...(catRaw !== null ? { category: catRaw } : {}),
+      ...(catV ? { category: catV.value } : {}),
       ...(direct ? { fast: true } : {}),
     });
     if (v.error) return fail(res, 'search', started, 400, v.error);
     const { query, sites, offset, limit } = v.value;
     const norm = query.toLowerCase().replace(/\s+/g, ' ');
-    const category = v.value.category || '';
+    const categories = v.value.categories || [];
+    const category = [...categories].sort().join(',');
     const keyOf = (site) => `search:${site}:${norm}:${offset}:${limit}:${category}${site === 'elkjop' ? dkey(direct) : ''}`;
     // A shop without a category of that kind is not asked at all.
-    const none = category ? sites.filter((s) => !categorySpecs(category, s).length) : [];
+    const none = categories.length ? sites.filter((s) => !categorySpecs(categories, s).length) : [];
     const hit = new Map(sites.map((s) => [s, none.includes(s) ? { site: s, status: 'no_category' } : cacheGet(keyOf(s))]));
+    const reqId = rid();
+    if (events) for (const x of none) events.write({ endpoint: 'ui-search', rid: reqId, site: x, status: 'no_category', ms: 0, q: query.slice(0, 200), cat: category });
     const todo = sites.filter((s) => !hit.get(s));
     if (todo.length && !acquire()) return fail(res, 'search', started, 429, 'Too many requests in progress');
     res.writeHead(200, { ...SEC_HEADERS, 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
@@ -202,7 +209,7 @@ export function createUi({ ui, upstream, log, elkDirect = false, now = Date.now,
       try {
         const run = runnerFor(ac);
         await Promise.all(todo.map(async (site) => {
-          const r = await run(searchParams(site, v.value, opts), { slot: UI_SLOT }).catch(() => ({ error: 1 }));
+          const r = await run(searchParams(site, v.value, opts), { slot: UI_SLOT }, { endpoint: 'ui-search', rid: reqId, arg: query, cat: category, offset }).catch(() => ({ error: 1 }));
           const line = r.error ? { site, status: 'error' } : searchResult(site, r.raw, offset);
           if ((line.status === 'ok' || line.status === 'not_found') && !ac.signal.aborted) cachePut(keyOf(site), line);
           emit(line);
@@ -240,7 +247,7 @@ export function createUi({ ui, upstream, log, elkDirect = false, now = Date.now,
     let body;
     try {
       const run = runnerFor(ac);
-      const r = await run(lookupParams(v.value, opts), { slot: UI_SLOT });
+      const r = await run(lookupParams(v.value, opts), { slot: UI_SLOT }, { endpoint: 'ui-lookup', rid: rid(), arg: value });
       body = r.error ? { status: 'error' } : lookupResult(site, r.raw);
     } finally {
       active--;

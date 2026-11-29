@@ -21,6 +21,7 @@ import { PAGE_TEXT_DEF, PAGE_TEXT_NAME, MORE_NAME, moreDef, createBrowserTools, 
 import { createUi } from './ui.mjs';
 import { createUiUpstream } from './ui-upstream.mjs';
 import { RETAIL_DEFS, RETAIL_NAMES, createRetailTools } from './retail.mjs';
+import { createEventLog } from './events.mjs';
 
 const INSTRUCTIONS =
   'Read pages with browser_page_text; find elements and refs with browser_find. browser_snapshot returns a compact outline by default ' +
@@ -63,7 +64,11 @@ const uiUpstream = createUiUpstream({
     };
   },
 });
-const ui = createUi({ ui: cfg.ui, upstream: uiUpstream, log, elkDirect: cfg.elkjopDirect });
+// Private event log of the retail lookups (one JSON line per shop per call; holds the search text, so it stays on this box).
+const events = createEventLog({ dir: cfg.eventsDir, onError: (e) => log(`events: ${String(e && e.code ? e.code : 'error')}`) });
+events.start();
+if (events.enabled) log('event log on');
+const ui = createUi({ ui: cfg.ui, upstream: uiUpstream, log, elkDirect: cfg.elkjopDirect, events });
 if (!cfg.ui.enabled) log('ui disabled (BRMCP_ACCESS_TEAM/BRMCP_ACCESS_AUD not set)');
 else if (cfg.ui.authOff) log('WARNING: ui auth is OFF (BRMCP_UI_AUTH=off, loopback only)');
 else log('ui enabled');
@@ -209,7 +214,7 @@ function createSession() {
   }
 
   const browser = createBrowserTools(cfg, callUpstream, log);
-  const retail = createRetailTools(callUpstream, log, { elkDirect: cfg.elkjopDirect });
+  const retail = createRetailTools(callUpstream, log, { elkDirect: cfg.elkjopDirect, events });
 
   server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
     const { name: calledName, arguments: callArgs } = req.params;

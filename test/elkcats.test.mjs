@@ -26,9 +26,10 @@ test('Algolia request body is the one the shop\'s own search page sends (capture
     indexName: 'commerce_b2c_OCNOELK', analyticsTags: ['search-page', 'external'], clickAnalytics: false, facets: ['*'],
     highlightPostTag: '__/ais-highlight__', highlightPreTag: '__ais-highlight__', hitsPerPage: 48, maxValuesPerFacet: 1000, page: 0, query: 'airfryer', ruleContexts: ['desktop'],
   }] });
-  const c = algoliaBody('commerce_b2c_OCNOELK', 'airfryer', 2, 48, ELK).requests[0];
+  const c = algoliaBody('commerce_b2c_OCNOELK', 'airfryer', 2, 48, [ELK]).requests[0];
   assert.deepEqual(c.facetFilters, [['hierarchicalCategories.lvl3:Hjem, rengjøring og kjøkkenutstyr > Kjøkkenapparater > Airfryer']]);
   assert.equal(c.page, 2);
+  assert.deepEqual(algoliaBody('i', 'q', 0, 48, [ELK, ['A', 'B']]).requests[0].facetFilters, [[elkFacetFilter(ELK), 'hierarchicalCategories.lvl2:A > B']], 'several categories are ORed inside one inner array');
   assert.equal(elkFacetFilter([]), '');
   assert.equal(elkFacetFilter(['A']), 'hierarchicalCategories.lvl1:A');
 });
@@ -115,7 +116,8 @@ test('category map: every leaf yields usable specs per shop; a shop without one 
 // ---- validation and gating ----
 
 test('validateLookup: category only for query and only known ids; fast must be boolean', () => {
-  assert.equal(validateLookup({ site: 'power', query: 'sony', category: 'headphones' }).value.category, 'headphones');
+  assert.deepEqual(validateLookup({ site: 'power', query: 'sony', category: 'headphones' }).value.categories, ['headphones']);
+  assert.deepEqual(validateLookup({ site: 'power', query: 'sony', category: 'headphones,speakers,headphones' }).value.categories, ['headphones', 'speakers']);
   assert.match(validateLookup({ site: 'power', query: 'sony', category: 'nope' }).error, /category must be one of/);
   assert.match(validateLookup({ site: 'power', ean: EAN, category: 'headphones' }).error, /only applies to query/);
   assert.match(validateLookup({ site: 'power', query: 'x', fast: 'yes' }).error, /fast must be a boolean/);
@@ -124,7 +126,8 @@ test('validateLookup: category only for query and only known ids; fast must be b
   assert.equal(validateCompare({ ean: EAN, fast: true }).value.fast, true);
   assert.deepEqual(Object.keys(validateCompare({ ean: EAN }).value).sort(), ['ean', 'mode', 'prisjakt', 'sites']);
   assert.match(validateCompare({ ean: EAN, fast: 1 }).error, /fast/);
-  assert.equal(validateSearch({ query: 'x', category: 'tvs', fast: true }).value.category, 'tvs');
+  assert.deepEqual(validateSearch({ query: 'x', category: 'tvs', fast: true }).value.categories, ['tvs']);
+  assert.match(validateSearch({ query: 'x', category: Array.from({ length: 21 }, (_, i) => CATEGORY_IDS[i]).join(',') }).error, /at most 20/);
   assert.match(validateSearch({ query: 'x', category: 'nope' }).error, /category/);
 });
 
@@ -148,6 +151,9 @@ test('toggle gating: the direct path is only enabled when the server setting AND
 test('searchParams puts the category specs of the one shop into the code parameters', () => {
   const v = validateSearch({ query: 'sony', category: 'headphones' }).value;
   assert.deepEqual(searchParams('proshop', v).cats, { proshop: [{ catid: 'hovedtelefoner' }] });
+  const two = searchParams('power', validateSearch({ query: 'sony', category: 'headphones,speakers' }).value).cats.power;
+  assert.equal(two.length, new Set(two.map((x) => x.id)).size, 'union of the mapped ids, no duplicates');
+  assert.ok(two.length > 2);
   assert.equal(searchParams('power', v).cats.power.length, 2);
   assert.deepEqual(searchParams('komplett', validateSearch({ query: 'x', category: 'cameras' }).value).cats, { komplett: [] });
 });
@@ -318,14 +324,22 @@ test('elkjop category: page URL carries every level; the direct path sends the e
   delete globalThis.__brmcpElk;
 });
 
-test('elkjop with two categories: one query per category, merged by article number, window cut from the merged list', async () => {
+test('elkjop with two categories: the direct path asks once with ORed filters; the page path reads one series per category and merges', async () => {
   delete globalThis.__brmcpElk;
   const cats = { elkjop: [{ names: ['A', 'B'] }, { names: ['C', 'D'] }] };
-  const tab = elkTab({ algolia: (a) => (/lvl2:A > B/.test(JSON.stringify(a.body)) ? algoRes([1001, 1002, 1003], 3) : algoRes([1002, 2001, 2002], 3)) });
-  const out = await run(ctxOf(tab), P('elkjop', { limit: 4, cats, elkDirect: true }));
-  assert.equal(tab.algoArgs.length, 2);
-  assert.deepEqual(out.sites.elkjop.items.map((i) => i.id), ['1001', '1002', '2001', '1003'], 'round robin by rank, 1002 only once');
-  const w = await run(ctxOf(elkTab({ algolia: (a) => (/lvl2:A > B/.test(JSON.stringify(a.body)) ? algoRes([1001, 1002, 1003], 3) : algoRes([1002, 2001, 2002], 3)) })), P('elkjop', { offset: 2, limit: 2, cats, elkDirect: true }));
+  const tab = elkTab({ algolia: () => algoRes([1001, 1002, 1003, 2001], 4) });
+  const out = await run(ctxOf(tab), P('elkjop', { limit: 3, cats, elkDirect: true }));
+  assert.equal(tab.algoArgs.length, 1, 'one query holds both categories');
+  assert.deepEqual(tab.algoArgs[0].body.requests[0].facetFilters, [['hierarchicalCategories.lvl2:A > B', 'hierarchicalCategories.lvl2:C > D']]);
+  assert.deepEqual(out.sites.elkjop.items.map((i) => i.id), ['1001', '1002', '1003']);
+  assert.equal(out.sites.elkjop.via, 'api');
+  // page path (or the direct path failing): one series per category, round robin, duplicates once
+  const lists = { A: [1001, 1002, 1003], C: [1002, 2001, 2002] };
+  const pageTab = elkTab({ algolia: () => ({ s: 500, key: '', j: null }), pageIds: (u) => lists[/lvl1%5B%5D=([A-Z])/.exec(u)[1]] });
+  const paged = await run(ctxOf(pageTab), P('elkjop', { limit: 4, cats, elkDirect: true }));
+  assert.equal(pageTab.gotos.filter((u) => u.includes('/search')).length, 2);
+  assert.deepEqual(paged.sites.elkjop.items.map((i) => i.id), ['1001', '1002', '2001', '1003']);
+  const w = await run(ctxOf(elkTab({ algolia: () => ({ s: 500, key: '', j: null }), pageIds: (u) => lists[/lvl1%5B%5D=([A-Z])/.exec(u)[1]] })), P('elkjop', { offset: 2, limit: 2, cats }));
   assert.deepEqual(w.sites.elkjop.items.map((i) => i.id), ['2001', '1003']);
   delete globalThis.__brmcpElk;
 });

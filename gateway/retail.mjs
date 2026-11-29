@@ -4,9 +4,11 @@
 // Pure parts (validation, code parameters, normalisers, formatters) live here and are unit-tested;
 // the browser code is in retail-page.mjs and runs in ONE upstream browser_run_code_unsafe call.
 // Only what the shops serve to any anonymous visitor is read: no logins, no cookies, no tricks.
+import { randomBytes } from 'node:crypto';
 import { errorResult, textResult, resultText, parseEvalResult } from './shape.mjs';
 import { buildRetailCode, cleanText, gtin14 } from './retail-page.mjs';
-import { validateCategory, categorySpecs } from './categories.mjs';
+import { validateCategories, categorySpecs } from './categories.mjs';
+import { siteEvent, sanitizeErr } from './events.mjs';
 
 export const LOOKUP_NAME = 'product_lookup';
 export const COMPARE_NAME = 'product_compare';
@@ -117,9 +119,9 @@ export function validateLookup(args) {
   const extra = a.fast === true ? { fast: true } : {};
   if (a.category !== undefined) {
     if (kind !== 'query') return { error: 'category only applies to query' };
-    const c = validateCategory(a.category);
+    const c = validateCategories(a.category);
     if (c.error) return { error: c.error };
-    extra.category = c.value;
+    extra.categories = c.value;
   }
   if (a.limit !== undefined) {
     if (kind !== 'query') return { error: 'limit only applies to query' };
@@ -187,7 +189,7 @@ export function lookupParams(v, opts) {
   const g = v.kind === 'ean' ? checkGtin(v.value) : null;
   return {
     sites: [v.site], kind: v.kind, value: g ? g.search : v.value, ...(g ? { g14: g.g14 } : {}), need: NEED[v.mode], ...(v.limit ? { limit: v.limit } : {}), prisjakt: false, perSiteMs: PER_SITE_MS, totalMs: TOTAL_MS,
-    ...(directOn(v, opts) ? { elkDirect: true } : {}), ...(v.category ? { cats: catsFor(v.category, [v.site]) } : {}),
+    ...(directOn(v, opts) ? { elkDirect: true } : {}), ...(v.categories ? { cats: catsFor(v.categories, [v.site]) } : {}),
   };
 }
 export function compareParams(v, opts) {
@@ -611,7 +613,7 @@ export function validateSearch(args) {
   if (a.fast !== undefined && typeof a.fast !== 'boolean') return { error: 'fast must be a boolean' };
   let category;
   if (a.category !== undefined) {
-    const c = validateCategory(a.category);
+    const c = validateCategories(a.category);
     if (c.error) return { error: c.error };
     category = c.value;
   }
@@ -631,13 +633,13 @@ export function validateSearch(args) {
   if (!Number.isInteger(offset) || offset < 0 || offset > SEARCH_OFFSET_MAX) return { error: `offset must be an integer from 0 to ${SEARCH_OFFSET_MAX}` };
   const limit = a.limit === undefined ? SEARCH_LIMIT_DEFAULT : a.limit;
   if (!Number.isInteger(limit) || limit < 1 || limit > SEARCH_LIMIT_MAX) return { error: `limit must be an integer from 1 to ${SEARCH_LIMIT_MAX}` };
-  return { value: { query, sites, offset, limit, ...(category ? { category } : {}), ...(a.fast === true ? { fast: true } : {}) } };
+  return { value: { query, sites, offset, limit, ...(category ? { categories: category } : {}), ...(a.fast === true ? { fast: true } : {}) } };
 }
 
 export function searchParams(site, v, opts) {
   return {
     sites: [site], kind: 'query', value: v.query, list: true, offset: v.offset, limit: v.limit, need: 'basic', prisjakt: false, perSiteMs: PER_SITE_MS, totalMs: TOTAL_MS,
-    ...(directOn(v, opts) ? { elkDirect: true } : {}), ...(v.category ? { cats: catsFor(v.category, [site]) } : {}),
+    ...(directOn(v, opts) ? { elkDirect: true } : {}), ...(v.categories ? { cats: catsFor(v.categories, [site]) } : {}),
   };
 }
 
@@ -666,42 +668,51 @@ export function searchResult(site, raw, offset = 0) {
 
 // One browser run for validated params -> { raw, rawTextChars } | { error, rawTextChars }.
 // callUpstream(name, args, extra) as in server.mjs; log(message) writes one gateway log line.
-export function createRetailRunner(callUpstream, log = () => {}) {
-  return async function run(params, extra) {
+// events (optional): the event log ({ write(obj) }); run's third argument is the context of the call:
+// { endpoint, rid, arg (what was asked for), cat, offset } and goes into every event line of that run.
+export function createRetailRunner(callUpstream, log = () => {}, events = null) {
+  return async function run(params, extra, ctx = {}) {
+    const emit = (ev) => { if (events) events.write({ endpoint: ctx.endpoint || null, rid: ctx.rid || null, ...ev, ...(ctx.arg ? { q: sanitizeErr(String(ctx.arg)).slice(0, 200) } : {}), ...(ctx.cat ? { cat: ctx.cat } : {}), ...(ctx.offset ? { offset: ctx.offset } : {}), ...(params.elkDirect ? { fast: true } : {}) }); };
     const code = buildRetailCode(params);
     const names = [...(params.sites || []), ...(params.prisjakt ? ['prisjakt'] : [])].join(',');
     let res;
     try { res = await callUpstream('browser_run_code_unsafe', { code }, extra); } catch (e) {
       log(`ui retail error site=${names} kind=exception`);
+      emit({ site: names, status: 'error', kind: 'exception', err: sanitizeErr(e && e.message), ms: null });
       throw e;
     }
     const text = resultText(res);
     if (res.isError) {
       log(`ui retail error site=${names} kind=backend`);
+      emit({ site: names, status: 'error', kind: 'backend', err: sanitizeErr(text), ms: null });
       return { error: 'The browser could not run the lookup (backend error). Try again shortly.', rawTextChars: text.length };
     }
     const obj = parseEvalResult(text);
     if (!obj || typeof obj !== 'object' || !obj.sites || typeof obj.sites !== 'object' || text.length > MAX_RAW) {
       log(`ui retail error site=${names} kind=parse`);
+      emit({ site: names, status: 'error', kind: 'parse', err: sanitizeErr(text.slice(0, 300)), ms: null });
       return { error: 'Unexpected result from the browser. Try again.', rawTextChars: text.length };
     }
     for (const [site, s] of Object.entries(obj.sites)) log(`retail site=${site} status=${s && s.status} ms=${s && s.ms}${s && s.via ? ` via=${String(s.via).slice(0, 8)}` : ''}`);
     if (obj.prisjakt) log(`retail site=prisjakt status=${obj.prisjakt.status} ms=${obj.prisjakt.ms}`);
+    for (const [site, st] of Object.entries(obj.sites)) emit(siteEvent(site, st));
+    if (obj.prisjakt) emit(siteEvent('prisjakt', obj.prisjakt));
     return { raw: obj, rawTextChars: text.length };
   };
 }
 
 // opts.elkDirect: the server setting BRMCP_ELKJOP_DIRECT; a request's fast=true only counts when it is on.
 export function createRetailTools(callUpstream, log = () => {}, opts = {}) {
-  const run = createRetailRunner(callUpstream, log);
+  const run = createRetailRunner(callUpstream, log, opts.events || null);
+  const rid = () => randomBytes(4).toString('hex');
 
   async function lookup(args, extra) {
     const v = validateLookup(args);
     if (v.error) return { result: errorResult(v.error) };
-    if (v.value.category && !categorySpecs(v.value.category, v.value.site).length) {
+    if (v.value.categories && !categorySpecs(v.value.categories, v.value.site).length) {
       return { result: textResult(`${v.value.site}: ${statusText({ status: 'no_category' })}`), rawTextChars: 0, capped: true };
     }
-    const r = await run(lookupParams(v.value, opts), extra);
+    const r = await run(lookupParams(v.value, opts), extra, { endpoint: 'mcp-lookup', rid: rid(), arg: v.value.value, cat: v.value.categories ? v.value.categories.join(',') : '' });
     if (r.error) return { result: errorResult(r.error), rawTextChars: r.rawTextChars };
     const f = formatLookup(v.value.site, r.raw, v.value.mode, v.value.limit);
     return { result: f.isError ? errorResult(f.text) : textResult(f.text), rawTextChars: r.rawTextChars, capped: true };
@@ -710,7 +721,7 @@ export function createRetailTools(callUpstream, log = () => {}, opts = {}) {
   async function compare(args, extra) {
     const v = validateCompare(args);
     if (v.error) return { result: errorResult(v.error) };
-    const r = await run(compareParams(v.value, opts), extra);
+    const r = await run(compareParams(v.value, opts), extra, { endpoint: 'mcp-compare', rid: rid(), arg: v.value.ean });
     if (r.error) return { result: errorResult(r.error), rawTextChars: r.rawTextChars };
     return { result: textResult(formatCompare(v.value.ean, r.raw, v.value.mode, v.value.prisjakt)), rawTextChars: r.rawTextChars, capped: true };
   }

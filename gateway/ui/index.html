@@ -38,12 +38,6 @@
         </select>
       </label>
       <label class="field">
-        <span class="cap">Category</span>
-        <select id="cat">
-          <option value="all">All categories</option>
-        </select>
-      </label>
-      <label class="field">
         <span class="cap">Code type</span>
         <select id="ctype">
           <option value="auto">Auto</option>
@@ -63,6 +57,15 @@
       <button type="button" id="cam" class="secondary" hidden>Scan barcode</button>
     </div>
   </form>
+
+  <details id="cat-panel" class="catpanel" hidden>
+    <summary><span class="cap">Categories</span> <span id="cat-count" class="cat-count">all</span></summary>
+    <div class="cat-bar">
+      <span class="cat-hint">Narrow text searches to the checked categories. None checked = everything.</span>
+      <button type="button" id="cat-clear" class="link-btn">Clear</button>
+    </div>
+    <ul id="cat-tree" class="cat-tree" role="tree" aria-label="Categories" aria-multiselectable="true"></ul>
+  </details>
 
   <div id="scan" class="scan" hidden>
     <video id="video" playsinline muted></video>
@@ -86,6 +89,7 @@
   <section id="cands" class="cands" aria-labelledby="cands-h" hidden>
     <div class="sec-head"><h2 id="cands-h">Matches</h2></div>
     <ul id="cands-status" class="shopstates" aria-label="Shops"></ul>
+    <p id="cat-line" class="foot" hidden></p>
     <ul id="cands-list" class="list" aria-label="Matches"></ul>
     <div class="more-line">
       <button type="button" id="more" class="secondary" aria-disabled="false" hidden><span id="more-label">Load more</span> <kbd>l</kbd></button>
@@ -135,7 +139,7 @@
       <dt><kbd>↑</kbd> <kbd>↓</kbd> in the box</dt><dd>Earlier searches, like shell history</dd>
       <dt><kbd>Alt</kbd>+<kbd>0</kbd></dt><dd>Search in all shops</dd>
       <dt><kbd>Alt</kbd>+<kbd>1</kbd>..<kbd>4</kbd></dt><dd>Search in one shop: Elkjøp, Komplett, Proshop, Power</dd>
-      <dt><kbd>Alt</kbd>+<kbd>C</kbd></dt><dd>Focus the category list (text searches only)</dd>
+      <dt><kbd>Alt</kbd>+<kbd>C</kbd></dt><dd>Focus the category tree (text searches only). In the tree: <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Space</kbd> checks, <kbd>→</kbd> <kbd>←</kbd> open and close a group</dd>
       <dt><kbd>Alt</kbd>+<kbd>T</kbd></dt><dd>Cycle the code type</dd>
       <dt><kbd>Alt</kbd>+<kbd>P</kbd></dt><dd>Prisjakt on or off</dd>
       <dt><kbd>Alt</kbd>+<kbd>E</kbd></dt><dd>Fast Elkjøp on or off (when the server allows it)</dd>

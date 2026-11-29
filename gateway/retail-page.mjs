@@ -235,10 +235,11 @@ export function elkFacetFilter(names) {
 
 // The Algolia multi-query body for one commerce results page, as www.elkjop.no's search page builds it
 // (page is 0-based; hitsPerPage 48).
-export function algoliaBody(index, q, page, hitsPerPage, names) {
-  const ff = elkFacetFilter(names);
+export function algoliaBody(index, q, page, hitsPerPage, cats) {
+  // cats: null, or a list of category name paths (one facet filter each, ORed inside the one inner array)
+  const ffs = (Array.isArray(cats) ? cats : []).map(elkFacetFilter).filter(Boolean);
   const r = { indexName: index, analyticsTags: ['search-page', 'external'], clickAnalytics: false };
-  if (ff) r.facetFilters = [[ff]];
+  if (ffs.length) r.facetFilters = [ffs];
   Object.assign(r, { facets: ['*'], highlightPostTag: '__/ais-highlight__', highlightPreTag: '__ais-highlight__', hitsPerPage, maxValuesPerFacet: 1000, page, query: q, ruleContexts: ['desktop'] });
   return { requests: [r] };
 }
@@ -444,9 +445,11 @@ export async function retailMain(page, P) {
   const NAV = new WeakSet();
   const FAST = new WeakSet();
   const API = new WeakSet();
+  const HTTP = new WeakMap(); // last HTTP status >= 400 a tab saw (for the event log)
   const open = async (tab, url) => {
     NAV.add(tab);
     const r = await tab.goto(url, { waitUntil: 'domcontentloaded', timeout: 20000 });
+    if (r && r.status() >= 400) HTTP.set(tab, r.status());
     return r ? r.status() : 0;
   };
   const lds = async (tab, max) => trimLd(await tab.$$eval('script[type="application/ld+json"]', (els) => els.map((e) => e.textContent || '')).catch(() => []), max);
@@ -559,21 +562,26 @@ export async function retailMain(page, P) {
       return d ? { status: 'ok', detail: d } : { status: 'not_found' };
     }
     // The shop shows 48 products per page (/search/page-N?q=...); the window may span two pages.
-    // Category filter (q.cat = [{ names }]): one request series per category, merged by article number; with
-    // several categories every one is read from its first page (at most three) so the merged order is fair.
+    // Category filter (q.cat = [{ names }]): on the direct path ONE query holds every category (the facet filters
+    // are ORed). The page path has one request series per category (at most 8), merged by article number; with
+    // several series every one is read from its first page (at most three) so the merged order is fair.
     const PS = 48;
-    const specs = q.cat && q.cat.length ? q.cat : [null];
-    const multi = specs.length > 1;
-    const firstPage = multi ? 1 : Math.floor(OFF / PS) + 1;
-    const lastPage = multi ? Math.min(3, Math.floor((OFF + LIM - 1) / PS) + 1) : Math.floor((OFF + LIM - 1) / PS) + 1;
+    const allSpecs = q.cat && q.cat.length ? q.cat : [null];
+    let paged = false;
+    let firstPage = 1;
+    let lastPage = 1;
+    const setWindow = () => {
+      firstPage = paged ? 1 : Math.floor(OFF / PS) + 1;
+      lastPage = paged ? Math.min(3, Math.floor((OFF + LIM - 1) / PS) + 1) : Math.floor((OFF + LIM - 1) / PS) + 1;
+    };
     // Direct path (server setting + request flag): the shop's own search API from this tab. null = use the page.
-    const algolia = async (spec, n) => {
+    const algolia = async (group, n) => {
       if (!q.direct || q.fast.aoff) return null;
       try {
         if (!q.fast.warm) q.fast.warm = await warm(tab, base);
         if (!q.fast.warm) throw fail('warm');
         const store = (() => { try { globalThis.__brmcpElk = globalThis.__brmcpElk || {}; return globalThis.__brmcpElk; } catch (e) { return {}; } })();
-        const body = algoliaBody('commerce_b2c_OCNOELK', q.value, n - 1, PS, spec ? spec.names : null);
+        const body = algoliaBody('commerce_b2c_OCNOELK', q.value, n - 1, PS, group[0] ? group.map((s) => s.names) : null);
         let key = store.key && store.until * 1000 - Date.now() > 60000 ? store.key : null;
         let r = await tab.evaluate(elkAlgolia, { key, body });
         if (r && key && (r.s === 401 || r.s === 403)) { store.key = ''; key = null; r = await tab.evaluate(elkAlgolia, { key, body }); }
@@ -584,29 +592,54 @@ export async function retailMain(page, P) {
         return { total: p.total, links: p.hits.map((h) => ({ id: h.id, href: hostOk(h.url, 'www.elkjop.no') ? h.url : '/product/' + h.id })) };
       } catch (e) { q.fast.aoff = true; return null; }
     };
-    // One category (or none): the links of its pages, { empty: true } when the shop says nothing matches.
-    const listOf = async (spec) => {
+    // The tiles render in steps (the first two can be there long before the rest): wait for a full page, or for as many
+    // as the page says it found, or until the count has not grown for 2 s.
+    const settle = async () => {
+      try {
+        await tab.evaluate(() => new Promise((res) => {
+          const count = () => new Set(Array.from(document.querySelectorAll('a[href*="/product/"]'), (a) => (a.getAttribute('href') || '').match(/\/product\/[^?#]*\/(\d{4,10})(?:[/?#]|$)/)).filter(Boolean).map((m) => m[1])).size;
+          const t0 = Date.now();
+          let last = -1;
+          let same = 0;
+          const tick = () => {
+            const n = count();
+            const m = /av\s+(\d+)\s+produkter/i.exec((document.body && document.body.innerText) || '');
+            if (n >= 48 || (m && n >= Math.min(48, Number(m[1])))) { res(n); return; }
+            same = n === last ? same + 1 : 0;
+            last = n;
+            if (same >= 8 || Date.now() - t0 > 7000) { res(n); return; }
+            setTimeout(tick, 250);
+          };
+          tick();
+        }));
+      } catch (e) { /* take what is there */ }
+    };
+    // One group of categories (a single one on the page path): the links of its pages, { empty: true } when nothing matches.
+    const listOf = async (group, first, last) => {
       const links = [];
       const seenIds = new Set();
       let total = null;
-      for (let n = firstPage; n <= lastPage && n < firstPage + (multi ? 3 : 2); n++) {
-        const viaApi = await algolia(spec, n);
+      const spec = group[0];
+      for (let n = first; n <= last && n < first + (paged ? 3 : 2); n++) {
+        const viaApi = await algolia(group, n);
         if (viaApi) {
-          if (!viaApi.links.length && n === firstPage) return { empty: true, total: 0 };
+          if (!viaApi.links.length && n === first) return { empty: true, total: 0 };
           for (const g of viaApi.links) if (!seenIds.has(g.id)) { seenIds.add(g.id); links.push(g); }
           total = viaApi.total;
           if (!viaApi.links.length) break;
           continue;
         }
+        if (group.length > 1) throw fail('paged');
         await open(tab, base + (n > 1 ? '/search/page-' + n : '/search') + '?q=' + ENC(q.value) + (spec ? elkCatQuery(spec.names) : ''));
         const rs = await readyOrEmpty(tab, 'a[href*="/product/"]', '(^|[^0-9])0 resultater|ingen resultater|ingen treff', 15000);
         if (rs !== 'found') {
-          if (n > firstPage) break;
+          if (n > first) break;
           if (rs === 'empty') return { empty: true, total: 0 };
           if (await isBlocked(tab)) throw fail('blocked');
           if (/resultater/i.test(await titleOf(tab))) return { empty: true, total: 0 };
           throw fail('timeout');
         }
+        await settle();
         const got = await tab.$$eval('a[href*="/product/"]', (els) => {
           const seen = new Set();
           const out = [];
@@ -621,7 +654,7 @@ export async function retailMain(page, P) {
           return out;
         });
         for (const g of got) if (!seenIds.has(g.id)) { seenIds.add(g.id); links.push(g); }
-        if ((LIST || multi) && n === lastPage) {
+        if ((LIST || paged) && n === last) {
           try {
             total = await tab.evaluate(() => { const m = /av\s+(\d+)\s+produkter/i.exec((document.body && document.body.innerText) || ''); return m ? Number(m[1]) : null; });
           } catch (e) { total = null; }
@@ -629,13 +662,27 @@ export async function retailMain(page, P) {
       }
       return { links, total };
     };
-    const lists = [];
-    let firstErr = null;
-    for (const spec of specs) {
-      try { lists.push(await listOf(spec)); } catch (e) { if (!multi) throw e; firstErr = firstErr || e; }
+    const seriesUnits = () => allSpecs.slice(0, 8).map((s) => [s]);
+    let units = q.direct ? [allSpecs] : seriesUnits();
+    let lists = [];
+    for (let attempt = 0; attempt < 2; attempt++) {
+      paged = units.length > 1;
+      setWindow();
+      lists = [];
+      let firstErr = null;
+      let redo = false;
+      for (const g of units) {
+        try { lists.push(await listOf(g, firstPage, lastPage)); } catch (e) {
+          if (e && e.code === 'paged') { redo = true; break; }
+          if (!paged) throw e;
+          firstErr = firstErr || e;
+        }
+      }
+      if (redo) { units = seriesUnits(); continue; }
+      if (!lists.length) throw firstErr;
+      break;
     }
-    if (!lists.length) throw firstErr;
-    const links = multi ? mergeLists(lists.map((l) => l.links || []), (g) => g.id) : (lists[0].links || []);
+    const links = paged ? mergeLists(lists.map((l) => l.links || []), (g) => g.id) : (lists[0].links || []);
     let total = null;
     if (lists.every((l) => typeof l.total === 'number')) total = lists.reduce((a, l) => a + l.total, 0);
     const start = OFF - (firstPage - 1) * PS;
@@ -712,7 +759,7 @@ export async function retailMain(page, P) {
     const KPS = 24;
     const pages = Math.ceil((OFF + LIM) / KPS);
     // Category filter: the category page itself takes the query (q.cat = [{ path }], leaves only, full canonical path).
-    const specs = q.cat && q.cat.length ? q.cat : [null];
+    const specs = q.cat && q.cat.length ? q.cat.slice(0, 16) : [null];
     const multi = specs.length > 1;
     const urlFor = (spec) => (spec ? komplettCatUrl(base, spec.path, q.value, pages) : base + '/search?q=' + ENC(q.value) + (pages > 1 ? '&page=' + pages : ''));
     // Fast path for the search: the result list the page embeds. undefined = use the rendered page.
@@ -847,7 +894,7 @@ export async function retailMain(page, P) {
     // Category filter (q.cat = [{ catid }]): one request series per catid (the shop takes one per request), merged
     // by product id; with several, every series starts at page 1 (at most four pages each).
     const PPS = 25;
-    const catids = q.cat && q.cat.length ? q.cat.map((c) => c.catid) : [null];
+    const catids = q.cat && q.cat.length ? q.cat.slice(0, 24).map((c) => c.catid) : [null];
     const multi = catids.length > 1;
     const firstPage = multi ? 1 : Math.floor(OFF / PPS) + 1;
     const lastPage = multi ? Math.min(4, Math.floor((OFF + LIM - 1) / PPS) + 1) : Math.floor((OFF + LIM - 1) / PPS) + 1;
@@ -953,6 +1000,7 @@ export async function retailMain(page, P) {
     const base = 'https://www.power.no';
     const get = async (u) => {
       const r = await ctx.request.get(u, { timeout: 12000, failOnStatusCode: false, maxRedirects: 3 });
+      if (r.status() >= 400) HTTP.set(tab, r.status());
       if (r.status() === 403 || r.status() === 429) throw fail('blocked');
       return { status: r.status(), text: await r.text() };
     };
@@ -970,15 +1018,14 @@ export async function retailMain(page, P) {
     // Category filter (q.cat = [{ id }], descendants included by the shop): one request per id, merged by product id;
     // with several ids every list starts at 0 and the window is cut from the merged order.
     const want = P.limit ? LIM : 5;
-    const catIds = q.cat && q.cat.length ? q.cat.map((c) => c.id) : [null];
+    const catIds = q.cat && q.cat.length ? q.cat.slice(0, 24).map((c) => c.id) : [null];
     let j;
     let list;
     if (catIds.length > 1) {
       const js = [];
-      for (const id of catIds) {
-        const r1 = await get(powerUrl(base, q.value, id, Math.min(100, OFF + want), 0));
-        const j1 = jsonOf(r1.text);
-        if (j1 && Array.isArray(j1.products)) js.push(j1);
+      for (let i = 0; i < catIds.length; i += 6) {
+        const got = await Promise.all(catIds.slice(i, i + 6).map(async (id) => jsonOf((await get(powerUrl(base, q.value, id, Math.min(100, OFF + want), 0))).text)));
+        for (const j1 of got) if (j1 && Array.isArray(j1.products)) js.push(j1);
       }
       const merged = mergeLists(js.map((x) => x.products.map(trimPower).filter((p) => p && p.title && p.id)), (p) => p.id);
       list = merged.slice(OFF, OFF + want);
@@ -1082,6 +1129,7 @@ export async function retailMain(page, P) {
       if (tab) await Promise.race([tab.close().catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
     }
     out.ms = Date.now() - started;
+    if (tab && out.status !== 'ok' && HTTP.has(tab)) out.http = HTTP.get(tab);
     if (tab && (FAST.has(tab) || NAV.has(tab) || API.has(tab))) {
       const quick = FAST.has(tab) || API.has(tab);
       out.via = NAV.has(tab) ? (quick ? 'mixed' : 'nav') : (API.has(tab) ? (FAST.has(tab) ? 'mixed' : 'api') : 'fetch');
