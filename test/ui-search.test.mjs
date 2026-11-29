@@ -215,5 +215,15 @@ test('the page serves merge.js with a content hash next to app.js, and keeps CSP
     assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(/.test(js));
     assert.match(html, /id="more"/);
     assert.match(html, /<kbd>l<\/kbd>/);
+    // value.js: hashed like merge.js, loaded before the app, CSP-safe (no inline code, no string evaluation)
+    assert.match(html, /<script src="\/ui\/value\.js\?v=[0-9a-f]{12}" defer>/);
+    assert.ok(html.indexOf('merge.js') < html.indexOf('value.js') && html.indexOf('value.js') < html.indexOf('app.js'));
+    const v = await h.get('/ui/value.js');
+    assert.equal(v.status, 200);
+    assert.ok(v.headers.get('content-type').startsWith('text/javascript'));
+    const vjs = await v.text();
+    assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function/.test(vjs));
+    assert.ok(!/<script(?![^>]*src=)[^>]*>/.test(html), 'no inline scripts');
+    assert.ok(!/\son[a-z]+=/.test(html), 'no inline handlers');
   } finally { h.close(); }
 });

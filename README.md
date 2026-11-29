@@ -88,6 +88,19 @@ with none of the selected categories answers `no_category` ("Not sold here") and
 applies to text searches. The page shows the categories as a checkbox tree (group boxes are tri-state, Alt+C
 focuses it, arrows / Space / Left / Right work, the selection is remembered).
 
+### Sort, value score and the way back
+
+The page's Sort control (Alt+S cycles; remembered) orders everything loaded so far: best match, price, discount
+(percent or kr, from the before-price of the offer the row shows), or Value. Price low-to-high or high-to-low picked
+before a search is also asked of the shops (`sort=price_asc|price_desc` on `/ui/api/search` and on `product_lookup`
+queries: Komplett `&sort=PriceAsc`, Proshop `&o=1028`/`2052`, Power `s=1`/`2`, Elkjøp the `_price-asc`/`_price-desc`
+index or `&sortby=`); a shop that cannot sorts on the page only. Value (`gateway/ui/value.js`, weights in one table at
+its top) reads size, resolution, refresh rate, panel, HDR and so on from the product name and the short spec text the
+shops send with each hit, never from product pages. Monitors and TVs get points per 1 000 kr; SSD/HDD (kr per TB),
+memory cards, USB sticks and RAM (kr per GB) and power banks (kr per 1 000 mAh) get a unit price. `v` on a row shows
+the breakdown. Opening a product pushes a history entry (`?q=...&shop=&cat=&sort=` and `#/p/<code or site:id>`);
+Back, Backspace or Esc return to the list as it was without asking the shops again.
+
 ### Elkjøp direct search
 
 Setting `BRMCP_ELKJOP_DIRECT=on` (default `off`) lets a request ask for the quick path (the "Fast Elkjøp" box, Alt+E,

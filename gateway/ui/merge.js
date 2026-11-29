@@ -70,7 +70,7 @@
       return true;
     };
 
-    // items: [{ id, name, price, before, url, mpn, ean, brand, rank }] of one shop. Returns true when anything was added.
+    // items: [{ id, name, price, before, url, mpn, ean, brand, rank, specs? }] of one shop. Returns true when anything was added.
     function add(site, items) {
       let changed = false;
       for (const it of Array.isArray(items) ? items : []) {
@@ -79,6 +79,7 @@
         const entry = {
           site, id: String(it.id), name: String(it.name || ''), price: it.price, before: typeof it.before === 'number' ? it.before : null,
           url: it.url || '', mpn: it.mpn || '', ean: it.ean || '', brand: it.brand || '', rank: Math.max(1, Number(it.rank) || 1),
+          specs: typeof it.specs === 'string' ? it.specs : '',
         };
         const keys = matchKeys(entry);
         const cands = [];
