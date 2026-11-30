@@ -127,6 +127,23 @@ test('code parameters carry deadlines and the detail level', () => {
   assert.equal(compareParams(validateCompare({ ean: EAN }).value).need, 'basic');
 });
 
+test('a UPC or EAN-8 is also searched in the spelling the shops index (12 / 8 digits), not only zero-padded to 13', () => {
+  // 195949821905 (an iPhone's UPC): Komplett and Proshop find it as 12 digits, not as 0195949821905
+  let c = compareParams(validateCompare({ ean: '195949821905' }).value);
+  assert.equal(c.value, '0195949821905');
+  assert.deepEqual(c.alt, ['195949821905']);
+  // the 13-digit EAN a shop wrote with a leading zero (Elkjøp's 0740617344783) is the 12-digit UPC elsewhere
+  c = compareParams(validateCompare({ ean: '0740617344783' }).value);
+  assert.equal(c.value, '0740617344783');
+  assert.deepEqual(c.alt, ['740617344783']);
+  // EAN-8
+  c = compareParams(validateCompare({ ean: '96385074' }).value);
+  assert.equal(c.alt[0], '96385074');
+  // an ordinary EAN-13 has nothing else to try
+  assert.deepEqual(compareParams(validateCompare({ ean: EAN }).value).alt, []);
+  assert.deepEqual(lookupParams(validateLookup({ site: 'komplett', ean: '195949821905' }).value).alt, ['195949821905']);
+});
+
 // ---- partial results, deadlines, tab hygiene ----
 
 test('one hanging site times out, the rest come back, every tab is closed', async () => {
@@ -427,7 +444,7 @@ test('formatCompare normal adds stock detail, before price and url; prisjakt add
   const text = formatCompare(EAN, raw, 'normal', true);
   assert.match(text, /elkjop\s+3 690 kr \(was 4 990 kr, -26%\) {2}WH1000XM5B\.CE7 +in stock {2}\(online 100\+, 3 stores\)\n/);
   assert.match(text, /\n {2}https:\/\/www\.elkjop\.no\/p\/459129\n/);
-  assert.match(text, /\nPrisjakt: lowest 2 846 kr at 13 shops$/);
+  assert.match(text, /\nPrisjakt: lowest 2 846 kr at 13 shops, 844 kr below the cheapest shop above$/);
   raw.prisjakt = { status: 'timeout', ms: 25000 };
   assert.match(formatCompare(EAN, raw, 'tldr', true), /\nPrisjakt: timed out$/);
 });

@@ -210,6 +210,22 @@ test('komplett: EAN the shop does not have is not_found; basic mode never fetche
   await b.close();
 });
 
+test('komplett: a code the shop does not find in the first spelling is retried in the alternative ones', { skip }, async () => {
+  const b = await bridgeFor({
+    [`${KO}/search?q=8806097684046`]: { body: fx('komplett.search.none.html') },
+    [`${KO}/search?q=${EAN}`]: { body: fx('komplett.search.ean.html') },
+  });
+  const t = tabWith(b.bridge);
+  const ctx = { request: {}, newPage: async () => t.tab };
+  let out = await run(ctx, P('komplett', { kind: 'ean', value: '8806097684046', alt: [EAN], g14: G14, need: 'basic' }));
+  assert.equal(out.sites.komplett.status, 'ok');
+  assert.equal(out.sites.komplett.detail.id, '1213311');
+  assert.deepEqual((await b.calls()).filter((u) => u.includes('/search')), [`${KO}/search?q=8806097684046`, `${KO}/search?q=${EAN}`]);
+  out = await run(ctx, P('komplett', { kind: 'ean', value: '8806097684046', alt: ['8806097684046'], g14: '08806097684046', need: 'basic' }));
+  assert.equal(out.sites.komplett.status, 'not_found', 'still not found when no spelling finds it');
+  await b.close();
+});
+
 test('komplett: text search lists candidates from the embedded list (windows, price, more)', { skip }, async () => {
   const b = await bridgeFor({ [`${KO}/search?q=airfryer`]: { body: fx('komplett.search.text.html') } });
   const t = tabWith(b.bridge);

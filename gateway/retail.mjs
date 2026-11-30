@@ -6,7 +6,7 @@
 // Only what the shops serve to any anonymous visitor is read: no logins, no cookies, no tricks.
 import { randomBytes } from 'node:crypto';
 import { errorResult, textResult, resultText, parseEvalResult } from './shape.mjs';
-import { buildRetailCode, cleanText, gtin14 } from './retail-page.mjs';
+import { buildRetailCode, cleanText, gtin14, brandKey, brandCanon, brandMatch, brandFacets } from './retail-page.mjs';
 import { validateCategories, categorySpecs } from './categories.mjs';
 import { siteEvent, sanitizeErr } from './events.mjs';
 
@@ -90,6 +90,17 @@ export function checkGtin(raw) {
   if ((10 - (sum % 10)) % 10 !== Number(digits[digits.length - 1])) return { error: 'check digit does not match (typo?)' };
   const g14 = gtin14(digits);
   return { digits, g14, search: g14[0] === '0' ? g14.slice(1) : g14 };
+}
+// Other spellings of the same code to try at a shop whose search did not find the first one: the shops index a UPC as
+// its 12 digits and an EAN-8 as its 8, but `search` is the 13-digit form (a 12-digit UPC or an EAN-8 padded with zeros).
+export function altSearches(g) {
+  if (!g || !g.g14) return [];
+  const bare = g.g14.replace(/^0+/, '');
+  const out = [];
+  for (const form of [g.digits, ...[8, 12, 13].filter((n) => bare.length <= n).map((n) => bare.padStart(n, '0'))]) {
+    if (form && form !== g.search && !out.includes(form)) out.push(form);
+  }
+  return out.slice(0, 2);
 }
 const ID_RE = /^\d{4,10}$/;
 // eslint-disable-next-line no-control-regex
@@ -196,13 +207,13 @@ const catsFor = (id, sites) => {
 export function lookupParams(v, opts) {
   const g = v.kind === 'ean' ? checkGtin(v.value) : null;
   return {
-    sites: [v.site], kind: v.kind, value: g ? g.search : v.value, ...(g ? { g14: g.g14 } : {}), need: NEED[v.mode], ...(v.limit ? { limit: v.limit } : {}), prisjakt: false, perSiteMs: PER_SITE_MS, totalMs: TOTAL_MS,
+    sites: [v.site], kind: v.kind, value: g ? g.search : v.value, ...(g ? { g14: g.g14, alt: altSearches(g) } : {}), need: NEED[v.mode], ...(v.limit ? { limit: v.limit } : {}), prisjakt: false, perSiteMs: PER_SITE_MS, totalMs: TOTAL_MS,
     ...(directOn(v, opts, [v.site]) ? { elkDirect: true } : {}), ...(v.categories ? { cats: catsFor(v.categories, [v.site]) } : {}), ...(v.sort ? { sort: v.sort } : {}),
   };
 }
 export function compareParams(v, opts) {
   const g = checkGtin(v.ean);
-  return { sites: v.sites, kind: 'ean', value: g.search, g14: g.g14, need: v.mode === 'normal' ? 'detail' : 'basic', prisjakt: v.prisjakt, perSiteMs: PER_SITE_MS, totalMs: TOTAL_MS, ...(directOn(v, opts, v.sites) ? { elkDirect: true } : {}) };
+  return { sites: v.sites, kind: 'ean', value: g.search, g14: g.g14, alt: altSearches(g), need: v.mode === 'normal' ? 'detail' : 'basic', prisjakt: v.prisjakt, perSiteMs: PER_SITE_MS, totalMs: TOTAL_MS, ...(directOn(v, opts, v.sites) ? { elkDirect: true } : {}) };
 }
 
 // ---- normalisation ----
@@ -488,6 +499,7 @@ export function normalizeItem(site, it) {
     const pre = parseMoney(it.pre);
     before = pre !== null && price !== null && pre > price ? pre : null;
     mpn = it.mpn;
+    brand = it.br;
     specs = it.spec;
     clearance = it.clr === true;
   } else if (site === 'power') {
@@ -649,7 +661,9 @@ export function formatCompare(ean, raw, mode, wantPrisjakt) {
     const pj = raw && raw.prisjakt;
     if (pj && pj.status === 'ok' && pj.detail && typeof pj.detail.low === 'number') {
       const n = pj.detail.shops;
-      lines.push(`Prisjakt: lowest ${formatPrice(pj.detail.low)}${typeof n === 'number' ? ` at ${n} shops` : ''}`);
+      const ourMin = pool.length ? Math.min(...pool.map((s) => prods[s].price)) : null;
+      const lower = ourMin !== null && pj.detail.low < ourMin ? `, ${formatPrice(ourMin - pj.detail.low)} below the cheapest shop above` : '';
+      lines.push(`Prisjakt: lowest ${formatPrice(pj.detail.low)}${typeof n === 'number' ? ` at ${n} shops` : ''}${lower}`);
     } else lines.push(`Prisjakt: ${pj ? statusText(pj) : 'no result'}`);
   }
   return lines.join('\n');
@@ -706,7 +720,7 @@ export const SEARCH_OFFSET_MAX = 200;
 // -> { value: { query, sites, offset, limit } } or { error }
 export function validateSearch(args) {
   const a = A(args);
-  const known = new Set(['query', 'sites', 'offset', 'limit', 'category', 'sort', 'fast', 'outlet']);
+  const known = new Set(['query', 'sites', 'offset', 'limit', 'category', 'sort', 'fast', 'outlet', 'brand']);
   for (const k of Object.keys(a)) if (!known.has(k)) return { error: `Unknown argument: ${k}` };
   if (a.fast !== undefined && typeof a.fast !== 'boolean') return { error: 'fast must be a boolean' };
   if (a.outlet !== undefined && typeof a.outlet !== 'boolean') return { error: 'outlet must be a boolean' };
@@ -715,6 +729,12 @@ export function validateSearch(args) {
     const c = validateCategories(a.category);
     if (c.error) return { error: c.error };
     category = c.value;
+  }
+  let brands;
+  if (a.brand !== undefined) {
+    const b = validateBrands(a.brand);
+    if (b.error) return { error: b.error };
+    brands = b.value;
   }
   if (typeof a.query !== 'string') return { error: 'query must be a string' };
   const query = a.query.trim();
@@ -733,13 +753,42 @@ export function validateSearch(args) {
   if (!Number.isInteger(offset) || offset < 0 || offset > SEARCH_OFFSET_MAX) return { error: `offset must be an integer from 0 to ${SEARCH_OFFSET_MAX}` };
   const limit = a.limit === undefined ? SEARCH_LIMIT_DEFAULT : a.limit;
   if (!Number.isInteger(limit) || limit < 1 || limit > SEARCH_LIMIT_MAX) return { error: `limit must be an integer from 1 to ${SEARCH_LIMIT_MAX}` };
-  return { value: { query, sites, offset, limit, ...(category ? { categories: category } : {}), ...(a.sort ? { sort: a.sort } : {}), ...(a.fast === true ? { fast: true } : {}), ...(a.outlet === true ? { outlet: true } : {}) } };
+  return { value: { query, sites, offset, limit, ...(category ? { categories: category } : {}), ...(brands ? { brands } : {}), ...(a.sort ? { sort: a.sort } : {}), ...(a.fast === true ? { fast: true } : {}), ...(a.outlet === true ? { outlet: true } : {}) } };
 }
+
+export const MAX_BRANDS = 10;
+export const MAX_BRAND_CHARS = 40;
+const BRAND_RE = /^[\p{L}\p{N}][\p{L}\p{N} .&+'\u2019_-]*$/u;
+// A brand selection: "a,b" or an array of names -> { value: [canonical names] } (deduplicated by brand key, in the order
+// given: "LG Electronics" and "lg" are one brand) or { error }.
+export function validateBrands(raw) {
+  const list = Array.isArray(raw) ? raw : (typeof raw === 'string' ? raw.split(',') : null);
+  if (!list) return { error: 'brand must be a list of names' };
+  const out = [];
+  const keys = new Set();
+  for (const x of list) {
+    if (typeof x !== 'string') return { error: 'brand names must be strings' };
+    if (CONTROL_RE.test(x)) return { error: 'brand names must not contain control characters' };
+    const t = x.replace(/\s+/g, ' ').trim();
+    if (!t) return { error: 'brand names must not be empty' };
+    if (t.length > MAX_BRAND_CHARS) return { error: `a brand name is at most ${MAX_BRAND_CHARS} characters` };
+    if (!BRAND_RE.test(t)) return { error: 'brand names may only contain letters, digits, spaces and . & + \' _ -' };
+    const k = brandKey(t);
+    if (!k) return { error: 'brand names must contain a letter or digit' };
+    if (!keys.has(k)) { keys.add(k); out.push(brandCanon(t)); }
+  }
+  if (out.length < 1) return { error: 'brand must not be empty' };
+  if (out.length > MAX_BRANDS) return { error: `at most ${MAX_BRANDS} brands at once` };
+  return { value: out };
+}
+// The part of a cache key that stands for a brand selection (order does not matter).
+export const brandCacheKey = (brands) => (Array.isArray(brands) && brands.length ? brands.map(brandKey).sort().join('+') : '');
 
 export function searchParams(site, v, opts) {
   return {
     sites: [site], kind: 'query', value: v.query, list: true, offset: v.offset, limit: v.limit, need: 'basic', prisjakt: false, perSiteMs: PER_SITE_MS, totalMs: TOTAL_MS,
     ...(directOn(v, opts, [site]) ? { elkDirect: true } : {}), ...(v.categories ? { cats: catsFor(v.categories, [site]) } : {}), ...(v.sort ? { sort: v.sort } : {}),
+    ...(v.brands ? { brands: v.brands } : {}),
     ...(v.outlet ? { outletOnly: true } : {}),
   };
 }
@@ -799,19 +848,22 @@ const shopUrl = (site, u) => {
 
 // Raw run of one shop's list -> { site, status, items?, more? }. rank = the shop's own position (1-based, raw order,
 // counted across pages), so priced-only filtering never shifts it. Unpriced candidates are left out.
-export function searchResult(site, raw, offset = 0) {
+export function searchResult(site, raw, offset = 0, brands = null) {
   const s = raw && raw.sites ? raw.sites[site] : null;
   if (!s || s.status !== 'ok') return { site, status: s && UI_STATUSES.has(s.status) ? s.status : 'error' };
   const all = (Array.isArray(s.items) ? s.items : []).map((i, idx) => ({ n: normalizeItem(site, i), rank: offset + idx + 1 })).filter((x) => x.n);
   const items = all
     .filter(({ n }) => typeof n.price === 'number' && n.id && n.name)
     .map(({ n, rank }) => ({
-      id: n.id, name: n.name, price: n.price, before: n.before, url: shopUrl(site, n.url), mpn: n.mpn, ean: n.ean, brand: n.brand, rank, ...(n.specs ? { specs: n.specs } : {}),
+      id: n.id, name: n.name, price: n.price, before: n.before, url: shopUrl(site, n.url), mpn: n.mpn, ean: n.ean, brand: brandCanon(n.brand), rank, ...(n.specs ? { specs: n.specs } : {}),
       ...(n.used ? { used: true } : {}), ...(n.clearance ? { clearance: true } : {}), ...(n.copies ? { copies: n.copies } : {}),
     }));
   const more = s.more === true && all.length > 0;
   if (!items.length && !more && offset === 0) return { site, status: 'not_found' };
-  return { site, status: 'ok', items, more };
+  // The shop's own brand list (with counts) for the page's brand section, and how the brand filter was applied when it
+  // was not the shop's own ("name" = items were kept by their brand / name).
+  const bf = s.brands ? brandFacets(s.brands, 60) : null;
+  return { site, status: 'ok', items, more, ...(bf && bf.length ? { brands: bf } : {}), ...(s.brandBy === 'name' ? { brandBy: 'name' } : {}) };
 }
 
 // ---- tool handlers ----
@@ -822,7 +874,7 @@ export function searchResult(site, raw, offset = 0) {
 // { endpoint, rid, arg (what was asked for), cat, offset } and goes into every event line of that run.
 export function createRetailRunner(callUpstream, log = () => {}, events = null) {
   return async function run(params, extra, ctx = {}) {
-    const emit = (ev) => { if (events) events.write({ endpoint: ctx.endpoint || null, rid: ctx.rid || null, ...ev, ...(ctx.arg ? { q: sanitizeErr(String(ctx.arg)).slice(0, 200) } : {}), ...(ctx.cat ? { cat: ctx.cat } : {}), ...(ctx.offset ? { offset: ctx.offset } : {}), ...(params.elkDirect ? { fast: true } : {}), ...(params.outletOnly ? { out: true } : {}), ...(params.outletOf ? { out: 'panel' } : {}) }); };
+    const emit = (ev) => { if (events) events.write({ endpoint: ctx.endpoint || null, rid: ctx.rid || null, ...ev, ...(ctx.arg ? { q: sanitizeErr(String(ctx.arg)).slice(0, 200) } : {}), ...(ctx.cat ? { cat: ctx.cat } : {}), ...(ctx.brand ? { brand: ctx.brand } : {}), ...(ctx.offset ? { offset: ctx.offset } : {}), ...(params.elkDirect ? { fast: true } : {}), ...(params.outletOnly ? { out: true } : {}), ...(params.outletOf ? { out: 'panel' } : {}) }); };
     const code = buildRetailCode(params);
     const names = [...(params.sites || []), ...(params.prisjakt ? ['prisjakt'] : [])].join(',');
     let res;

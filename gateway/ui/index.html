@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="/ui/app.css">
 <script src="/ui/merge.js" defer></script>
 <script src="/ui/value.js" defer></script>
+<script src="/ui/series.js" defer></script>
 <script src="/ui/app.js" defer></script>
 </head>
 <body>
@@ -49,18 +50,6 @@
           <option value="gtin14">GTIN-14</option>
         </select>
       </label>
-      <div class="field sortfield">
-        <span class="cap" id="sort-cap">Sort</span>
-        <div id="sort" class="seg" role="radiogroup" aria-labelledby="sort-cap" title="Sort the results (Alt+S cycles)">
-          <button type="button" role="radio" aria-checked="true" tabindex="0" data-sort="best" title="Best match: the order the shops give">Best match</button>
-          <button type="button" role="radio" aria-checked="false" tabindex="-1" data-sort="price_asc" aria-label="Price, low to high" title="Price, low to high">Price &uarr;</button>
-          <button type="button" role="radio" aria-checked="false" tabindex="-1" data-sort="price_desc" aria-label="Price, high to low" title="Price, high to low">Price &darr;</button>
-          <button type="button" role="radio" aria-checked="false" tabindex="-1" data-sort="disc_pct" title="Biggest discount in percent first">Discount %</button>
-          <button type="button" role="radio" aria-checked="false" tabindex="-1" data-sort="disc_kr" title="Biggest discount in kroner first">Discount kr</button>
-          <button type="button" role="radio" aria-checked="false" tabindex="-1" data-sort="value" aria-disabled="true" title="Value: not available yet">Value</button>
-        </div>
-        <p id="sort-why" class="foot" hidden></p>
-      </div>
       <label class="field check">
         <span class="cap">Also check</span>
         <span class="checkbox"><input type="checkbox" id="pj" title="Prisjakt (Alt+P)"><span>Prisjakt</span></span>
@@ -86,6 +75,20 @@
     <ul id="cat-tree" class="cat-tree" role="tree" aria-label="Categories" aria-multiselectable="true"></ul>
   </details>
 
+  <details id="brand-panel" class="catpanel brandpanel" hidden>
+    <summary title="Brands (Alt+B focuses the list)"><span class="cap">Brand</span> <span id="brand-count" class="cat-count">all</span></summary>
+    <div class="cat-bar">
+      <span class="cat-hint" id="brand-hint">Narrow text searches to the checked brands. None checked = every brand.</span>
+      <span class="brand-tools">
+        <label class="brand-find" id="brand-find" hidden><span class="vh">Find a brand</span><input id="brand-filter" type="text" inputmode="search" autocomplete="off" spellcheck="false" maxlength="40" placeholder="Find a brand" title="Type to filter the brand list"></label>
+        <button type="button" id="brand-all" class="link-btn" title="Show every brand or only the top twelve" hidden>Show all</button>
+        <button type="button" id="brand-clear" class="link-btn" title="Uncheck every brand" disabled>Clear</button>
+      </span>
+    </div>
+    <ul id="brand-list" class="brand-list" role="group" aria-label="Brands"></ul>
+    <p id="brand-empty" class="foot brand-empty" hidden></p>
+  </details>
+
   <div id="scan" class="scan" hidden>
     <video id="video" playsinline muted></video>
     <div class="scan-bar">
@@ -106,9 +109,22 @@
   </section>
 
   <section id="cands" class="cands" aria-labelledby="cands-h" hidden>
-    <div class="sec-head"><h2 id="cands-h">Matches</h2></div>
+    <div class="sec-head"><h2 id="cands-h">Matches</h2><button type="button" id="grp" class="link-btn" aria-pressed="true" title="Group the sizes of one TV or monitor series into a single row">Group sizes: on</button></div>
     <ul id="cands-status" class="shopstates" aria-label="Shops"></ul>
     <p id="cat-line" class="foot" hidden></p>
+    <p id="brand-line" class="foot" hidden></p>
+    <div class="sortbar field" id="sortbar">
+      <span class="cap" id="sort-cap">Sort</span>
+      <div id="sort" class="seg" role="radiogroup" aria-labelledby="sort-cap" title="Sort the results (Alt+S cycles)">
+        <button type="button" role="radio" aria-checked="true" tabindex="0" data-sort="best" title="Best match: the order the shops give">Best match</button>
+        <button type="button" role="radio" aria-checked="false" tabindex="-1" data-sort="price_asc" aria-label="Price, low to high" title="Price, low to high">Price &uarr;</button>
+        <button type="button" role="radio" aria-checked="false" tabindex="-1" data-sort="price_desc" aria-label="Price, high to low" title="Price, high to low">Price &darr;</button>
+        <button type="button" role="radio" aria-checked="false" tabindex="-1" data-sort="disc_pct" title="Biggest discount in percent first">Discount %</button>
+        <button type="button" role="radio" aria-checked="false" tabindex="-1" data-sort="disc_kr" title="Biggest discount in kroner first">Discount kr</button>
+        <button type="button" role="radio" aria-checked="false" tabindex="-1" data-sort="value" aria-disabled="true" title="Value: not available yet">Value</button>
+      </div>
+      <p id="sort-why" class="foot" hidden></p>
+    </div>
     <p id="sort-hint" class="foot" hidden></p>
     <ul id="cands-list" class="list" aria-label="Matches"></ul>
     <div class="more-line">
@@ -177,13 +193,15 @@
       <dt><kbd>Alt</kbd>+<kbd>0</kbd></dt><dd>Search in all shops</dd>
       <dt><kbd>Alt</kbd>+<kbd>1</kbd>..<kbd>4</kbd></dt><dd>Search in one shop: Elkjøp, Komplett, Proshop, Power</dd>
       <dt><kbd>Alt</kbd>+<kbd>C</kbd></dt><dd>Focus the category tree (text searches only). In the tree: <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Space</kbd> checks, <kbd>→</kbd> <kbd>←</kbd> open and close a group</dd>
-      <dt><kbd>Alt</kbd>+<kbd>S</kbd></dt><dd>Cycle the sort: best match, price, discount, value (also remembered for the next search). Every sort also has a button in the Sort group, and the Price and Discount headings of a product sort its shops</dd>
+      <dt><kbd>Alt</kbd>+<kbd>B</kbd></dt><dd>Focus the brand list (text searches only). <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Space</kbd> checks. A change searches again with the checked brands; the box under it filters a long list, Show all lists every brand</dd>
+      <dt><kbd>Alt</kbd>+<kbd>S</kbd></dt><dd>Cycle the sort: best match, price, discount, value (also remembered for the next search). Every sort also has a button in the Sort bar right above the results, and the Price and Discount headings of a product sort its shops</dd>
       <dt><kbd>Alt</kbd>+<kbd>T</kbd></dt><dd>Cycle the code type</dd>
       <dt><kbd>Alt</kbd>+<kbd>P</kbd></dt><dd>Prisjakt on or off</dd>
       <dt><kbd>Alt</kbd>+<kbd>E</kbd></dt><dd>Fast Elkjøp on or off (when the server allows it)</dd>
       <dt><kbd>Alt</kbd>+<kbd>O</kbd></dt><dd>Outlet only on or off: used and demo units instead of new products (Komplett has none; Elkjøp needs Fast Elkjøp)</dd>
       <dt><kbd>↓</kbd> <kbd>↑</kbd> <kbd>j</kbd> <kbd>k</kbd></dt><dd>Move between rows or matches</dd>
       <dt><kbd>Enter</kbd> <kbd>o</kbd></dt><dd>Open the shop page, or choose the match</dd>
+      <dt><kbd>&larr;</kbd> <kbd>&rarr;</kbd> on a series row</dt><dd>Another size of the series (each size is also a button on the row). <kbd>Space</kbd> shows or hides every size as its own row (the Sizes button). Group sizes in the match heading turns the folding off and on</dd>
       <dt><kbd>v</kbd></dt><dd>Show or hide how the value score of the row is made up</dd>
       <dt><kbd>u</kbd></dt><dd>Every outlet copy of the match (store, condition, price, saving). In the list: <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Enter</kbd> opens the shop page, <kbd>Esc</kbd> closes</dd>
       <dt><kbd>Backspace</kbd> <kbd>Esc</kbd> <kbd>Alt</kbd>+<kbd>&larr;</kbd></dt><dd>From a product, back to the search results exactly as they were (also the browser's Back button)</dd>
@@ -193,7 +211,7 @@
       <dt><kbd>m</kbd></dt><dd>Copy the model number</dd>
       <dt><kbd>?</kbd></dt><dd>This help</dd>
     </dl>
-    <p class="foot">Nothing here is keyboard only. Every shortcut has a button or control on the page: the shop, code type, sort, Prisjakt and Fast Elk&oslash;p controls, History for earlier searches, Copy buttons on the code, the model and every shop row, Load more, Back and Shortcuts. The shortcut is in each control's tooltip.</p>
+    <p class="foot">Nothing here is keyboard only. Every shortcut has a button or control on the page: the shop, code type, Prisjakt and Fast Elk&oslash;p controls, the Sort bar above the results, the Brand list with its Clear, Show all and filter box, History for earlier searches, Copy buttons on the code, the model and every shop row, Load more, Back and Shortcuts. The shortcut is in each control's tooltip.</p>
   </div>
 </div>
 </body>
