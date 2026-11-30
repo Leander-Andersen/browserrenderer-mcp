@@ -295,4 +295,28 @@ li[data-state="loading"] .status-text { border-style: dotted; }
 .vbreak .vsum { grid-column: 1 / -1; border-top: 2px solid var(--line); padding-top: 3px; font-weight: 800; }
 .vbreak .vnote { grid-column: 1 / -1; color: var(--muted); font-family: var(--font); font-weight: 600; }
 #sort-hint { color: var(--muted); }
+
+/* outlet: the chip on a match, its tags, and the panel of every copy */
+.cand .ochip { grid-column: 1; justify-self: start; display: inline-flex; align-items: center; gap: 8px; background: var(--field); color: var(--ink); border: 2px solid var(--line); min-height: 0; padding: 1px 8px 1px 1px; font: 800 13px var(--mono); font-variant-numeric: tabular-nums; cursor: pointer; }
+.cand .ochip:hover { background: var(--head); }
+.omark { display: inline-block; width: 16px; height: 18px; border-right: 2px solid var(--line); }
+.cand .tags { grid-column: 1; display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.otag, .ctag { display: inline-block; padding: 1px 6px; border: 2px solid var(--line); font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; }
+.otag { background: var(--ink); color: var(--bg); }
+.ctag { background: var(--field); }
+.sheet.wide { max-width: 980px; }
+.othead, .orow { grid-template-columns: minmax(6rem, .9fr) minmax(7rem, 1.3fr) minmax(7rem, 1.3fr) 8rem 9rem 7rem 4.5rem; }
+.othead { margin-top: 10px; }
+.orow .c-price .now { font-size: 18px; }
+.c-save { flex-direction: column; align-items: flex-start; gap: 0; font: 700 13px var(--mono); }
+.c-store, .c-cond, .c-avail { font-weight: 600; font-size: 14px; }
+#outlet-list { margin-top: 0; }
+#outlet-name { margin: 0 0 8px; }
+@media (max-width: 720px) {
+  .orow { grid-template-columns: 1fr 1fr; }
+  .orow .c-store, .orow .c-cond, .orow .c-avail { grid-column: 1 / -1; border-top: 1px solid var(--line-soft); }
+  .orow .c-store::before, .orow .c-cond::before, .orow .c-avail::before { flex-basis: auto !important; margin-right: 8px; }
+  .orow .c-price { grid-column: 1; }
+  .orow .c-save { grid-column: 2; }
+}
 #sort option:disabled { color: var(--muted); }

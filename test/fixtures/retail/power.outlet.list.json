@@ -1,0 +1,41 @@
+{
+ "products": [
+  {
+   "productId": 3186284,
+   "title": "Dacota Turn TV-veggfeste 40-65\"",
+   "manufacturerName": "Dacota",
+   "productManufactorIdentity": "DATURNBK",
+   "elguideId": "DATURNBK",
+   "price": 1049,
+   "stockCount": 1,
+   "storesStockCount": 894,
+   "url": "/tv-og-lyd/veggfeste-og-stativ/tv-veggfeste/dacota-turn-tv-veggfeste-40-65/p-3186284/",
+   "outletId": 1348965,
+   "outletReason": "retur",
+   "outletStoreShort": "POWER Lørenskog",
+   "outletStoreId": 1118,
+   "outletUrl": "/tv-og-lyd/veggfeste-og-stativ/tv-veggfeste/dacota-turn-tv-veggfeste-40-65/p-3186284/o-1348965/",
+   "outletProductNormalPrice": 1498
+  },
+  {
+   "productId": 3186284,
+   "title": "Dacota Turn TV-veggfeste 40-65\"",
+   "manufacturerName": "Dacota",
+   "productManufactorIdentity": "DATURNBK",
+   "elguideId": "DATURNBK",
+   "price": 899,
+   "stockCount": 1,
+   "storesStockCount": 894,
+   "url": "/tv-og-lyd/veggfeste-og-stativ/tv-veggfeste/dacota-turn-tv-veggfeste-40-65/p-3186284/",
+   "outletId": 1348990,
+   "outletReason": "Tidligere utstilling",
+   "outletStoreShort": "POWER Molde",
+   "outletStoreId": 1146,
+   "outletUrl": "/tv-og-lyd/veggfeste-og-stativ/tv-veggfeste/dacota-turn-tv-veggfeste-40-65/p-3186284/o-1348990/",
+   "outletProductNormalPrice": 1498
+  }
+ ],
+ "startIndex": 0,
+ "totalProductCount": 2,
+ "isLastPage": true
+}

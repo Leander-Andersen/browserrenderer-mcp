@@ -6,6 +6,12 @@
 // A merged row holds at most one candidate per shop; a second candidate of the same shop with the same
 // model (a B-grade demo unit, a bundle) stays a row of its own.
 //
+// Outlet copies (used / demo units of a product, see retail.mjs normalizeCopies) are not shop entries: an item with
+// used: true is one copy (or a few, one per store), an ordinary item may carry copies: [...] of its own. Copies hang
+// on the row as row.copies; a copy-only row (outlet-only search, or a demo whose new product was not listed) has
+// row.outletOnly and its shop chips show each shop's cheapest copy. A used item joins the row of its new product by
+// EAN, model, or "<shop>:<new product's id>", never by words in the name alone.
+//
 // Rank: score = sum over shops of 1 / (the shop's own position of the candidate), so a product several shops
 // list, and list high, comes first. Ties: more shops, then the order the rows were first seen in, so rows
 // already on the screen keep their place when later answers arrive.
@@ -47,6 +53,16 @@
     return keys;
   }
 
+  // The keys a used item can be matched on: the strong ones only.
+  function usedKeys(item) {
+    const keys = [];
+    const g = gtin14(item && item.ean);
+    if (g) keys.push(`g:${g}`);
+    const m = normModel(item && item.mpn);
+    if (m && mpnOk(m)) keys.push(`m:${m}`);
+    return keys;
+  }
+
   function createMerger() {
     const groups = new Set();
     const byKey = new Map(); // key -> Set of groups
@@ -62,6 +78,8 @@
     const absorb = (into, from) => {
       if (into === from || into.entries.some((e) => hasSite(from, e.site))) return false;
       into.entries.push(...from.entries);
+      into.used.push(...from.used);
+      for (const [k, c] of from.copies) if (!into.copies.has(k)) into.copies.set(k, c);
       for (const k of from.keys) {
         index(into, k);
         byKey.get(k).delete(from);
@@ -70,7 +88,18 @@
       return true;
     };
 
-    // items: [{ id, name, price, before, url, mpn, ean, brand, rank, specs? }] of one shop. Returns true when anything was added.
+    const copyOk = (c) => c && typeof c === 'object' && typeof c.price === 'number' && c.id;
+    const addCopies = (g, site, list) => {
+      for (const c of Array.isArray(list) ? list : []) {
+        if (!copyOk(c)) continue;
+        const k = `${site}:${c.id}`;
+        if (!g.copies.has(k)) g.copies.set(k, { ...c, shop: site });
+      }
+    };
+    const newGroup = () => { const g = { id: ++seq, entries: [], used: [], copies: new Map(), keys: new Set() }; groups.add(g); return g; };
+
+    // items: [{ id, name, price, before, url, mpn, ean, brand, rank, specs?, used?, copies?, clearance? }] of one shop.
+    // Returns true when anything was added.
     function add(site, items) {
       let changed = false;
       for (const it of Array.isArray(items) ? items : []) {
@@ -79,16 +108,37 @@
         const entry = {
           site, id: String(it.id), name: String(it.name || ''), price: it.price, before: typeof it.before === 'number' ? it.before : null,
           url: it.url || '', mpn: it.mpn || '', ean: it.ean || '', brand: it.brand || '', rank: Math.max(1, Number(it.rank) || 1),
-          specs: typeof it.specs === 'string' ? it.specs : '',
+          specs: typeof it.specs === 'string' ? it.specs : '', clearance: it.clearance === true,
         };
+        if (it.used === true) {
+          // one outlet copy (or the copies of one record): joins its new product's row
+          const copies = (Array.isArray(it.copies) ? it.copies : []).filter(copyOk);
+          const keys = usedKeys(entry);
+          for (const c of copies) if (c.newId) keys.push(`i:${site}:${c.newId}`);
+          const cands = [];
+          for (const k of keys) for (const g of byKey.get(k) || []) if (!cands.includes(g)) cands.push(g);
+          let g = cands[0];
+          if (g) for (const other of cands.slice(1)) absorb(g, other);
+          else g = newGroup();
+          g.used.push(entry);
+          addCopies(g, site, copies);
+          for (const k of keys) index(g, k);
+          changed = true;
+          continue;
+        }
         const keys = matchKeys(entry);
         const cands = [];
         for (const k of keys) for (const g of byKey.get(k) || []) if (!cands.includes(g) && !hasSite(g, site)) cands.push(g);
+        // the copy-only row of this product (a demo unit seen before its new product) joins by id too
+        const idKey = `i:${site}:${entry.id}`;
+        for (const g of byKey.get(idKey) || []) if (!cands.includes(g) && !hasSite(g, site)) cands.push(g);
         let g = cands[0];
         if (g) for (const other of cands.slice(1)) absorb(g, other);
-        else { g = { id: ++seq, entries: [], keys: new Set() }; groups.add(g); }
+        else g = newGroup();
         g.entries.push(entry);
+        addCopies(g, site, it.copies);
         for (const k of keys) index(g, k);
+        index(g, idKey);
         changed = true;
       }
       return changed;
@@ -98,9 +148,28 @@
     function view() {
       const rows = [];
       for (const g of groups) {
-        const byRank = [...g.entries].sort((a, b) => a.rank - b.rank || SITE_ORDER.indexOf(a.site) - SITE_ORDER.indexOf(b.site));
-        const shops = [...g.entries].sort((a, b) => a.price - b.price || SITE_ORDER.indexOf(a.site) - SITE_ORDER.indexOf(b.site));
+        const outletOnly = g.entries.length === 0;
+        const byRank = [...(outletOnly ? g.used : [...g.entries, ...g.used])].sort((a, b) => a.rank - b.rank || SITE_ORDER.indexOf(a.site) - SITE_ORDER.indexOf(b.site));
+        // a copy-only row shows each shop's cheapest copy as that shop's chip
+        let shopList = g.entries;
+        if (outletOnly) {
+          const best = new Map();
+          for (const e of g.used) if (!best.has(e.site) || e.price < best.get(e.site).price) best.set(e.site, e);
+          shopList = [...best.values()];
+        }
+        const shops = [...shopList].sort((a, b) => a.price - b.price || SITE_ORDER.indexOf(a.site) - SITE_ORDER.indexOf(b.site));
         const cheapest = shops[0];
+        const copies = [...g.copies.values()].sort((a, b) => a.price - b.price || SITE_ORDER.indexOf(a.shop) - SITE_ORDER.indexOf(b.shop));
+        let outlet = null;
+        if (copies.length) {
+          const c = copies[0];
+          const same = g.entries.find((e) => e.site === c.shop);
+          const np = typeof c.newPrice === 'number' ? c.newPrice : same ? same.price : (g.entries.length ? Math.min(...g.entries.map((e) => e.price)) : null);
+          outlet = { price: c.price, site: c.shop, newPrice: np, pct: typeof np === 'number' && np > c.price ? Math.round((1 - c.price / np) * 100) : null, count: copies.length };
+        }
+        const refs = {};
+        for (const e of g.entries) refs[e.site] = e.id;
+        for (const c of copies) if (c.newId && !refs[c.shop]) refs[c.shop] = c.newId;
         let ean = '';
         for (const e of byRank) if (gtin14(e.ean)) { ean = e.ean.replace(/\D/g, ''); break; }
         rows.push({
@@ -113,7 +182,8 @@
           before: cheapest.before,
           cheapest: cheapest.site,
           shops,
-          score: g.entries.reduce((s, e) => s + 1 / e.rank, 0),
+          score: [...g.entries, ...g.used].reduce((s, e) => s + 1 / e.rank, 0),
+          copies, outlet, outletOnly, refs, clearance: g.entries.some((e) => e.clearance),
         });
       }
       rows.sort((a, b) => b.score - a.score || b.shops.length - a.shops.length || a.id - b.id);

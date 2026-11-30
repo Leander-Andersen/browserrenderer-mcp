@@ -380,7 +380,77 @@ export function normalizeDetail(site, d) {
   } catch { return null; }
 }
 
-// One raw candidate -> { site, id, name, price, before, url, mpn, ean, brand }
+// ---- outlet copies (used / demo units) ----
+//
+// One copy = { shop, kind: 'used', newKey, newId, price, newPrice, condition, store, storeId, online, inStore, url, id }.
+// newKey is the new product's EAN when known, else "<shop>:<the shop's id of the new product>". newPrice = what the new
+// product costs (null when unknown). store = the shop's branch (null for online-only), online / inStore = bool | null.
+// Clearance (a "OUTLET" badge or tag on a NEW item) is not a copy: it is only the flag `clearance` on the item.
+
+const absUrl = (site, u) => {
+  if (typeof u !== 'string' || !u) return '';
+  try { return shopUrl(site, new URL(u, HOME[site]).href); } catch { return ''; }
+};
+const moneyOrNull = (n) => (typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : null);
+
+// Raw item of one shop -> its outlet copies ([] for an ordinary product without any).
+export function normalizeCopies(site, it) {
+  const out = [];
+  if (!it || typeof it !== 'object') return out;
+  if (site === 'elkjop') {
+    const o = it.ob;
+    if (o && typeof o === 'object') {
+      const newId = T(String(o.alt || '').replace(/B\d{2,}$/, ''), 20);
+      const ean = String(o.ean || '').replace(/\D/g, '');
+      const stores = Array.isArray(o.st) && o.st.length ? o.st : [['', '']];
+      for (const [sid, name] of stores) {
+        out.push({
+          shop: site, kind: 'used', newKey: ean || `elkjop:${newId}`, newId, price: moneyOrNull(o.pa), newPrice: moneyOrNull(o.ap),
+          condition: T(o.gt || o.g, 120), store: name ? T(name, 80) : (sid ? `Store ${T(sid, 8)}` : null), storeId: T(sid, 8),
+          online: typeof o.onl === 'boolean' ? o.onl : null, inStore: sid ? true : (typeof o.ins === 'boolean' ? o.ins : null),
+          url: absUrl(site, it.url), id: T(`${it.id}${sid ? `@${sid}` : ''}`, 40),
+        });
+      }
+    } else if (it.cb && typeof it.cb === 'object') {
+      const dyn = elkPrice(it.dyn, null);
+      out.push({
+        shop: site, kind: 'used', newKey: `elkjop:${T(it.id, 20)}`, newId: T(it.id, 20), price: moneyOrNull(it.cb.p), newPrice: moneyOrNull(dyn.price),
+        condition: '', store: null, storeId: '', online: null, inStore: null, url: '', id: T(it.cb.id || `${it.id}-outlet`, 40),
+      });
+    }
+  } else if (site === 'power') {
+    const one = (price, normal, reason, store, sid, url, oid, newId) => out.push({
+      shop: site, kind: 'used', newKey: `power:${newId}`, newId, price: moneyOrNull(price), newPrice: moneyOrNull(normal), condition: T(reason, 80),
+      store: store ? T(store, 80) : null, storeId: T(sid, 8), online: null, inStore: true, url: absUrl(site, url), id: `o${T(oid, 12)}`,
+    });
+    const a = it.api;
+    if (it.out && typeof it.out === 'object') {
+      const c = it.out;
+      one(c.price, c.normal, c.reason, c.store, c.sid, c.url || it.url, c.oid, T(it.id, 12));
+    } else if (a && a.oid) {
+      one(a.price, a.onormal, a.oreason, a.ostore, a.osid, a.ourl || it.url, a.oid, T(a.id || it.id, 12));
+    } else if (Array.isArray(it.outlets)) {
+      const base = a && typeof a.price === 'number' ? a.price : null;
+      for (const c of it.outlets) one(c.price, c.normal ?? base, c.reason, c.store, c.sid, c.url, c.oid, T(it.id, 12));
+    }
+  } else if (site === 'proshop') {
+    if (it.demo) {
+      out.push({
+        shop: site, kind: 'used', newKey: `proshop:${T(it.newId, 12)}`, newId: T(it.newId, 12), price: parseMoney(it.price), newPrice: null, condition: 'Demo',
+        store: null, storeId: '', online: true, inStore: false, url: absUrl(site, it.url), id: T(it.id, 40),
+      });
+    }
+  }
+  return out.filter((c) => c.price !== null);
+}
+
+// An item that IS an outlet copy (not a new product with copies attached).
+const isUsedItem = (site, it) => Boolean(
+  (site === 'elkjop' && it.ob) || (site === 'power' && (it.out || (it.api && it.api.oid))) || (site === 'proshop' && it.demo),
+);
+
+// One raw candidate -> { site, id, name, price, before, url, mpn, ean, brand, ... }; an outlet copy has used: true and
+// its price is the cheapest copy's; before is the new price when known. copies: [...] on anything that has some.
 export function normalizeItem(site, it) {
   if (!it || typeof it !== 'object') return null;
   let name = '';
@@ -390,7 +460,18 @@ export function normalizeItem(site, it) {
   let ean = '';
   let brand = '';
   let specs = '';
-  if (site === 'elkjop') {
+  let clearance = false;
+  const used = isUsedItem(site, it);
+  let id = it.id;
+  const copies = normalizeCopies(site, it);
+  if (used) {
+    const best = copies.length ? copies.reduce((a, c) => (c.price < a.price ? c : a)) : null;
+    price = best ? best.price : null;
+    before = best && best.newPrice !== null && best.newPrice > best.price ? best.newPrice : null;
+    if (site === 'elkjop') { name = it.ob.t; mpn = it.ob.mp; brand = it.ob.br; ean = it.ob.ean; }
+    else if (site === 'power') { const a = it.api || {}; name = a.title; mpn = a.mpn; brand = a.brand; specs = a.sales || a.desc; if (a.oid) id = `o${a.oid}`; else if (best) id = best.id; }
+    else { name = it.name; mpn = it.mpn; specs = it.spec; }
+  } else if (site === 'elkjop') {
     name = (it.dyn && it.dyn.title) || '';
     ({ price, before } = elkPrice(it.dyn, null));
     if (it.dyn) ({ mpn, gtin: ean, brand } = it.dyn);
@@ -400,6 +481,7 @@ export function normalizeItem(site, it) {
     price = it.ld ? ldPrice(it.ld).price : null;
     if (it.ld) ({ mpn, gtin: ean, brand } = it.ld);
     if (it.ld) { specs = it.ld.spec; if (typeof it.ld.was === 'number' && price !== null && it.ld.was > price) before = it.ld.was; }
+    clearance = Boolean(it.ld && it.ld.clr);
   } else if (site === 'proshop') {
     name = it.name;
     price = parseMoney(it.price);
@@ -407,6 +489,7 @@ export function normalizeItem(site, it) {
     before = pre !== null && price !== null && pre > price ? pre : null;
     mpn = it.mpn;
     specs = it.spec;
+    clearance = it.clr === true;
   } else if (site === 'power') {
     name = it.api ? it.api.title : '';
     price = it.api && typeof it.api.price === 'number' ? it.api.price : null;
@@ -416,9 +499,10 @@ export function normalizeItem(site, it) {
   }
   const g = String(ean || '').replace(/\D/g, '');
   return {
-    site, id: T(it.id, 40), name: T(name, 200), price, before, url: T(it.url, 400),
+    site, id: T(id, 40), name: T(name, 200), price, before, url: T(it.url, 400),
     mpn: T(mpn, 80), ean: g.length >= 8 && g.length <= 14 ? g : '', brand: T(brand, 80),
     ...(specs ? { specs: T(specs, 240) } : {}),
+    ...(used ? { used: true } : {}), ...(clearance ? { clearance: true } : {}), ...(copies.length ? { copies } : {}),
   };
 }
 
@@ -483,7 +567,7 @@ export function formatProduct(p, mode) {
 }
 
 const STATUS_TEXT = {
-  not_found: 'not found', no_category: 'not sold in this category', blocked: 'blocked by the site', timeout: 'timed out', error: 'error',
+  not_found: 'not found', no_category: 'not sold in this category', no_outlet: 'has no outlet or demo items', fast_only: 'outlet needs Fast Elkjøp', blocked: 'blocked by the site', timeout: 'timed out', error: 'error',
 };
 const statusText = (s) => STATUS_TEXT[s.status] || s.status || 'error';
 
@@ -573,7 +657,7 @@ export function formatCompare(ean, raw, mode, wantPrisjakt) {
 
 // ---- structured results (for the price compare page) ----
 
-const UI_STATUSES = new Set(['not_found', 'no_category', 'blocked', 'timeout', 'error']);
+const UI_STATUSES = new Set(['not_found', 'no_category', 'no_outlet', 'fast_only', 'blocked', 'timeout', 'error']);
 const numOrNull = (n) => (typeof n === 'number' && Number.isFinite(n) ? n : null);
 
 // Normalised product -> the plain object the page API serves (no specs, no description).
@@ -622,9 +706,10 @@ export const SEARCH_OFFSET_MAX = 200;
 // -> { value: { query, sites, offset, limit } } or { error }
 export function validateSearch(args) {
   const a = A(args);
-  const known = new Set(['query', 'sites', 'offset', 'limit', 'category', 'sort', 'fast']);
+  const known = new Set(['query', 'sites', 'offset', 'limit', 'category', 'sort', 'fast', 'outlet']);
   for (const k of Object.keys(a)) if (!known.has(k)) return { error: `Unknown argument: ${k}` };
   if (a.fast !== undefined && typeof a.fast !== 'boolean') return { error: 'fast must be a boolean' };
+  if (a.outlet !== undefined && typeof a.outlet !== 'boolean') return { error: 'outlet must be a boolean' };
   let category;
   if (a.category !== undefined) {
     const c = validateCategories(a.category);
@@ -648,14 +733,61 @@ export function validateSearch(args) {
   if (!Number.isInteger(offset) || offset < 0 || offset > SEARCH_OFFSET_MAX) return { error: `offset must be an integer from 0 to ${SEARCH_OFFSET_MAX}` };
   const limit = a.limit === undefined ? SEARCH_LIMIT_DEFAULT : a.limit;
   if (!Number.isInteger(limit) || limit < 1 || limit > SEARCH_LIMIT_MAX) return { error: `limit must be an integer from 1 to ${SEARCH_LIMIT_MAX}` };
-  return { value: { query, sites, offset, limit, ...(category ? { categories: category } : {}), ...(a.sort ? { sort: a.sort } : {}), ...(a.fast === true ? { fast: true } : {}) } };
+  return { value: { query, sites, offset, limit, ...(category ? { categories: category } : {}), ...(a.sort ? { sort: a.sort } : {}), ...(a.fast === true ? { fast: true } : {}), ...(a.outlet === true ? { outlet: true } : {}) } };
 }
 
 export function searchParams(site, v, opts) {
   return {
     sites: [site], kind: 'query', value: v.query, list: true, offset: v.offset, limit: v.limit, need: 'basic', prisjakt: false, perSiteMs: PER_SITE_MS, totalMs: TOTAL_MS,
     ...(directOn(v, opts, [site]) ? { elkDirect: true } : {}), ...(v.categories ? { cats: catsFor(v.categories, [site]) } : {}), ...(v.sort ? { sort: v.sort } : {}),
+    ...(v.outlet ? { outletOnly: true } : {}),
   };
+}
+
+// ---- every outlet copy of one product (the panel) ----
+
+export const OUTLET_SITES = ['elkjop', 'power', 'proshop']; // komplett has no used or demo items
+const MODEL_RE = /^[\p{L}\p{N}][\p{L}\p{N} ._/+()-]{1,78}$/u;
+// -> { value: { ean?, model?, elk?, power?, proshop?, fast? } } or { error }. Needs an ean or a model.
+export function validateOutlet(args) {
+  const a = A(args);
+  const known = new Set(['ean', 'model', 'elk', 'power', 'proshop', 'fast']);
+  for (const k of Object.keys(a)) if (!known.has(k)) return { error: `Unknown argument: ${k}` };
+  if (a.fast !== undefined && typeof a.fast !== 'boolean') return { error: 'fast must be a boolean' };
+  const v = {};
+  if (a.ean !== undefined) {
+    const g = checkGtin(a.ean);
+    if (g.error) return { error: g.error };
+    v.ean = g.digits;
+  }
+  if (a.model !== undefined) {
+    if (typeof a.model !== 'string' || !MODEL_RE.test(a.model.trim()) || CONTROL_RE.test(a.model)) return { error: 'model must be 2-80 characters of letters, digits and . _ / + - ( )' };
+    v.model = a.model.trim();
+  }
+  for (const k of ['elk', 'power', 'proshop']) {
+    if (a[k] === undefined) continue;
+    if (typeof a[k] !== 'string' || !ID_RE.test(a[k])) return { error: `${k} must be 4-10 digits` };
+    v[k] = a[k];
+  }
+  if (!v.ean && !v.model) return { error: 'Give an ean or a model' };
+  return { value: { ...v, ...(a.fast === true ? { fast: true } : {}) } };
+}
+
+export function outletParams(site, v, opts) {
+  const g = v.ean ? checkGtin(v.ean) : null;
+  return {
+    sites: [site], kind: 'query', value: (g ? g.search : v.model) || '', list: true, offset: 0, limit: 20, need: 'basic', prisjakt: false, perSiteMs: PER_SITE_MS, totalMs: TOTAL_MS,
+    outletOf: { ...(g ? { ean: g.search } : {}), ...(v.model ? { model: v.model } : {}), ...(v.elk ? { elk: v.elk } : {}), ...(v.power ? { power: v.power } : {}), ...(v.proshop ? { proshop: v.proshop } : {}) },
+    ...(directOn(v, opts, [site]) ? { elkDirect: true } : {}),
+  };
+}
+
+// Raw run of one shop's outlet copies -> { site, status, copies? }, cheapest first.
+export function outletResult(site, raw) {
+  const s = raw && raw.sites ? raw.sites[site] : null;
+  if (!s || s.status !== 'ok') return { site, status: s && UI_STATUSES.has(s.status) ? s.status : 'error' };
+  const copies = (Array.isArray(s.items) ? s.items : []).flatMap((i) => normalizeCopies(site, i)).sort((x, y) => x.price - y.price).slice(0, 100);
+  return { site, status: 'ok', copies };
 }
 
 const shopUrl = (site, u) => {
@@ -673,7 +805,10 @@ export function searchResult(site, raw, offset = 0) {
   const all = (Array.isArray(s.items) ? s.items : []).map((i, idx) => ({ n: normalizeItem(site, i), rank: offset + idx + 1 })).filter((x) => x.n);
   const items = all
     .filter(({ n }) => typeof n.price === 'number' && n.id && n.name)
-    .map(({ n, rank }) => ({ id: n.id, name: n.name, price: n.price, before: n.before, url: shopUrl(site, n.url), mpn: n.mpn, ean: n.ean, brand: n.brand, rank, ...(n.specs ? { specs: n.specs } : {}) }));
+    .map(({ n, rank }) => ({
+      id: n.id, name: n.name, price: n.price, before: n.before, url: shopUrl(site, n.url), mpn: n.mpn, ean: n.ean, brand: n.brand, rank, ...(n.specs ? { specs: n.specs } : {}),
+      ...(n.used ? { used: true } : {}), ...(n.clearance ? { clearance: true } : {}), ...(n.copies ? { copies: n.copies } : {}),
+    }));
   const more = s.more === true && all.length > 0;
   if (!items.length && !more && offset === 0) return { site, status: 'not_found' };
   return { site, status: 'ok', items, more };
@@ -687,7 +822,7 @@ export function searchResult(site, raw, offset = 0) {
 // { endpoint, rid, arg (what was asked for), cat, offset } and goes into every event line of that run.
 export function createRetailRunner(callUpstream, log = () => {}, events = null) {
   return async function run(params, extra, ctx = {}) {
-    const emit = (ev) => { if (events) events.write({ endpoint: ctx.endpoint || null, rid: ctx.rid || null, ...ev, ...(ctx.arg ? { q: sanitizeErr(String(ctx.arg)).slice(0, 200) } : {}), ...(ctx.cat ? { cat: ctx.cat } : {}), ...(ctx.offset ? { offset: ctx.offset } : {}), ...(params.elkDirect ? { fast: true } : {}) }); };
+    const emit = (ev) => { if (events) events.write({ endpoint: ctx.endpoint || null, rid: ctx.rid || null, ...ev, ...(ctx.arg ? { q: sanitizeErr(String(ctx.arg)).slice(0, 200) } : {}), ...(ctx.cat ? { cat: ctx.cat } : {}), ...(ctx.offset ? { offset: ctx.offset } : {}), ...(params.elkDirect ? { fast: true } : {}), ...(params.outletOnly ? { out: true } : {}), ...(params.outletOf ? { out: 'panel' } : {}) }); };
     const code = buildRetailCode(params);
     const names = [...(params.sites || []), ...(params.prisjakt ? ['prisjakt'] : [])].join(',');
     let res;

@@ -138,7 +138,32 @@ export function trimPower(p) {
     stockStatus: num(p.webStockStatus),
     stockText: cleanText(p.webStockTextShort || p.webStockText, 80),
     canAdd: typeof p.canAddToCart === 'boolean' ? p.canAddToCart : null,
+    // Only on an outlet copy (productlists o=true): the copy's own id, page, reason, store and the new product's price.
+    ...(p.outletId !== undefined && p.outletId !== null ? {
+      oid: cleanText(p.outletId, 12), ourl: cleanText(p.outletUrl, 400), oreason: cleanText(p.outletReason, 80),
+      ostore: cleanText(p.outletStoreShort, 80), osid: cleanText(p.outletStoreId, 8), onormal: num(p.outletProductNormalPrice),
+    } : {}),
   };
+}
+
+// One /api/v2/products/<id>/outlet element (power.no, one copy of a product) -> the few fields we use, or null.
+export function trimPowerOutlet(o) {
+  if (!o || typeof o !== 'object' || o.outletId === undefined || o.outletId === null) return null;
+  const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const st = o.store && typeof o.store === 'object' ? o.store : {};
+  const op = o.outletProduct && typeof o.outletProduct === 'object' ? o.outletProduct : {};
+  return {
+    oid: cleanText(o.outletId, 12), price: num(o.salesPrice), qty: num(o.quantity),
+    reason: cleanText(o.otherReason || op.outletReason, 80), store: cleanText(st.name, 80), sid: cleanText(st.storeId, 8),
+    url: cleanText(op.outletUrl, 400), normal: num(op.outletProductNormalPrice),
+  };
+}
+
+// Elkjøp outlet records carry a 16 character GTIN: "10" + the grade digit + the EAN-13 of the new product.
+// -> the EAN (digits) for those, the plain digits (14 at most) for anything else.
+export function elkEan(s) {
+  const d = typeof s === 'string' || typeof s === 'number' ? String(s).replace(/\D/g, '') : '';
+  return d.length === 16 && d.startsWith('10') ? d.slice(3) : d.slice(0, 14);
 }
 
 // komplett.no /md/product/{id}: stock line and the Spesifikasjoner list.
@@ -236,11 +261,15 @@ export function elkFacetFilter(names) {
 
 // The Algolia multi-query body for one commerce results page, as www.elkjop.no's search page builds it
 // (page is 0-based; hitsPerPage 48).
-export function algoliaBody(index, q, page, hitsPerPage, cats) {
+export function algoliaBody(index, q, page, hitsPerPage, cats, outlet) {
   // cats: null, or a list of category name paths (one facet filter each, ORed inside the one inner array)
+  // outlet: true = only the outlet records (their own inner array, so it is ANDed with the categories)
   const ffs = (Array.isArray(cats) ? cats : []).map(elkFacetFilter).filter(Boolean);
   const r = { indexName: index, analyticsTags: ['search-page', 'external'], clickAnalytics: false };
-  if (ffs.length) r.facetFilters = [ffs];
+  const all = [];
+  if (outlet === true) all.push(['hierarchicalCategories.lvl1:Outlet']);
+  if (ffs.length) all.push(ffs);
+  if (all.length) r.facetFilters = all;
   Object.assign(r, { facets: ['*'], highlightPostTag: '__/ais-highlight__', highlightPreTag: '__ais-highlight__', hitsPerPage, maxValuesPerFacet: 1000, page, query: q, ruleContexts: ['desktop'] });
   return { requests: [r] };
 }
@@ -271,9 +300,20 @@ export function parseAlgolia(j) {
     if (!/^\d{4,10}$/.test(id)) { skipped++; continue; }
     const hit = {
       id, url: typeof h.productUrl === 'string' ? h.productUrl.slice(0, 400) : '',
-      gtin: typeof h.GTIN === 'string' || typeof h.GTIN === 'number' ? String(h.GTIN).replace(/\D/g, '').slice(0, 14) : '',
+      gtin: elkEan(h.GTIN),
     };
     if (typeof h.sp === 'string' && h.sp) hit.sp = h.sp.slice(0, 260);
+    // An outlet record (b = its grade) or the new product's cheapest outlet copy (cb); see elkAlgolia for the short names.
+    if (h.b && typeof h.b === 'object' && typeof h.alt === 'string') {
+      hit.ob = {
+        t: typeof h.t === 'string' ? h.t.slice(0, 200) : '', br: typeof h.br === 'string' ? h.br.slice(0, 80) : '', mp: typeof h.mp === 'string' ? h.mp.slice(0, 80) : '',
+        ean: hit.gtin, pa: n(h.pa), alt: h.alt.slice(0, 30), g: typeof h.b.g === 'string' ? h.b.g.slice(0, 8) : '', gt: typeof h.b.t === 'string' ? h.b.t.slice(0, 120) : '', ap: n(h.b.a),
+        sw: Array.isArray(h.sw) ? h.sw.filter((x) => typeof x === 'string' && /^\d{1,8}$/.test(x)).slice(0, 30) : [],
+        onl: typeof h.onl === 'boolean' ? h.onl : null, ins: typeof h.ins === 'boolean' ? h.ins : null,
+      };
+    } else if (h.cb && typeof h.cb === 'object' && n(h.cb.p) !== null) {
+      hit.cb = { id: typeof h.cb.a === 'string' || typeof h.cb.a === 'number' ? String(h.cb.a).slice(0, 12) : '', p: n(h.cb.p) };
+    }
     hits.push(hit);
   }
   if (!hits.length && skipped) return null; // nothing readable: the shape changed, let the page do it
@@ -293,8 +333,8 @@ export function komplettCatUrl(base, path, q, pages, sort) {
 export function proshopUrl(base, q, catid, n, sort) {
   return base + '/?s=' + encodeURIComponent(q) + (catid ? '&catid=' + encodeURIComponent(catid) : '') + (sort === 'price_asc' ? '&o=1028' : sort === 'price_desc' ? '&o=2052' : '') + (n > 1 ? '&pn=' + n : '');
 }
-export function powerUrl(base, q, catId, size, from, sort) {
-  return base + '/api/v2/productlists?size=' + size + '&q=' + encodeURIComponent(q) + (catId ? '&cat=' + encodeURIComponent(catId) : '') + '&s=' + (sort === 'price_asc' ? 1 : sort === 'price_desc' ? 2 : 5) + '&from=' + from + '&o=false&cd=false';
+export function powerUrl(base, q, catId, size, from, sort, outlet) {
+  return base + '/api/v2/productlists?size=' + size + '&q=' + encodeURIComponent(q) + (catId ? '&cat=' + encodeURIComponent(catId) : '') + '&s=' + (sort === 'price_asc' ? 1 : sort === 'price_desc' ? 2 : 5) + '&from=' + from + '&o=' + (outlet === true ? 'true' : 'false') + '&cd=false';
 }
 export function elkSortIndex(sort) {
   return 'commerce_b2c_OCNOELK' + (sort === 'price_asc' ? '_price-asc' : sort === 'price_desc' ? '_price-desc' : '');
@@ -345,10 +385,49 @@ export async function elkAlgolia(a) {
       return (parts.filter(Boolean).join(' ') + (bl ? ' | ' + bl : '')).slice(0, 260);
     } catch (e) { return ''; }
   };
+  // Outlet records (bItem) and the new product's cheapest outlet copy (cheapestBItem) are kept in short form.
+  const slimHit = (h) => {
+    const o = { articleNumber: h && h.articleNumber, productUrl: h && h.productUrl, GTIN: h && h.GTIN, sp: spec(h) };
+    try {
+      const b = h && h.bItem && typeof h.bItem === 'object' ? h.bItem : null;
+      if (b) {
+        const amount = (v) => (v && typeof v === 'object' ? v.amount : v);
+        Object.assign(o, {
+          t: h.title, br: h.brand, mp: h.manufacturerArticleNumber, pa: amount(h.price), alt: h.altArticleNumber,
+          b: { g: b.bGrade, t: b.bGradeTitle, a: b.aItemPrice }, sw: Array.isArray(h.storesWithStock) ? h.storesWithStock.map(String).slice(0, 30) : [],
+          onl: h.isBuyableOnline, ins: h.isBuyableInStore,
+        });
+      } else if (h && h.cheapestBItem && typeof h.cheapestBItem === 'object') {
+        const c = h.cheapestBItem;
+        const pr = c.price && typeof c.price === 'object' ? c.price.amount : c.price;
+        o.cb = { a: c.articleNumber, p: pr };
+      }
+    } catch (e) { /* the plain fields stay */ }
+    return o;
+  };
   return {
     s: 200, key,
-    j: { results: [{ renderingContent: x.renderingContent && x.renderingContent.redirect && typeof x.renderingContent.redirect.url === 'string' ? { redirect: { url: x.renderingContent.redirect.url.slice(0, 200) } } : undefined, nbHits: x.nbHits, page: x.page, nbPages: x.nbPages, hitsPerPage: x.hitsPerPage, hits: x.hits.slice(0, 100).map((h) => ({ articleNumber: h && h.articleNumber, productUrl: h && h.productUrl, GTIN: h && h.GTIN, sp: spec(h) })) }] },
+    j: { results: [{ renderingContent: x.renderingContent && x.renderingContent.redirect && typeof x.renderingContent.redirect.url === 'string' ? { redirect: { url: x.renderingContent.redirect.url.slice(0, 200) } } : undefined, nbHits: x.nbHits, page: x.page, nbPages: x.nbPages, hitsPerPage: x.hitsPerPage, hits: x.hits.slice(0, 100).map((h) => slimHit(h)) }] },
   };
+}
+
+// Runs INSIDE the browser on a tab sitting on www.elkjop.no: GET /api/stores (the shop's store list, ~230 KB) and
+// reduce it to { storeId: displayName }, or null when it fails.
+export async function elkStores() {
+  const c = new AbortController();
+  const tm = setTimeout(() => c.abort(), 8000);
+  try {
+    const r = await fetch('/api/stores', { credentials: 'same-origin', signal: c.signal });
+    if (!r.ok) return null;
+    const j = await r.json();
+    const list = j && j.data && Array.isArray(j.data.stores) ? j.data.stores : null;
+    if (!list) return null;
+    const out = {};
+    for (const s of list) {
+      if (s && (typeof s.id === 'string' || typeof s.id === 'number') && typeof s.displayName === 'string') out[String(s.id)] = s.displayName.slice(0, 80);
+    }
+    return out;
+  } catch (e) { return null; } finally { clearTimeout(tm); }
 }
 
 // Runs INSIDE the browser (via tab.evaluate) on a tab sitting on the shop's own origin: one same-origin GET of
@@ -407,6 +486,7 @@ export async function pageGet(a) {
           id: p.materialNumber, mpn: p.manufacturerPartNumber, name: p.name, url: p.url, brand: p.brand, gtin: p.gtin,
           price: p.price ? num(p.price.listPriceNumber) : null, stock: p.stock ? p.stock.availabilityStatus : '',
           desc: typeof p.description === 'string' ? p.description.slice(0, 260) : '',
+          tag: p.tag && typeof p.tag.text === 'string' ? p.tag.text.slice(0, 30) : '',
           was: p.price && num(p.price.discountNumber) > 0 && num(p.price.listPriceNumber) > 0 ? num(p.price.listPriceNumber) + num(p.price.discountNumber) : null,
         })),
       };
@@ -427,6 +507,7 @@ export async function pageGet(a) {
         href: x('a.site-product-link', 'href'), name: x('h2'), title: x('a.show', 'title'),
         price: x('.site-currency-campaign, .site-currency-lg, .site-currency-attention'), pre: x('.site-currency-pre'), stock: x('.site-stock-text'),
         desc: x('a.site-product-link > div').trim().slice(0, 300),
+        badge: Array.from(li.querySelectorAll('span.site-image-badge-default'), (e) => (e.textContent || '').trim().slice(0, 30)).join('|'),
       };
     }).slice(0, 40);
     if (out.ld.length) out.dom = proDom();
@@ -608,24 +689,59 @@ export async function retailMain(page, P) {
       firstPage = paged ? 1 : Math.floor(OFF / PS) + 1;
       lastPage = paged ? Math.min(3, Math.floor((OFF + LIM - 1) / PS) + 1) : Math.floor((OFF + LIM - 1) / PS) + 1;
     };
+    // Per server process: the signed search key and the store names (kept 24 h).
+    const elkStore = () => { try { globalThis.__brmcpElk = globalThis.__brmcpElk || {}; return globalThis.__brmcpElk; } catch (e) { return {}; } };
+    // One Algolia query from this tab -> parsed hits (throws when the shape is not what we know).
+    const algoliaRaw = async (body) => {
+      if (!q.fast.warm) q.fast.warm = await warm(tab, base);
+      if (!q.fast.warm) throw fail('warm');
+      const store = elkStore();
+      let key = store.key && store.until * 1000 - Date.now() > 60000 ? store.key : null;
+      let r = await tab.evaluate(elkAlgolia, { key, body });
+      if (r && key && (r.s === 401 || r.s === 403)) { store.key = ''; key = null; r = await tab.evaluate(elkAlgolia, { key, body }); }
+      if (r && r.key) { store.key = r.key; store.until = keyUntil(r.key); }
+      const p = r && r.s === 200 ? parseAlgolia(r.j) : null;
+      if (!p) throw fail('shape');
+      if (p.redirect) throw fail('redirect'); // the page would show a category instead: let the page do it
+      API.add(tab);
+      return p;
+    };
+    // { storeId: name } of the shop's stores (one 230 KB request per day and server process); {} when it can't be had.
+    const storeNames = async () => {
+      try {
+        const store = elkStore();
+        if (store.names && Date.now() - store.namesAt < 86400000) return store.names;
+        const m = await tab.evaluate(elkStores);
+        if (m && Object.keys(m).length) { store.names = m; store.namesAt = Date.now(); return m; }
+      } catch (e) { /* names stay unknown */ }
+      return {};
+    };
     // Direct path (server setting + request flag): the shop's own search API from this tab. null = use the page.
     const algolia = async (group, n) => {
       if (!q.direct || q.fast.aoff) return null;
       try {
-        if (!q.fast.warm) q.fast.warm = await warm(tab, base);
-        if (!q.fast.warm) throw fail('warm');
-        const store = (() => { try { globalThis.__brmcpElk = globalThis.__brmcpElk || {}; return globalThis.__brmcpElk; } catch (e) { return {}; } })();
-        const body = algoliaBody(elkSortIndex(q.sort), q.value, n - 1, PS, group[0] ? group.map((s) => s.names) : null);
-        let key = store.key && store.until * 1000 - Date.now() > 60000 ? store.key : null;
-        let r = await tab.evaluate(elkAlgolia, { key, body });
-        if (r && key && (r.s === 401 || r.s === 403)) { store.key = ''; key = null; r = await tab.evaluate(elkAlgolia, { key, body }); }
-        if (r && r.key) { store.key = r.key; store.until = keyUntil(r.key); }
-        const p = r && r.s === 200 ? parseAlgolia(r.j) : null;
-        if (!p) throw fail('shape');
-        if (p.redirect) throw fail('redirect'); // the page would show a category instead: let the page do it
-        API.add(tab);
-        return { total: p.total, links: p.hits.map((h) => ({ id: h.id, href: hostOk(h.url, 'www.elkjop.no') ? h.url : '/product/' + h.id, sp: h.sp || '' })) };
+        const body = algoliaBody(elkSortIndex(q.sort), q.value, n - 1, PS, group[0] ? group.map((s) => s.names) : null, q.outletOnly);
+        const p = await algoliaRaw(body);
+        return { total: p.total, links: p.hits.map((h) => ({ id: h.id, href: hostOk(h.url, 'www.elkjop.no') ? h.url : '/product/' + h.id, sp: h.sp || '', ...(h.ob ? { ob: h.ob } : {}), ...(h.cb ? { cb: h.cb } : {}) })) };
       } catch (e) { q.fast.aoff = true; return null; }
+    };
+    // Every outlet copy of one product (the panel): the new product's model as text query among the outlet records;
+    // a record belongs to it when its alternative number is the new article number + grade ("906372B01").
+    const outletsOf = async () => {
+      if (!q.direct) return { status: 'fast_only' };
+      const o = q.o;
+      const text = o.model || o.ean;
+      if (!text) return { status: 'not_found' };
+      let p;
+      try { p = await algoliaRaw(algoliaBody(elkSortIndex(''), text, 0, 100, null, true)); } catch (e) { q.fast.aoff = true; throw e; }
+      const model = String(o.model || '').toUpperCase();
+      const mine = p.hits.filter((h) => {
+        if (!h.ob) return false;
+        if (o.elk) return h.ob.alt.startsWith(o.elk) && /^B\d{2,}$/.test(h.ob.alt.slice(o.elk.length));
+        return (model && h.ob.mp.toUpperCase() === model) || (o.ean && gtin14(h.gtin) === gtin14(o.ean));
+      });
+      const names = await storeNames();
+      return { status: 'ok', items: mine.map((h) => ({ id: h.id, url: hostOk(h.url, 'www.elkjop.no') ? h.url : '', ob: { ...h.ob, st: h.ob.sw.map((id) => [id, names[id] || '']) } })) };
     };
     // The tiles render in steps (the first two can be there long before the rest): wait for a full page, or for as many
     // as the page says it found, or until the count has not grown for 2 s.
@@ -664,6 +780,7 @@ export async function retailMain(page, P) {
           if (!viaApi.links.length) break;
           continue;
         }
+        if (q.outletOnly) throw fail('shape'); // outlet records only exist in the search index
         if (group.length > 1) throw fail('paged');
         // A filtered page first renders the UNFILTERED hits and replaces them when its filtered query answers: wait for
         // that answer (it also tells at once when nothing matches) and for its first hit to be on the page.
@@ -717,6 +834,8 @@ export async function retailMain(page, P) {
       }
       return { links, total };
     };
+    if (q.o) return outletsOf();
+    if (q.outletOnly && !q.direct) return { status: 'fast_only' };
     const seriesUnits = () => allSpecs.slice(0, 8).map((s) => [s]);
     let units = q.direct ? [allSpecs] : seriesUnits();
     let lists = [];
@@ -743,8 +862,13 @@ export async function retailMain(page, P) {
     const start = OFF - (firstPage - 1) * PS;
     const found = links.slice(start, start + LIM);
     if (!found.length) return OFF > 0 ? { status: 'ok', items: [], more: false } : { status: 'not_found' };
+    if (q.outletOnly) {
+      const names = await storeNames();
+      const oi = found.filter((f) => f.ob).map((f) => ({ id: f.id, url: new URL(f.href, base).href, ob: { ...f.ob, st: f.ob.sw.map((id) => [id, names[id] || '']) } }));
+      return { status: 'ok', items: oi, more: total !== null ? OFF + found.length < total : found.length >= LIM, total };
+    }
     const ds = await dyn(found.map((f) => f.id));
-    const items = found.map((f, i) => ({ id: f.id, url: new URL(f.href, base).href, dyn: ds[i], ...(f.sp ? { sp: f.sp } : {}) }));
+    const items = found.map((f, i) => ({ id: f.id, url: new URL(f.href, base).href, dyn: ds[i], ...(f.sp ? { sp: f.sp } : {}), ...(f.cb ? { cb: f.cb } : {}) }));
     let hit = null;
     if (!LIST) {
       if (q.kind === 'ean') hit = items.find((x) => x.dyn && gtin14(x.dyn.gtin) === q.g14) || null;
@@ -767,6 +891,7 @@ export async function retailMain(page, P) {
 
   // ---- komplett.no ----
   const komplett = async (tab, q) => {
+    if (q.outletOnly || q.o) return { status: 'no_outlet' }; // no used or demo items here (OUTLET there is clearance of new goods)
     const base = 'https://www.komplett.no';
     const fx = (a) => fastGet(tab, base, 'www.komplett.no', a, q.fast);
     const collect = async () => {
@@ -832,7 +957,7 @@ export async function retailMain(page, P) {
         const url = new URL(i.url, base).href;
         return {
           name: cleanText(i.name, 200), sku: cleanText(i.id, 40), mpn: cleanText(i.mpn, 80), gtin: gtin14(i.gtin) ? cleanText(i.gtin, 20).replace(/\D/g, '') : '',
-          brand: cleanText(i.brand, 80), description: '', url: cleanText(url, 400), props: [], spec: cleanText(i.desc, 240), was: typeof i.was === 'number' ? i.was : null,
+          brand: cleanText(i.brand, 80), description: '', url: cleanText(url, 400), props: [], spec: cleanText(i.desc, 240), was: typeof i.was === 'number' ? i.was : null, clr: /outlet/i.test(cleanText(i.tag, 30)),
           offers: [{ name: '', price: typeof i.price === 'number' ? String(i.price) : '', cur: 'NOK', avail: i.stock === 'Stocked' ? 'InStock' : '', cust: '', url: '' }],
         };
       }).filter((p) => hostOk(p.url, 'www.komplett.no')).slice(0, LIST ? 80 : 12);
@@ -871,7 +996,7 @@ export async function retailMain(page, P) {
     const prods = multi ? mergeLists(lists, (p) => p.sku) : (lists[0] || []);
     if (!prods.length) return { status: 'not_found' };
     if (LIST) {
-      const slim = (p) => ({ name: p.name, sku: p.sku, mpn: p.mpn, gtin: p.gtin, brand: p.brand, url: p.url, offers: p.offers.slice(0, 1), props: [], description: '', ...(p.spec ? { spec: p.spec } : {}), ...(typeof p.was === 'number' ? { was: p.was } : {}) });
+      const slim = (p) => ({ name: p.name, sku: p.sku, mpn: p.mpn, gtin: p.gtin, brand: p.brand, url: p.url, offers: p.offers.slice(0, 1), props: [], description: '', ...(p.spec ? { spec: p.spec } : {}), ...(typeof p.was === 'number' ? { was: p.was } : {}), ...(p.clr ? { clr: true } : {}) });
       const more = (specs[0] !== null && prods.length > OFF + LIM) || (multi ? lists.some((l) => l.length >= pages * KPS) : prods.length >= pages * KPS);
       return { status: 'ok', items: prods.slice(OFF, OFF + LIM).map((p) => ({ id: p.sku, url: p.url, ld: slim(p) })), more };
     }
@@ -955,12 +1080,20 @@ export async function retailMain(page, P) {
     const lastPage = multi ? Math.min(4, Math.floor((OFF + LIM - 1) / PPS) + 1) : Math.floor((OFF + LIM - 1) / PPS) + 1;
     const sel = 'li.site-productlist-item, script[type="application/ld+json"]';
     const EMPTY = 'ingen (treff|produkter|resultater)|0 treff|fant ikke|no results|ingen varer';
-    const cardsOf = (cards) => (Array.isArray(cards) ? cards : []).filter((c) => lastDigits(c.href)).map((c) => {
-      const name = cleanText(c.name, 200);
+    // A demo unit's id is the new product's id + "d" (".../Name-DEMO/3323883d"); its card is badged DEMO.
+    const demoId = (href) => { const m = /\/(\d{4,10})d\/?(?:[?#].*)?$/.exec(String(href || '')); return m ? m[1] : ''; };
+    const cardsOf = (cards) => (Array.isArray(cards) ? cards : []).filter((c) => lastDigits(c.href) || demoId(c.href)).map((c) => {
+      const raw = cleanText(c.name, 200);
       const title = cleanText(c.title, 300);
       // The picture link is titled "<name> - <model>".
-      const mpn = name && title.startsWith(name + ' - ') ? cleanText(title.slice(name.length + 3), 80) : '';
-      return { id: lastDigits(c.href), url: new URL(c.href, base).href, name, mpn, price: cleanText(c.price, 40), pre: cleanText(c.pre, 40), stock: cleanText(c.stock, 80), ...(c.desc ? { spec: cleanText(c.desc, 240) } : {}) };
+      const mpn = raw && title.startsWith(raw + ' - ') ? cleanText(title.slice(raw.length + 3), 80) : '';
+      const nid = demoId(c.href);
+      const name = nid ? raw.replace(/\s*\*DEMO\*\s*$/i, '') : raw;
+      const clr = !nid && /(^|\|)OUTLET(\||$)/i.test(String(c.badge || ''));
+      return {
+        id: nid ? nid + 'd' : lastDigits(c.href), url: new URL(c.href, base).href, name, mpn, price: cleanText(c.price, 40), pre: cleanText(c.pre, 40), stock: cleanText(c.stock, 80),
+        ...(c.desc ? { spec: cleanText(c.desc, 240) } : {}), ...(nid ? { demo: true, newId: nid } : {}), ...(clr ? { clr: true } : {}),
+      };
     });
     const readCards = async () => cardsOf(await tab.$$eval('li.site-productlist-item', (els) => els.slice(0, 40).map((li) => {
       const a = li.querySelector('a.site-product-link');
@@ -970,7 +1103,8 @@ export async function retailMain(page, P) {
       const st = li.querySelector('.site-stock-text');
       const pre = li.querySelector('.site-currency-pre');
       const ds = li.querySelector('a.site-product-link > div');
-      return { href: a ? a.getAttribute('href') || '' : '', name: h ? h.textContent || '' : '', title: img ? img.getAttribute('title') || '' : '', price: pr ? pr.textContent || '' : '', pre: pre ? pre.textContent || '' : '', stock: st ? st.textContent || '' : '', desc: ds ? (ds.textContent || '').trim().slice(0, 300) : '' };
+      const badge = Array.from(li.querySelectorAll('span.site-image-badge-default'), (e) => (e.textContent || '').trim().slice(0, 30)).join('|');
+      return { href: a ? a.getAttribute('href') || '' : '', name: h ? h.textContent || '' : '', title: img ? img.getAttribute('title') || '' : '', price: pr ? pr.textContent || '' : '', pre: pre ? pre.textContent || '' : '', stock: st ? st.textContent || '' : '', desc: ds ? (ds.textContent || '').trim().slice(0, 300) : '', badge };
     })));
     // One search page -> { empty } | { direct: product|null } | { cards }; undefined = the fetch can't answer.
     const searchUrl = (n, catid) => proshopUrl(base, q.value, catid, n, q.sort);
@@ -1004,6 +1138,20 @@ export async function retailMain(page, P) {
       const o = d.ld.offers && d.ld.offers[0] ? d.ld.offers[0] : {};
       return { id: d.id, url: d.url, name: d.ld.name, mpn: d.ld.mpn, price: o.price || '', pre: (d.dom && d.dom.pre) || '', stock: (d.dom && d.dom.stock) || '' };
     };
+    // A product page the search jumped to that is a demo unit (its address ends in <id>d) as a card.
+    const demoCard = (d) => {
+      const nid = demoId(d.url);
+      return nid ? { ...cardOf(d), id: nid + 'd', name: cleanText(d.ld.name, 200).replace(/\s*\*DEMO\*\s*$/i, ''), demo: true, newId: nid } : null;
+    };
+    if (q.o) {
+      // Demo units of one product (the panel): search the EAN (or model); the new product's card and its demo card both come back.
+      let pg = await fastPage(1, null).catch(() => undefined);
+      if (pg === undefined) pg = await navPage(1, null);
+      let cards = [];
+      if (pg.direct !== undefined) { const c = pg.direct ? demoCard(pg.direct) : null; cards = c ? [c] : []; } else if (pg.cards) cards = pg.cards;
+      const want = q.o.proshop || '';
+      return { status: 'ok', items: cards.filter((c) => c.demo && (!want || c.newId === want)) };
+    }
     const series = [];
     let firstErr = null;
     for (const catid of catids) {
@@ -1017,6 +1165,12 @@ export async function retailMain(page, P) {
             if (n > firstPage) break;
             if (multi) break;
             return OFF > 0 ? { status: 'ok', items: [], more: false } : { status: 'not_found' };
+          }
+          if (pg.direct !== undefined && q.outletOnly) {
+            // The shop jumped to one product: only a demo unit counts.
+            const c = pg.direct ? demoCard(pg.direct) : null;
+            all1 = c ? [c] : []; last1 = 0;
+            break;
           }
           if (pg.direct !== undefined) {
             const d = pg.direct;
@@ -1034,8 +1188,11 @@ export async function retailMain(page, P) {
     const all = multi ? mergeLists(series.map((s) => s.all), (c) => c.id) : (series[0] ? series[0].all : []);
     const lastCount = multi ? (series.some((s) => s.last >= PPS || false) ? PPS : 0) : (series[0] ? series[0].last : 0);
     const start = OFF - (firstPage - 1) * PPS;
-    const cs = all.slice(start, start + LIM);
-    if (!cs.length) return OFF > 0 ? { status: 'ok', items: [], more: false } : { status: 'not_found' };
+    const win = all.slice(start, start + LIM);
+    // Outlet only: the shop has no demo filter, so the window of its own order is read and the demo cards kept.
+    const cs = q.outletOnly ? win.filter((c) => c.demo) : win;
+    if (!win.length) return OFF > 0 ? { status: 'ok', items: [], more: false } : { status: 'not_found' };
+    if (!cs.length) return { status: 'ok', items: [], more: lastCount >= PPS || (catids[0] !== null && all.length > start + LIM) };
     if (q.kind === 'ean') {
       for (const c of cs.slice(0, 2)) {
         const d = await detailOf(c.url);
@@ -1071,6 +1228,22 @@ export async function retailMain(page, P) {
       const api = Array.isArray(a) && a[0] ? trimPower(a[0]) : null;
       return api && api.title ? detailOf(api) : { status: 'not_found' };
     }
+    if (q.o) {
+      // Every outlet copy of one product (the panel): by product id, else by model among the outlet list.
+      const pid = /^\d{4,10}$/.test(q.o.power || '') ? q.o.power : '';
+      if (pid) {
+        const r = await get(base + '/api/v2/products/' + ENC(pid) + '/outlet');
+        const a = r.status === 200 ? jsonOf(r.text) : null;
+        if (!Array.isArray(a)) return { status: r.status === 404 ? 'not_found' : 'error', err: 'outlet list ' + r.status };
+        return { status: 'ok', items: a.slice(0, 60).map(trimPowerOutlet).filter(Boolean).map((c) => ({ id: pid, url: c.url ? base + c.url : '', out: c })) };
+      }
+      const text = q.o.model || q.o.ean;
+      if (!text) return { status: 'not_found' };
+      const j2 = jsonOf((await get(powerUrl(base, text, null, 50, 0, '', true))).text);
+      const model = String(q.o.model || '').toUpperCase();
+      const mine = (j2 && Array.isArray(j2.products) ? j2.products : []).map(trimPower).filter((p) => p && p.oid && (!model || p.mpn.toUpperCase() === model));
+      return { status: 'ok', items: mine.map((p) => ({ id: p.id, url: base + (p.ourl || p.url), api: p })) };
+    }
     // Category filter (q.cat = [{ id }], descendants included by the shop): one request per id, merged by product id;
     // with several ids every list starts at 0 and the window is cut from the merged order.
     const want = P.limit ? LIM : 5;
@@ -1080,7 +1253,7 @@ export async function retailMain(page, P) {
     if (catIds.length > 1) {
       const js = [];
       for (let i = 0; i < catIds.length; i += 6) {
-        const got = await Promise.all(catIds.slice(i, i + 6).map(async (id) => jsonOf((await get(powerUrl(base, q.value, id, Math.min(100, OFF + want), 0, q.sort))).text)));
+        const got = await Promise.all(catIds.slice(i, i + 6).map(async (id) => jsonOf((await get(powerUrl(base, q.value, id, Math.min(100, OFF + want), 0, q.sort, q.outletOnly))).text)));
         for (const j1 of got) if (j1 && Array.isArray(j1.products)) js.push(j1);
       }
       const merged = mergeLists(js.map((x) => x.products.map(trimPower).filter((p) => p && p.title && p.id)), (p) => p.id);
@@ -1090,7 +1263,7 @@ export async function retailMain(page, P) {
         totalProductCount: js.every((x) => typeof x.totalProductCount === 'number') ? js.reduce((a, x) => a + x.totalProductCount, 0) : null,
       };
     } else {
-      const r = await get(powerUrl(base, q.value, catIds[0], want, OFF, q.sort));
+      const r = await get(powerUrl(base, q.value, catIds[0], want, OFF, q.sort, q.outletOnly));
       j = jsonOf(r.text);
       list = (j && Array.isArray(j.products) ? j.products : []).map(trimPower).filter((p) => p && p.title && p.id);
     }
@@ -1113,7 +1286,18 @@ export async function retailMain(page, P) {
         if (x && t.price !== null) { x.price = t.price; x.previous = t.previous; x.club = t.club; }
       }
     }
-    const items = list.slice(0, LIM).map((p) => ({ id: p.id, url: base + p.url, api: p }));
+    const items = list.slice(0, LIM).map((p) => ({ id: p.id, url: base + (p.ourl || p.url), api: p }));
+    if (LIST && !q.outletOnly) {
+      // The outlet copies of each product on this page (one small request each, in parallel, inside the deadline; a miss is left out).
+      const copiesOf = async (it) => {
+        try {
+          const r = await get(base + '/api/v2/products/' + ENC(it.id) + '/outlet');
+          const a = r.status === 200 ? jsonOf(r.text) : null;
+          if (Array.isArray(a)) it.outlets = a.slice(0, 40).map(trimPowerOutlet).filter(Boolean);
+        } catch (e) { /* no copies shown for this one */ }
+      };
+      await Promise.race([Promise.all(items.map(copiesOf)), new Promise((res) => setTimeout(res, 7000))]);
+    }
     return LIST ? { status: 'ok', items, more: j && j.isLastPage === false, total: j && typeof j.totalProductCount === 'number' ? j.totalProductCount : null } : { status: 'ok', items };
   };
 
@@ -1172,6 +1356,7 @@ export async function retailMain(page, P) {
       const work = SITES[site](tab, {
         kind: site === 'prisjakt' ? 'ean' : P.kind, value: P.value, g14: P.g14, sort: P.sort === 'price_asc' || P.sort === 'price_desc' ? P.sort : '', fast: { off: false, warm: false },
         cat: P.cats && Array.isArray(P.cats[site]) && P.cats[site].length ? P.cats[site] : null, direct: site === 'elkjop' && P.elkDirect === true,
+        outletOnly: P.outletOnly === true, o: P.outletOf && typeof P.outletOf === 'object' ? P.outletOf : null,
       });
       work.catch(() => {});
       out = await Promise.race([work, new Promise((res) => { timer = setTimeout(() => res({ status: 'timeout' }), budget); })]);
@@ -1209,7 +1394,7 @@ export async function retailMain(page, P) {
   return res;
 }
 
-const EMBEDDED = [cleanText, gtin14, trimLd, ldFromHtml, trimElkDyn, trimPower, parseKomplettMd, parsePrisjakt, mergeLists, elkCatQuery, elkFacetFilter, algoliaBody, keyUntil, parseAlgolia, komplettCatUrl, proshopUrl, powerUrl, elkSortIndex, elkSortParam, elkAlgolia, pageGet, retailMain];
+const EMBEDDED = [cleanText, gtin14, trimLd, ldFromHtml, trimElkDyn, trimPower, trimPowerOutlet, elkEan, parseKomplettMd, parsePrisjakt, mergeLists, elkCatQuery, elkFacetFilter, algoliaBody, keyUntil, parseAlgolia, komplettCatUrl, proshopUrl, powerUrl, elkSortIndex, elkSortParam, elkAlgolia, elkStores, pageGet, retailMain];
 
 // P: validated parameter object (see retail.mjs). Embedded values only ever go through JSON.stringify.
 export function buildRetailCode(P) {

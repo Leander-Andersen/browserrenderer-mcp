@@ -90,7 +90,7 @@ test('pageGet komplett search: the embedded result list, a miss, and a long list
   assert.deepEqual(r.k.items[0], {
     id: '1213311', mpn: 'WH1000XM5B.CE7', name: 'Sony WH-1000XM5 trådløse hodetelefoner, Over-Ear  (sort)',
     url: '/product/1213311/tv-lyd-bilde/hodetelefoner-tilbehoer/hodetelefoner/sony-wh-1000xm5-traadloese-hodetelefoner-over-ear-sort',
-    brand: 'Sony', gtin: EAN, price: 3790, stock: 'Stocked', desc: '', was: null,
+    brand: 'Sony', gtin: EAN, price: 3790, stock: 'Stocked', desc: '', tag: '', was: null,
   });
   assert.equal(r.k.total, 1);
   r = await b.bridge({ kind: 'k-search', url: `${KO}/search?q=8806097684046` });
@@ -126,7 +126,7 @@ test('pageGet proshop: cards, a 404 miss, the product JSON-LD with price, stock 
   assert.equal(r.cards.length, 3);
   assert.deepEqual(r.cards[0], {
     href: '/Airfryer/Bosch-Serie-6-MAF671B1/3410509', name: 'Bosch Serie 6 MAF671B1', title: 'Bosch Serie 6 MAF671B1 - MAF671B1',
-    price: '1 119,00 kr', pre: '1 699,00 kr', stock: 'Bestillingsvare, 12-15 dager til forsendelse', desc: '',
+    price: '1 119,00 kr', pre: '1 699,00 kr', stock: 'Bestillingsvare, 12-15 dager til forsendelse', desc: '', badge: '',
   });
   assert.equal(r.cards[1].pre, '');
   assert.equal(r.dom, undefined, 'a list page has no product JSON-LD');
