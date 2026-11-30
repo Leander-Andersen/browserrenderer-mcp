@@ -52,6 +52,31 @@ test('elkjop page path: waits for the tiles to settle instead of taking the firs
   assert.equal(s.via, 'nav');
 });
 
+test('elkjop page path: a slow page (the rest of the tiles after 3.5 s, as under load) still gives the full window', { skip }, async () => {
+  if (!browser) browser = await chromium.launch({ executablePath: exe, headless: true, args: ['--no-sandbox'] });
+  const ctx = await browser.newContext();
+  const handler = async (route) => {
+    const u = new URL(route.request().url());
+    if (u.pathname === '/search') return route.fulfill({ status: 200, contentType: 'text/html', body: PAGE(3500) });
+    if (u.pathname.startsWith('/api/trpc/')) {
+      const input = JSON.parse(u.searchParams.get('input'));
+      const body = Object.values(input).map((v) => ({ result: { data: { sku: v.sku, content: { title: `TV ${v.sku}` }, price: { current: [5000, 4000] } } } }));
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    }
+    return route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>.</title>' });
+  };
+  const wrapped = {
+    newPage: async () => {
+      const page = await ctx.newPage();
+      await page.route('https://www.elkjop.no/**', handler);
+      return new Proxy(page, { get: (t, k) => (k === 'route' ? async () => {} : (typeof t[k] === 'function' ? t[k].bind(t) : t[k])) });
+    },
+  };
+  const out = await retailMain({ context: () => wrapped }, { sites: ['elkjop'], kind: 'query', value: 'tv', list: true, offset: 0, limit: 10, need: 'basic', prisjakt: false, perSiteMs: 20000, totalMs: 25000 });
+  await ctx.close();
+  assert.equal(out.sites.elkjop.items.length, 10, 'not the 2 tiles that were there first');
+});
+
 // A filtered page renders the unfiltered hits first and swaps them when its filtered query answers.
 const ALGO = 'https://z0fl7r8ubh-dsn.algolia.net/1/indexes/*/queries';
 const FILTERED = (nb, ids) => `<!doctype html><title>Søk</title><body><div id="g">${tiles(0, 48)}</div>

@@ -91,6 +91,17 @@ export function checkGtin(raw) {
   const g14 = gtin14(digits);
   return { digits, g14, search: g14[0] === '0' ? g14.slice(1) : g14 };
 }
+// Other spellings of the same code to try at a shop whose search did not find the first one: the shops index a UPC as
+// its 12 digits and an EAN-8 as its 8, but `search` is the 13-digit form (a 12-digit UPC or an EAN-8 padded with zeros).
+export function altSearches(g) {
+  if (!g || !g.g14) return [];
+  const bare = g.g14.replace(/^0+/, '');
+  const out = [];
+  for (const form of [g.digits, ...[8, 12, 13].filter((n) => bare.length <= n).map((n) => bare.padStart(n, '0'))]) {
+    if (form && form !== g.search && !out.includes(form)) out.push(form);
+  }
+  return out.slice(0, 2);
+}
 const ID_RE = /^\d{4,10}$/;
 // eslint-disable-next-line no-control-regex
 const CONTROL_RE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
@@ -196,13 +207,13 @@ const catsFor = (id, sites) => {
 export function lookupParams(v, opts) {
   const g = v.kind === 'ean' ? checkGtin(v.value) : null;
   return {
-    sites: [v.site], kind: v.kind, value: g ? g.search : v.value, ...(g ? { g14: g.g14 } : {}), need: NEED[v.mode], ...(v.limit ? { limit: v.limit } : {}), prisjakt: false, perSiteMs: PER_SITE_MS, totalMs: TOTAL_MS,
+    sites: [v.site], kind: v.kind, value: g ? g.search : v.value, ...(g ? { g14: g.g14, alt: altSearches(g) } : {}), need: NEED[v.mode], ...(v.limit ? { limit: v.limit } : {}), prisjakt: false, perSiteMs: PER_SITE_MS, totalMs: TOTAL_MS,
     ...(directOn(v, opts, [v.site]) ? { elkDirect: true } : {}), ...(v.categories ? { cats: catsFor(v.categories, [v.site]) } : {}), ...(v.sort ? { sort: v.sort } : {}),
   };
 }
 export function compareParams(v, opts) {
   const g = checkGtin(v.ean);
-  return { sites: v.sites, kind: 'ean', value: g.search, g14: g.g14, need: v.mode === 'normal' ? 'detail' : 'basic', prisjakt: v.prisjakt, perSiteMs: PER_SITE_MS, totalMs: TOTAL_MS, ...(directOn(v, opts, v.sites) ? { elkDirect: true } : {}) };
+  return { sites: v.sites, kind: 'ean', value: g.search, g14: g.g14, alt: altSearches(g), need: v.mode === 'normal' ? 'detail' : 'basic', prisjakt: v.prisjakt, perSiteMs: PER_SITE_MS, totalMs: TOTAL_MS, ...(directOn(v, opts, v.sites) ? { elkDirect: true } : {}) };
 }
 
 // ---- normalisation ----
