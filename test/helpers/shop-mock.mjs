@@ -28,7 +28,9 @@ function raw(site, p, pos, price, before) {
 }
 
 // pageSize products of the shop's own ordering per window; a shop lists the generic filler "Accessory n" after its real hits
-export function shopMock({ delays = {}, statuses = {}, pageDelays = {}, total = 2 } = {}) {
+// extraBrands: { brand: count } added to every facet-giving shop's brand list (power, komplett, elkjop; proshop gives none).
+// With P.brands (a brand selection) only products of those brands are listed; proshop's cards then carry the series' brand (br).
+export function shopMock({ delays = {}, statuses = {}, pageDelays = {}, total = 2, extraBrands = {} } = {}) {
   const calls = [];
   return {
     calls,
@@ -39,9 +41,10 @@ export function shopMock({ delays = {}, statuses = {}, pageDelays = {}, total = 
       await new Promise((r) => setTimeout(r, (P.offset > 0 ? pageDelays[site] : delays[site]) || 0));
       const out = { v: 1, ms: 1, sites: {} };
       if (statuses[site]) { out.sites[site] = { status: statuses[site], ms: 1 }; return { content: [{ type: 'text', text: `### Result\n${JSON.stringify(out)}\n### Ran Playwright code\n` }] }; }
-      const own = PRODUCTS.filter((p) => p[4][site]).sort((a, b) => a[4][site][0] - b[4][site][0]);
-      const list = own.map((p) => raw(site, p, ...p[4][site]));
-      for (let i = 1; i <= 30; i++) {
+      const bk = Array.isArray(P.brands) && P.brands.length ? P.brands.map((b) => b.toLowerCase()) : null;
+      const own = PRODUCTS.filter((p) => p[4][site] && (!bk || bk.includes(p[1].toLowerCase()))).sort((a, b) => a[4][site][0] - b[4][site][0]);
+      const list = own.map((p) => (site === 'proshop' && bk ? { ...raw(site, p, ...p[4][site]), br: p[1] } : raw(site, p, ...p[4][site])));
+      for (let i = 1; i <= (bk ? 0 : 30); i++) {
         const id = String(900000 + i + site.length * 100);
         const n = `Tilbehør ${site} ${i}`;
         const price = 50 + i;
@@ -53,7 +56,11 @@ export function shopMock({ delays = {}, statuses = {}, pageDelays = {}, total = 
       }
       const cap = Math.min(list.length, total * P.limit);
       const items = list.slice(P.offset, Math.min(P.offset + P.limit, cap));
-      out.sites[site] = { status: 'ok', ms: 1, items, more: P.offset + P.limit < cap };
+      const facets = {};
+      for (const p of PRODUCTS) if (p[4][site]) facets[p[1]] = (facets[p[1]] || 0) + 1;
+      for (const [b, n] of Object.entries(extraBrands)) facets[b] = n;
+      out.sites[site] = { status: 'ok', ms: 1, items, more: P.offset + P.limit < cap, ...(site !== 'proshop' && P.offset === 0 ? { brands: facets } : {}) };
+      if (bk && !items.length && P.offset === 0) out.sites[site] = { status: 'not_found', ms: 1 };
       return { content: [{ type: 'text', text: `### Result\n${JSON.stringify(out)}\n### Ran Playwright code\n` }] };
     },
   };

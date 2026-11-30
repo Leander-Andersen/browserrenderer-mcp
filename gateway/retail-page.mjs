@@ -248,6 +248,59 @@ export function mergeLists(lists, keyOf) {
   return out;
 }
 
+// ---- brands (embedded in the page code too, so these must stay self-contained) ----
+
+// A brand's comparison key: lower case letters and digits only, company suffixes ("LG Electronics", "Dell Inc") dropped.
+export function brandKey(s) {
+  let w = String(s === null || s === undefined ? '' : s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').filter(Boolean);
+  const drop = ['electronics', 'international', 'inc', 'ltd', 'gmbh', 'corporation', 'corp', 'group', 'as', 'asa', 'ab', 'norge', 'norway', 'technologies', 'technology', 'co'];
+  while (w.length > 1 && drop.includes(w[w.length - 1])) w = w.slice(0, -1);
+  const k = w.join('');
+  const alias = { hewlettpackard: 'hp', hpinc: 'hp', hewlettpackardenterprise: 'hpe', asustek: 'asus', asustekcomputer: 'asus', koninklijkephilips: 'philips', philipsnorge: 'philips' };
+  return alias[k] || k;
+}
+
+// The name a brand is shown under: "LG Electronics" -> "LG", "SAMSUNG" -> "Samsung", "tcl" -> "TCL".
+export function brandCanon(s) {
+  const raw = String(s === null || s === undefined ? '' : s).replace(/\s+/g, ' ').trim();
+  if (!raw) return '';
+  const k = brandKey(raw);
+  const known = { lg: 'LG', tcl: 'TCL', msi: 'MSI', hp: 'HP', hpe: 'HPE', aoc: 'AOC', jbl: 'JBL', asus: 'Asus', dell: 'Dell', benq: 'BenQ', tplink: 'TP-Link', dlink: 'D-Link', jvc: 'JVC', ge: 'GE', ibm: 'IBM', oneplus: 'OnePlus', samsung: 'Samsung', sony: 'Sony', philips: 'Philips', apple: 'Apple', microsoft: 'Microsoft', huawei: 'Huawei', xiaomi: 'Xiaomi', lenovo: 'Lenovo', acer: 'Acer', nintendo: 'Nintendo', panasonic: 'Panasonic', hisense: 'Hisense', logitech: 'Logitech', bosch: 'Bosch', siemens: 'Siemens', garmin: 'Garmin' };
+  if (known[k]) return known[k];
+  const words = raw.split(' ');
+  // ALL CAPS longer than four letters and all lower case words are normalised; mixed case ("BenQ", "iPhone") is left alone.
+  if (raw === raw.toUpperCase() && raw.length > 4 && /\p{L}/u.test(raw)) return words.map((x) => x.charAt(0).toUpperCase() + x.slice(1).toLowerCase()).join(' ');
+  if (raw === raw.toLowerCase() && /\p{L}/u.test(raw)) return words.map((x) => x.charAt(0).toUpperCase() + x.slice(1)).join(' ');
+  return raw;
+}
+
+// Does an item belong to one of the wanted brands (keys from brandKey)? Its brand field decides; without one the first
+// one to three words of its name do ("Samsung 65" TV ..." -> Samsung, "Audio Pro A38" -> Audio Pro).
+export function brandMatch(wantKeys, brand, name) {
+  const keys = Array.isArray(wantKeys) ? wantKeys : [];
+  if (!keys.length) return true;
+  if (brand) return keys.includes(brandKey(brand));
+  const w = String(name || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').filter(Boolean);
+  for (let n = 1; n <= 3 && n <= w.length; n++) if (keys.includes(brandKey(w.slice(0, n).join(' ')))) return true;
+  return false;
+}
+
+// Facet or filter values { name: count } or [[name, count]] -> [[canonical name, count]] (merged by key, biggest first, at most max).
+export function brandFacets(dict, max) {
+  const list = Array.isArray(dict) ? dict : (dict && typeof dict === 'object' ? Object.entries(dict) : []);
+  const by = new Map();
+  for (const e of list) {
+    const name = Array.isArray(e) ? e[0] : e;
+    const n = Array.isArray(e) ? Number(e[1]) : 0;
+    const k = brandKey(name);
+    if (!k || k.length > 40 || /^\d+$/.test(k)) continue;
+    const cur = by.get(k) || { name: brandCanon(name), n: 0 };
+    cur.n += Number.isFinite(n) && n > 0 ? n : 0;
+    by.set(k, cur);
+  }
+  return Array.from(by.values()).sort((a, b) => b.n - a.n || (a.name < b.name ? -1 : 1)).slice(0, max || 60).map((x) => [x.name, x.n]);
+}
+
 // elkjop.no search page filter: the category's display names, one hierarchicalCategories.lvl1[] parameter per level.
 export function elkCatQuery(names) {
   return (Array.isArray(names) ? names : []).map((n) => '&3%7ChierarchicalCategories.lvl1%5B%5D=' + encodeURIComponent(String(n))).join('');
@@ -261,17 +314,28 @@ export function elkFacetFilter(names) {
 
 // The Algolia multi-query body for one commerce results page, as www.elkjop.no's search page builds it
 // (page is 0-based; hitsPerPage 48).
-export function algoliaBody(index, q, page, hitsPerPage, cats, outlet) {
+export function algoliaBody(index, q, page, hitsPerPage, cats, outlet, brands, noRules) {
   // cats: null, or a list of category name paths (one facet filter each, ORed inside the one inner array)
   // outlet: true = only the outlet records (their own inner array, so it is ANDed with the categories)
+  // brands: null, or brand names (ORed in their own inner array); a second request without them and without hits then
+  // reads the brand facet of the unfiltered result (the filtered facet only lists the chosen brands)
+  // noRules: true = the shop's query rules (a redirect to a category page, e.g. for "tv") are not applied
   const ffs = (Array.isArray(cats) ? cats : []).map(elkFacetFilter).filter(Boolean);
-  const r = { indexName: index, analyticsTags: ['search-page', 'external'], clickAnalytics: false };
-  const all = [];
-  if (outlet === true) all.push(['hierarchicalCategories.lvl1:Outlet']);
-  if (ffs.length) all.push(ffs);
-  if (all.length) r.facetFilters = all;
-  Object.assign(r, { facets: ['*'], highlightPostTag: '__/ais-highlight__', highlightPreTag: '__ais-highlight__', hitsPerPage, maxValuesPerFacet: 1000, page, query: q, ruleContexts: ['desktop'] });
-  return { requests: [r] };
+  const bfs = (Array.isArray(brands) ? brands : []).map((b) => 'brand:' + b);
+  const mk = (withBrands, hits, facets) => {
+    const r = { indexName: index, analyticsTags: ['search-page', 'external'], clickAnalytics: false };
+    const all = [];
+    if (outlet === true) all.push(['hierarchicalCategories.lvl1:Outlet']);
+    if (ffs.length) all.push(ffs);
+    if (withBrands && bfs.length) all.push(bfs);
+    if (all.length) r.facetFilters = all;
+    if (noRules === true) r.enableRules = false;
+    Object.assign(r, { facets, highlightPostTag: '__/ais-highlight__', highlightPreTag: '__ais-highlight__', hitsPerPage: hits, maxValuesPerFacet: 1000, page: withBrands ? page : 0, query: q, ruleContexts: ['desktop'] });
+    return r;
+  };
+  const reqs = [mk(true, hitsPerPage, ['*'])];
+  if (bfs.length) reqs.push(mk(false, 0, ['brand']));
+  return { requests: reqs };
 }
 
 // The signed search key is base64 of "<hash>restrictIndices=...&validUntil=<epoch seconds>": -> seconds, or 0.
@@ -303,6 +367,7 @@ export function parseAlgolia(j) {
       gtin: elkEan(h.GTIN),
     };
     if (typeof h.sp === 'string' && h.sp) hit.sp = h.sp.slice(0, 260);
+    if (typeof h.bn === 'string' && h.bn) hit.bn = h.bn.slice(0, 80);
     // An outlet record (b = its grade) or the new product's cheapest outlet copy (cb); see elkAlgolia for the short names.
     if (h.b && typeof h.b === 'object' && typeof h.alt === 'string') {
       hit.ob = {
@@ -319,22 +384,33 @@ export function parseAlgolia(j) {
   if (!hits.length && skipped) return null; // nothing readable: the shape changed, let the page do it
   // An Algolia redirect rule (the shop's own page would jump to a category page, e.g. for "tv") is reported as such.
   const rd = r.renderingContent && r.renderingContent.redirect && typeof r.renderingContent.redirect.url === 'string' ? r.renderingContent.redirect.url.slice(0, 200) : '';
-  return { total, page: n(r.page), pages: n(r.nbPages), redirect: rd, hits };
+  const bf = r.fb && typeof r.fb === 'object' ? r.fb : null; // brand facet { name: count } (elkAlgolia)
+  return { total, page: n(r.page), pages: n(r.nbPages), redirect: rd, hits, ...(bf ? { brands: bf } : {}) };
 }
 
 // category page URLs of the other shops
 // Sort parameters the shops' own sort menus use (observed on the sites): komplett &sort=PriceAsc|PriceDesc, proshop &o=1028|2052,
 // power s=1|2 (5 = the normal order), elkjop &sortby=price-asc|price-desc (page) or the Algolia replica index _price-asc|_price-desc.
 // sort: 'price_asc' | 'price_desc' | undefined (the shop's own order).
-export function komplettCatUrl(base, path, q, pages, sort) {
+export function komplettCatUrl(base, path, q, pages, sort, brands) {
   if (typeof path !== 'string' || !/^\/category\/\d+(\/[A-Za-z0-9._~%-]+)+$/.test(path)) return '';
-  return base + path + '?q=' + encodeURIComponent(q) + (sort === 'price_asc' ? '&sort=PriceAsc' : sort === 'price_desc' ? '&sort=PriceDesc' : '') + (pages > 1 ? '&page=' + pages : '');
+  return base + path + '?q=' + encodeURIComponent(q) + (sort === 'price_asc' ? '&sort=PriceAsc' : sort === 'price_desc' ? '&sort=PriceDesc' : '') + komplettBrandQ(brands) + (pages > 1 ? '&page=' + pages : '');
 }
-export function proshopUrl(base, q, catid, n, sort) {
-  return base + '/?s=' + encodeURIComponent(q) + (catid ? '&catid=' + encodeURIComponent(catid) : '') + (sort === 'price_asc' ? '&o=1028' : sort === 'price_desc' ? '&o=2052' : '') + (n > 1 ? '&pn=' + n : '');
+// komplett.no takes the chosen manufacturers as one comma separated produsent= parameter (case does not matter).
+export function komplettBrandQ(brands) {
+  const b = (Array.isArray(brands) ? brands : []).filter((x) => typeof x === 'string' && x);
+  return b.length ? '&produsent=' + encodeURIComponent(b.join(',')) : '';
 }
-export function powerUrl(base, q, catId, size, from, sort, outlet) {
-  return base + '/api/v2/productlists?size=' + size + '&q=' + encodeURIComponent(q) + (catId ? '&cat=' + encodeURIComponent(catId) : '') + '&s=' + (sort === 'price_asc' ? 1 : sort === 'price_desc' ? 2 : 5) + '&from=' + from + '&o=' + (outlet === true ? 'true' : 'false') + '&cd=false';
+export function proshopUrl(base, q, catid, n, sort, brand) {
+  return base + '/?s=' + encodeURIComponent(q) + (catid ? '&catid=' + encodeURIComponent(catid) : '') + (brand ? '&b=' + encodeURIComponent(String(brand).toLowerCase().replace(/\s+/g, '-')) : '') + (sort === 'price_asc' ? '&o=1028' : sort === 'price_desc' ? '&o=2052' : '') + (n > 1 ? '&pn=' + n : '');
+}
+export function powerUrl(base, q, catId, size, from, sort, outlet, brands) {
+  return base + '/api/v2/productlists?size=' + size + '&q=' + encodeURIComponent(q) + (catId ? '&cat=' + encodeURIComponent(catId) : '') + '&s=' + (sort === 'price_asc' ? 1 : sort === 'price_desc' ? 2 : 5) + '&from=' + from + '&o=' + (outlet === true ? 'true' : 'false') + '&cd=false' + powerBrandQ(brands);
+}
+// power.no filter syntax (from the site's own script): attribute>>filterType<>value<>value; brands are filterType 1, case does not matter.
+export function powerBrandQ(brands) {
+  const b = (Array.isArray(brands) ? brands : []).filter((x) => typeof x === 'string' && x);
+  return b.length ? '&f=' + encodeURIComponent('BasicBrand>>1<>' + b.join('<>')) : '';
 }
 export function elkSortIndex(sort) {
   return 'commerce_b2c_OCNOELK' + (sort === 'price_asc' ? '_price-asc' : sort === 'price_desc' ? '_price-desc' : '');
@@ -372,6 +448,9 @@ export async function elkAlgolia(a) {
   try { j = await r.json(); } catch (e) { j = null; }
   const x = j && Array.isArray(j.results) ? j.results[0] : null;
   if (!x || !Array.isArray(x.hits)) return { s: 200, key, j: null };
+  // The brand facet: of the unfiltered second result when the request had one, else of the first.
+  const fx = j.results[1] && j.results[1].facets && j.results[1].facets.brand ? j.results[1].facets.brand : (x.facets && x.facets.brand ? x.facets.brand : null);
+  const fb = fx && typeof fx === 'object' ? Object.fromEntries(Object.entries(fx).slice(0, 400).filter((e) => typeof e[1] === 'number')) : undefined;
   // A short spec text per hit: the few product attributes the search index holds (by their numeric ids, as observed
   // on monitors, TVs and SSDs) plus the shop's bullet points. Only used to score value; empty when nothing is known.
   const spec = (h) => {
@@ -387,7 +466,7 @@ export async function elkAlgolia(a) {
   };
   // Outlet records (bItem) and the new product's cheapest outlet copy (cheapestBItem) are kept in short form.
   const slimHit = (h) => {
-    const o = { articleNumber: h && h.articleNumber, productUrl: h && h.productUrl, GTIN: h && h.GTIN, sp: spec(h) };
+    const o = { articleNumber: h && h.articleNumber, productUrl: h && h.productUrl, GTIN: h && h.GTIN, sp: spec(h), bn: h && typeof h.brand === 'string' ? h.brand.slice(0, 80) : '' };
     try {
       const b = h && h.bItem && typeof h.bItem === 'object' ? h.bItem : null;
       if (b) {
@@ -407,7 +486,7 @@ export async function elkAlgolia(a) {
   };
   return {
     s: 200, key,
-    j: { results: [{ renderingContent: x.renderingContent && x.renderingContent.redirect && typeof x.renderingContent.redirect.url === 'string' ? { redirect: { url: x.renderingContent.redirect.url.slice(0, 200) } } : undefined, nbHits: x.nbHits, page: x.page, nbPages: x.nbPages, hitsPerPage: x.hitsPerPage, hits: x.hits.slice(0, 100).map((h) => slimHit(h)) }] },
+    j: { results: [{ renderingContent: x.renderingContent && x.renderingContent.redirect && typeof x.renderingContent.redirect.url === 'string' ? { redirect: { url: x.renderingContent.redirect.url.slice(0, 200) } } : undefined, nbHits: x.nbHits, page: x.page, nbPages: x.nbPages, hitsPerPage: x.hitsPerPage, fb, hits: x.hits.slice(0, 100).map((h) => slimHit(h)) }] },
   };
 }
 
@@ -480,8 +559,10 @@ export async function pageGet(a) {
     try { j = JSON.parse((el && el.getAttribute('preloadedSearchResult')) || ''); } catch (e) { j = null; }
     if (j && Array.isArray(j.products)) {
       const num = (v) => (typeof v === 'number' && isFinite(v) ? v : null);
+      const mf = Array.isArray(j.facets) ? j.facets.find((f) => f && f.facetType === 'manufacturer') : null;
       out.k = {
         total: num(j.totalNumberOfResultsMatchingQuery),
+        ...(mf && Array.isArray(mf.facets) && mf.facets.length ? { brands: mf.facets.slice(0, 200).filter((f) => f && typeof f.name === 'string' && typeof f.productCount === 'number').map((f) => [f.name.slice(0, 60), f.productCount]) } : {}),
         items: j.products.filter((p) => p && typeof p === 'object').slice(0, 80).map((p) => ({
           id: p.materialNumber, mpn: p.manufacturerPartNumber, name: p.name, url: p.url, brand: p.brand, gtin: p.gtin,
           price: p.price ? num(p.price.listPriceNumber) : null, stock: p.stock ? p.stock.availabilityStatus : '',
@@ -685,9 +766,13 @@ export async function retailMain(page, P) {
     let paged = false;
     let firstPage = 1;
     let lastPage = 1;
+    // Brands: the direct path filters in the search API (exact). The page path has no brand filter we know of: it reads the
+    // first two pages of the search and keeps what matches by brand (the product data's brand, else the name): approx.
+    let approx = false;
     const setWindow = () => {
       firstPage = paged ? 1 : Math.floor(OFF / PS) + 1;
       lastPage = paged ? Math.min(3, Math.floor((OFF + LIM - 1) / PS) + 1) : Math.floor((OFF + LIM - 1) / PS) + 1;
+      if (approx) { firstPage = 1; lastPage = 2; }
     };
     // Per server process: the signed search key and the store names (kept 24 h).
     const elkStore = () => { try { globalThis.__brmcpElk = globalThis.__brmcpElk || {}; return globalThis.__brmcpElk; } catch (e) { return {}; } };
@@ -719,11 +804,21 @@ export async function retailMain(page, P) {
     // Direct path (server setting + request flag): the shop's own search API from this tab. null = use the page.
     const algolia = async (group, n) => {
       if (!q.direct || q.fast.aoff) return null;
-      try {
-        const body = algoliaBody(elkSortIndex(q.sort), q.value, n - 1, PS, group[0] ? group.map((s) => s.names) : null, q.outletOnly);
+      const once = async () => {
+        const body = algoliaBody(elkSortIndex(q.sort), q.value, n - 1, PS, group[0] ? group.map((s) => s.names) : null, q.outletOnly, q.brands, q.fast.norules === true);
         const p = await algoliaRaw(body);
-        return { total: p.total, links: p.hits.map((h) => ({ id: h.id, href: hostOk(h.url, 'www.elkjop.no') ? h.url : '/product/' + h.id, sp: h.sp || '', ...(h.ob ? { ob: h.ob } : {}), ...(h.cb ? { cb: h.cb } : {}) })) };
-      } catch (e) { q.fast.aoff = true; return null; }
+        return { total: p.total, brands: p.brands, links: p.hits.map((h) => ({ id: h.id, href: hostOk(h.url, 'www.elkjop.no') ? h.url : '/product/' + h.id, sp: h.sp || '', ...(h.bn ? { bn: h.bn } : {}), ...(h.ob ? { ob: h.ob } : {}), ...(h.cb ? { cb: h.cb } : {}) })) };
+      };
+      try { return await once(); } catch (e) {
+        // A brand filter on a query the shop redirects to a category page ("tv"): ask again without the shop's query rules,
+        // the facet filters already narrow the result; the page path would have to read and match every product by name.
+        if (e && e.code === 'redirect' && q.brands.length && !q.fast.norules) {
+          q.fast.norules = true;
+          try { return await once(); } catch (e2) { /* the page path below */ }
+        }
+        q.fast.aoff = true;
+        return null;
+      }
     };
     // Every outlet copy of one product (the panel): the new product's model as text query among the outlet records;
     // a record belongs to it when its alternative number is the new article number + grade ("906372B01").
@@ -771,10 +866,12 @@ export async function retailMain(page, P) {
       const links = [];
       const seenIds = new Set();
       let total = null;
+      let facets = null;
       const spec = group[0];
       for (let n = first; n <= last && n < first + (paged ? 3 : 2); n++) {
         const viaApi = await algolia(group, n);
         if (viaApi) {
+          if (viaApi.brands) facets = viaApi.brands;
           if (!viaApi.links.length && n === first) return { empty: true, total: 0 };
           for (const g of viaApi.links) if (!seenIds.has(g.id)) { seenIds.add(g.id); links.push(g); }
           total = viaApi.total;
@@ -783,6 +880,7 @@ export async function retailMain(page, P) {
         }
         if (q.outletOnly) throw fail('shape'); // outlet records only exist in the search index
         if (group.length > 1) throw fail('paged');
+        if (q.brands.length && !approx) throw fail('approx');
         // A filtered page first renders the UNFILTERED hits and replaces them when its filtered query answers: wait for
         // that answer (it also tells at once when nothing matches) and for its first hit to be on the page.
         let answered = null;
@@ -833,7 +931,7 @@ export async function retailMain(page, P) {
           } catch (e) { total = null; }
         }
       }
-      return { links, total };
+      return { links, total, facets };
     };
     if (q.o) return outletsOf();
     if (q.outletOnly && !q.direct) return { status: 'fast_only' };
@@ -848,7 +946,7 @@ export async function retailMain(page, P) {
       let redo = false;
       for (const g of units) {
         try { lists.push(await listOf(g, firstPage, lastPage)); } catch (e) {
-          if (e && e.code === 'paged') { redo = true; break; }
+          if (e && (e.code === 'paged' || e.code === 'approx')) { if (e.code === 'approx') approx = true; redo = true; break; }
           if (!paged) throw e;
           firstErr = firstErr || e;
         }
@@ -861,19 +959,37 @@ export async function retailMain(page, P) {
     let total = null;
     if (lists.every((l) => typeof l.total === 'number')) total = lists.reduce((a, l) => a + l.total, 0);
     const start = OFF - (firstPage - 1) * PS;
-    const found = links.slice(start, start + LIM);
+    let found = links.slice(start, start + LIM);
+    const facets = (lists.find((l) => l.facets) || {}).facets || null;
+    const brandsOut = facets ? { brands: facets } : {};
+    let approxMore = false;
+    if (approx) {
+      // the product data of every candidate (one batch each 48) says which brand it is
+      const cand = links.slice(0, 96);
+      const dd = [];
+      for (let i = 0; i < cand.length; i += 48) dd.push(...(await dyn(cand.slice(i, i + 48).map((f) => f.id)).catch(() => cand.slice(i, i + 48).map(() => null))));
+      const keep = [];
+      cand.forEach((f, i) => {
+        if (f.ob ? brandMatch(q.bkeys, f.ob.br, f.ob.t) : brandMatch(q.bkeys, (dd[i] && dd[i].brand) || f.bn, dd[i] && dd[i].title)) { f.dyn0 = dd[i]; keep.push(f); }
+      });
+      found = keep.slice(OFF, OFF + LIM);
+      approxMore = keep.length > OFF + LIM || links.length >= 96;
+      total = null;
+    }
     if (!found.length) return OFF > 0 ? { status: 'ok', items: [], more: false } : { status: 'not_found' };
     if (q.outletOnly) {
       const names = await storeNames();
       const oi = found.filter((f) => f.ob).map((f) => ({ id: f.id, url: new URL(f.href, base).href, ob: { ...f.ob, st: f.ob.sw.map((id) => [id, names[id] || '']) } }));
-      return { status: 'ok', items: oi, more: total !== null ? OFF + found.length < total : found.length >= LIM, total };
+      return { status: 'ok', items: oi, more: total !== null ? OFF + found.length < total : found.length >= LIM, total, ...brandsOut, ...(approx ? { brandBy: 'name' } : {}) };
     }
     // The search index also lists outlet records among the products: those are used copies (their own record, GTIN and
     // price), never "the product". They stay items with ob (the page turns them into copies of the product's row);
     // only the new products get their product data fetched.
     const newOnes = found.filter((f) => !f.ob);
-    const ds = newOnes.length ? await dyn(newOnes.map((f) => f.id)) : [];
-    const dynOf = new Map(newOnes.map((f, i) => [f.id, ds[i]]));
+    const needDyn = newOnes.filter((f) => !f.dyn0);
+    const ds = needDyn.length ? await dyn(needDyn.map((f) => f.id)) : [];
+    const dynOf = new Map(needDyn.map((f, i) => [f.id, ds[i]]));
+    for (const f of newOnes) if (f.dyn0) dynOf.set(f.id, f.dyn0);
     let names = null;
     const items = [];
     for (const f of found) {
@@ -898,8 +1014,8 @@ export async function retailMain(page, P) {
       const ds2 = await dyn(noPrice.map((x) => x.id)).catch(() => []);
       noPrice.forEach((x, i) => { if (ds2[i] && ds2[i].price && ds2[i].price.current) x.dyn = ds2[i]; });
     }
-    const more = total !== null ? OFF + found.length < total : found.length >= LIM;
-    return LIST ? { status: 'ok', items: items.slice(0, LIM), more, total } : { status: 'ok', items: items.slice(0, LIM) };
+    const more = approx ? approxMore : (total !== null ? OFF + found.length < total : found.length >= LIM);
+    return LIST ? { status: 'ok', items: items.slice(0, LIM), more, total, ...brandsOut, ...(approx ? { brandBy: 'name' } : {}) } : { status: 'ok', items: items.slice(0, LIM) };
   };
 
   // ---- komplett.no ----
@@ -954,7 +1070,7 @@ export async function retailMain(page, P) {
     // Category filter: the category page itself takes the query (q.cat = [{ path }], leaves only, full canonical path).
     const specs = q.cat && q.cat.length ? q.cat.slice(0, 16) : [null];
     const multi = specs.length > 1;
-    const urlFor = (spec) => (spec ? komplettCatUrl(base, spec.path, q.value, pages, q.sort) : base + '/search?q=' + ENC(q.value) + (q.sort === 'price_asc' ? '&sort=PriceAsc' : q.sort === 'price_desc' ? '&sort=PriceDesc' : '') + (pages > 1 ? '&page=' + pages : ''));
+    const urlFor = (spec) => (spec ? komplettCatUrl(base, spec.path, q.value, pages, q.sort, q.brands) : base + '/search?q=' + ENC(q.value) + (q.sort === 'price_asc' ? '&sort=PriceAsc' : q.sort === 'price_desc' ? '&sort=PriceDesc' : '') + komplettBrandQ(q.brands) + (pages > 1 ? '&page=' + pages : ''));
     // Fast path for the search: the result list the page embeds. undefined = use the rendered page.
     const searchFast = async (searchUrl) => {
       const r = await fx({ kind: 'k-search', url: searchUrl });
@@ -975,13 +1091,13 @@ export async function retailMain(page, P) {
         };
       }).filter((p) => hostOk(p.url, 'www.komplett.no')).slice(0, LIST ? 80 : 12);
       if (!list.length && (r.k.items.length || r.k.total !== 0)) return undefined;
-      return { prods: list };
+      return { prods: list, brands: Array.isArray(r.k.brands) && r.k.brands.length ? r.k.brands : null };
     };
     // One list: { final } (a finished answer), or { prods } (the products of the pages shown so far).
     const listOf = async (searchUrl) => {
       const fastRes = await searchFast(searchUrl).catch(() => undefined);
       if (fastRes && fastRes.status) return { final: fastRes };
-      if (fastRes) return { prods: fastRes.prods };
+      if (fastRes) return { prods: fastRes.prods, brands: fastRes.brands };
       await open(tab, searchUrl);
       if (/\/product\/\d+/.test(tab.url())) {
         const d = await collect();
@@ -995,6 +1111,7 @@ export async function retailMain(page, P) {
       return { prods: (await lds(tab, LIST ? 80 : 12)).filter((p) => p.sku && hostOk(p.url, 'www.komplett.no')) };
     };
     const lists = [];
+    let kBrands = null;
     let firstErr = null;
     for (const spec of specs) {
       const u = urlFor(spec);
@@ -1003,7 +1120,7 @@ export async function retailMain(page, P) {
       try { L = await listOf(u); } catch (e) { if (!multi) throw e; firstErr = firstErr || e; }
       if (!L) continue;
       if (L.final && !multi) return L.final;
-      if (L.prods) lists.push(L.prods);
+      if (L.prods) { lists.push(L.prods); if (L.brands && !kBrands) kBrands = L.brands; }
     }
     if (!lists.length && firstErr) throw firstErr;
     const prods = multi ? mergeLists(lists, (p) => p.sku) : (lists[0] || []);
@@ -1011,7 +1128,7 @@ export async function retailMain(page, P) {
     if (LIST) {
       const slim = (p) => ({ name: p.name, sku: p.sku, mpn: p.mpn, gtin: p.gtin, brand: p.brand, url: p.url, offers: p.offers.slice(0, 1), props: [], description: '', ...(p.spec ? { spec: p.spec } : {}), ...(typeof p.was === 'number' ? { was: p.was } : {}), ...(p.clr ? { clr: true } : {}) });
       const more = (specs[0] !== null && prods.length > OFF + LIM) || (multi ? lists.some((l) => l.length >= pages * KPS) : prods.length >= pages * KPS);
-      return { status: 'ok', items: prods.slice(OFF, OFF + LIM).map((p) => ({ id: p.sku, url: p.url, ld: slim(p) })), more };
+      return { status: 'ok', items: prods.slice(OFF, OFF + LIM).map((p) => ({ id: p.sku, url: p.url, ld: slim(p) })), more, ...(kBrands ? { brands: kBrands } : {}) };
     }
     let hit = null;
     if (q.kind === 'ean') hit = prods.find((p) => gtin14(p.gtin) === q.g14) || null;
@@ -1088,7 +1205,10 @@ export async function retailMain(page, P) {
     // by product id; with several, every series starts at page 1 (at most four pages each).
     const PPS = 25;
     const catids = q.cat && q.cat.length ? q.cat.slice(0, 24).map((c) => c.catid) : [null];
-    const multi = catids.length > 1;
+    // Brands: the shop takes ONE brand per request (b=samsung), so every brand is a series of its own, like a category.
+    const combos = catids.flatMap((c) => (q.brands.length ? q.brands.slice(0, 10) : [null]).map((b) => ({ catid: c, brand: b }))).slice(0, 30);
+    const filtered = combos[0].catid !== null || combos[0].brand !== null;
+    const multi = combos.length > 1;
     const firstPage = multi ? 1 : Math.floor(OFF / PPS) + 1;
     const lastPage = multi ? Math.min(4, Math.floor((OFF + LIM - 1) / PPS) + 1) : Math.floor((OFF + LIM - 1) / PPS) + 1;
     const sel = 'li.site-productlist-item, script[type="application/ld+json"]';
@@ -1120,17 +1240,17 @@ export async function retailMain(page, P) {
       return { href: a ? a.getAttribute('href') || '' : '', name: h ? h.textContent || '' : '', title: img ? img.getAttribute('title') || '' : '', price: pr ? pr.textContent || '' : '', pre: pre ? pre.textContent || '' : '', stock: st ? st.textContent || '' : '', desc: ds ? (ds.textContent || '').trim().slice(0, 300) : '', badge };
     })));
     // One search page -> { empty } | { direct: product|null } | { cards }; undefined = the fetch can't answer.
-    const searchUrl = (n, catid) => proshopUrl(base, q.value, catid, n, q.sort);
-    const fastPage = async (n, catid) => {
-      const r = await fx({ kind: 'p-search', url: searchUrl(n, catid), full });
+    const searchUrl = (n, catid, brand) => proshopUrl(base, q.value, catid, n, q.sort, brand);
+    const fastPage = async (n, catid, brand) => {
+      const r = await fx({ kind: 'p-search', url: searchUrl(n, catid, brand), full });
       if (!r) return undefined;
       if (r.s === 404) return { empty: true };
       if (n === firstPage && OFF === 0 && trimLd(r.ld).some((p) => p.sku || p.name)) return { direct: fromFast(r) || null };
       const cards = cardsOf(r.cards);
       return cards.length ? { cards } : undefined;
     };
-    const navPage = async (n, catid) => {
-      await open(tab, searchUrl(n, catid));
+    const navPage = async (n, catid, brand) => {
+      await open(tab, searchUrl(n, catid, brand));
       const rs = await readyOrEmpty(tab, sel, EMPTY, 9000, 'ingen|0 treff|fant ikke|no results');
       if (n > firstPage) {
         if (rs !== 'found') return { empty: true };
@@ -1167,13 +1287,13 @@ export async function retailMain(page, P) {
     }
     const series = [];
     let firstErr = null;
-    for (const catid of catids) {
+    for (const { catid, brand } of combos) {
       let all1 = [];
       let last1 = 0;
       try {
         for (let n = firstPage; n <= lastPage && n < firstPage + (multi ? 4 : 2); n++) {
-          let pg = await fastPage(n, catid).catch(() => undefined);
-          if (pg === undefined) pg = await navPage(n, catid);
+          let pg = await fastPage(n, catid, brand).catch(() => undefined);
+          if (pg === undefined) pg = await navPage(n, catid, brand);
           if (pg.empty) {
             if (n > firstPage) break;
             if (multi) break;
@@ -1192,7 +1312,7 @@ export async function retailMain(page, P) {
             return d ? { status: 'ok', detail: d } : { status: 'not_found' };
           }
           last1 = pg.cards.length;
-          all1 = all1.concat(pg.cards);
+          all1 = all1.concat(brand ? pg.cards.map((c) => ({ ...c, br: brand })) : pg.cards);
         }
       } catch (e) { if (!multi) throw e; firstErr = firstErr || e; continue; }
       series.push({ all: all1, last: last1 });
@@ -1205,7 +1325,7 @@ export async function retailMain(page, P) {
     // Outlet only: the shop has no demo filter, so the window of its own order is read and the demo cards kept.
     const cs = q.outletOnly ? win.filter((c) => c.demo) : win;
     if (!win.length) return OFF > 0 ? { status: 'ok', items: [], more: false } : { status: 'not_found' };
-    if (!cs.length) return { status: 'ok', items: [], more: lastCount >= PPS || (catids[0] !== null && all.length > start + LIM) };
+    if (!cs.length) return { status: 'ok', items: [], more: lastCount >= PPS || (filtered && all.length > start + LIM) };
     if (q.kind === 'ean') {
       for (const c of cs.slice(0, 2)) {
         const d = await detailOf(c.url);
@@ -1217,7 +1337,7 @@ export async function retailMain(page, P) {
       const d = await detailOf(cs[0].url);
       return d ? { status: 'ok', detail: d } : { status: 'not_found' };
     }
-    if (LIST) return { status: 'ok', items: cs, more: lastCount >= PPS || (catids[0] !== null && all.length > start + LIM) };
+    if (LIST) return { status: 'ok', items: cs, more: lastCount >= PPS || (filtered && all.length > start + LIM) };
     return { status: 'ok', items: cs };
   };
 
@@ -1263,12 +1383,24 @@ export async function retailMain(page, P) {
     const catIds = q.cat && q.cat.length ? q.cat.slice(0, 24).map((c) => c.id) : [null];
     let j;
     let list;
+    let pBrands = null;
+    // The shop's brand filter lists every brand of the result with its count (also while one is chosen): summed over the lists.
+    const pBrandsOf = (js) => {
+      const sum = {};
+      for (const x of js) {
+        const f = x && Array.isArray(x.filters) ? x.filters.find((y) => y && y.attributeId === 'BasicBrand') : null;
+        const d = f && f.valueCountDictionary && typeof f.valueCountDictionary === 'object' ? f.valueCountDictionary : {};
+        for (const [k, v] of Object.entries(d).slice(0, 300)) if (typeof v === 'number') sum[k] = (sum[k] || 0) + v;
+      }
+      return Object.keys(sum).length ? sum : null;
+    };
     if (catIds.length > 1) {
       const js = [];
       for (let i = 0; i < catIds.length; i += 6) {
-        const got = await Promise.all(catIds.slice(i, i + 6).map(async (id) => jsonOf((await get(powerUrl(base, q.value, id, Math.min(100, OFF + want), 0, q.sort, q.outletOnly))).text)));
+        const got = await Promise.all(catIds.slice(i, i + 6).map(async (id) => jsonOf((await get(powerUrl(base, q.value, id, Math.min(100, OFF + want), 0, q.sort, q.outletOnly, q.brands))).text)));
         for (const j1 of got) if (j1 && Array.isArray(j1.products)) js.push(j1);
       }
+      pBrands = pBrandsOf(js);
       const merged = mergeLists(js.map((x) => x.products.map(trimPower).filter((p) => p && p.title && p.id)), (p) => p.id);
       list = merged.slice(OFF, OFF + want);
       j = {
@@ -1276,8 +1408,9 @@ export async function retailMain(page, P) {
         totalProductCount: js.every((x) => typeof x.totalProductCount === 'number') ? js.reduce((a, x) => a + x.totalProductCount, 0) : null,
       };
     } else {
-      const r = await get(powerUrl(base, q.value, catIds[0], want, OFF, q.sort, q.outletOnly));
+      const r = await get(powerUrl(base, q.value, catIds[0], want, OFF, q.sort, q.outletOnly, q.brands));
       j = jsonOf(r.text);
+      pBrands = pBrandsOf([j]);
       list = (j && Array.isArray(j.products) ? j.products : []).map(trimPower).filter((p) => p && p.title && p.id);
     }
     if (!list.length) return OFF > 0 ? { status: 'ok', items: [], more: false } : { status: 'not_found' };
@@ -1311,7 +1444,7 @@ export async function retailMain(page, P) {
       };
       await Promise.race([Promise.all(items.map(copiesOf)), new Promise((res) => setTimeout(res, 7000))]);
     }
-    return LIST ? { status: 'ok', items, more: j && j.isLastPage === false, total: j && typeof j.totalProductCount === 'number' ? j.totalProductCount : null } : { status: 'ok', items };
+    return LIST ? { status: 'ok', items, more: j && j.isLastPage === false, total: j && typeof j.totalProductCount === 'number' ? j.totalProductCount : null, ...(pBrands ? { brands: pBrands } : {}) } : { status: 'ok', items };
   };
 
   // ---- prisjakt.no (compare only) ----
@@ -1370,6 +1503,8 @@ export async function retailMain(page, P) {
         kind: site === 'prisjakt' ? 'ean' : P.kind, value, g14: P.g14, sort: P.sort === 'price_asc' || P.sort === 'price_desc' ? P.sort : '', fast: { off: false, warm: false },
         cat: P.cats && Array.isArray(P.cats[site]) && P.cats[site].length ? P.cats[site] : null, direct: site === 'elkjop' && P.elkDirect === true,
         outletOnly: P.outletOnly === true, o: P.outletOf && typeof P.outletOf === 'object' ? P.outletOf : null,
+        brands: Array.isArray(P.brands) ? P.brands.filter((b) => typeof b === 'string' && b).slice(0, 10) : [],
+        bkeys: Array.isArray(P.brands) ? P.brands.map((b) => brandKey(b)).filter(Boolean).slice(0, 10) : [],
       });
       // A code the shop's search did not find is tried in its other spellings (a 12-digit UPC, an EAN-8) before "not found".
       const work = (async () => {
@@ -1418,7 +1553,7 @@ export async function retailMain(page, P) {
   return res;
 }
 
-const EMBEDDED = [cleanText, gtin14, trimLd, ldFromHtml, trimElkDyn, trimPower, trimPowerOutlet, elkEan, parseKomplettMd, parsePrisjakt, mergeLists, elkCatQuery, elkFacetFilter, algoliaBody, keyUntil, parseAlgolia, komplettCatUrl, proshopUrl, powerUrl, elkSortIndex, elkSortParam, elkAlgolia, elkStores, pageGet, retailMain];
+const EMBEDDED = [cleanText, gtin14, trimLd, ldFromHtml, trimElkDyn, trimPower, trimPowerOutlet, elkEan, parseKomplettMd, parsePrisjakt, mergeLists, brandKey, brandCanon, brandMatch, brandFacets, elkCatQuery, elkFacetFilter, algoliaBody, keyUntil, parseAlgolia, komplettCatUrl, komplettBrandQ, proshopUrl, powerUrl, powerBrandQ, elkSortIndex, elkSortParam, elkAlgolia, elkStores, pageGet, retailMain];
 
 // P: validated parameter object (see retail.mjs). Embedded values only ever go through JSON.stringify.
 export function buildRetailCode(P) {

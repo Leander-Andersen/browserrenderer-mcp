@@ -56,6 +56,8 @@ const valueOf = (r) => Number(/Value ([\d.]+)/.exec(r.value)[1]);
 const sortOpt = (page) => page.$$eval('#sort button', (o) => Object.fromEntries(o.map((x) => [x.dataset.sort, x.getAttribute('aria-disabled') === 'true'])));
 const sortVal = (page) => page.$eval('#sort [aria-checked="true"]', (b) => b.dataset.sort);
 const pickSort = (page, id) => page.click(`#sort [data-sort="${id}"]`);
+// The sort bar sits above the results and is hidden until there are some: before a search the choice is made with Alt+S.
+const pickSortBefore = async (page, id) => { for (let i = 0; i < 6 && (await sortVal(page)) !== id; i++) await page.keyboard.press('Alt+s'); assert.equal(await sortVal(page), id); };
 
 test('Sort: six choices, Value is off with a reason while the results are not one scorable kind', { skip }, async () => {
   const up = shopMock();
@@ -175,7 +177,8 @@ test('Price sort picked before searching is asked of the shops (sort= on every r
   await withPage(up, async (page) => {
     const reqs = [];
     page.on('request', (r) => { if (r.url().includes('/ui/api/search')) reqs.push(new URL(r.url()).searchParams.get('sort')); });
-    await pickSort(page, 'price_asc');
+    assert.equal(await page.$eval('#sortbar', (b) => b.offsetParent === null), true, 'the sort bar is not shown before there are results');
+    await pickSortBefore(page, 'price_asc');
     await page.fill('#q', 'airfryer');
     await page.press('#q', 'Enter');
     await settled(page);
@@ -225,7 +228,7 @@ test('Back from a product restores the list exactly: all rows incl. Load more, f
   await withPage(up, async (page) => {
     const searches = [];
     page.on('request', (r) => { if (r.url().includes('/ui/api/search')) searches.push(r.url()); });
-    await pickSort(page, 'price_desc');
+    await pickSortBefore(page, 'price_desc');
     await page.fill('#q', 'airfryer');
     await page.press('#q', 'Enter');
     await settled(page);
@@ -429,6 +432,9 @@ test('Sort group with a scorable category: Value is a normal choice', { skip }, 
   await withPage(up, async (page) => {
     await page.waitForFunction(() => document.querySelector('#cat-count').textContent.includes('Monitors'));
     assert.equal(await page.$eval('#sort [data-sort="value"]', (b) => b.getAttribute('aria-disabled')), 'false');
+    await page.fill('#q', 'monitor');
+    await page.press('#q', 'Enter');
+    await settled(page);
     await page.focus('#sort [aria-checked="true"]');
     await page.keyboard.press('End');
     assert.equal(await sortVal(page), 'value');
