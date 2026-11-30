@@ -152,7 +152,7 @@ never used, whatever the request says.
 ### Event log
 
 The gateway writes one JSON line per shop per call to `<BRMCP_GATEWAY_DATA_DIR>/events/retail-YYYY-MM-DD.jsonl`
-(`BRMCP_EVENTS_DIR` to move it, `off` to disable): time, endpoint (`ui-search`, `ui-compare`, `ui-lookup`,
+(`BRMCP_EVENTS_DIR` to move it, `off` to disable): time, endpoint (`ui-search`, `ui-compare`, `ui-lookup`, `ui-outlet`,
 `mcp-lookup`, `mcp-compare`), request id, shop, status, `via` (`fetch`, `nav`, `api`, `mixed`), ms, item count, more,
 the HTTP status the shop returned when it failed, a short error text from the page code (URLs without query strings,
 300 characters) and the search text or code. It is a private file (directory 0750, files 0640, group `brgateway`):
