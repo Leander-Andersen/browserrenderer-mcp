@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="/ui/app.css">
 <script src="/ui/merge.js" defer></script>
 <script src="/ui/value.js" defer></script>
+<script src="/ui/series.js" defer></script>
 <script src="/ui/app.js" defer></script>
 </head>
 <body>
@@ -106,7 +107,7 @@
   </section>
 
   <section id="cands" class="cands" aria-labelledby="cands-h" hidden>
-    <div class="sec-head"><h2 id="cands-h">Matches</h2></div>
+    <div class="sec-head"><h2 id="cands-h">Matches</h2><button type="button" id="grp" class="link-btn" aria-pressed="true" title="Group the sizes of one TV or monitor series into a single row">Group sizes: on</button></div>
     <ul id="cands-status" class="shopstates" aria-label="Shops"></ul>
     <p id="cat-line" class="foot" hidden></p>
     <p id="sort-hint" class="foot" hidden></p>
@@ -184,6 +185,7 @@
       <dt><kbd>Alt</kbd>+<kbd>O</kbd></dt><dd>Outlet only on or off: used and demo units instead of new products (Komplett has none; Elkjøp needs Fast Elkjøp)</dd>
       <dt><kbd>↓</kbd> <kbd>↑</kbd> <kbd>j</kbd> <kbd>k</kbd></dt><dd>Move between rows or matches</dd>
       <dt><kbd>Enter</kbd> <kbd>o</kbd></dt><dd>Open the shop page, or choose the match</dd>
+      <dt><kbd>&larr;</kbd> <kbd>&rarr;</kbd> on a series row</dt><dd>Another size of the series (each size is also a button on the row). <kbd>Space</kbd> shows or hides every size as its own row (the Sizes button). Group sizes in the match heading turns the folding off and on</dd>
       <dt><kbd>v</kbd></dt><dd>Show or hide how the value score of the row is made up</dd>
       <dt><kbd>u</kbd></dt><dd>Every outlet copy of the match (store, condition, price, saving). In the list: <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Enter</kbd> opens the shop page, <kbd>Esc</kbd> closes</dd>
       <dt><kbd>Backspace</kbd> <kbd>Esc</kbd> <kbd>Alt</kbd>+<kbd>&larr;</kbd></dt><dd>From a product, back to the search results exactly as they were (also the browser's Back button)</dd>

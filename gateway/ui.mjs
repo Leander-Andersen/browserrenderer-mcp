@@ -24,6 +24,7 @@ const STATIC = {
   '/ui/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/ui/merge.js': ['merge.js', 'text/javascript; charset=utf-8'],
   '/ui/value.js': ['value.js', 'text/javascript; charset=utf-8'],
+  '/ui/series.js': ['series.js', 'text/javascript; charset=utf-8'],
   '/ui/app.css': ['app.css', 'text/css; charset=utf-8'],
   '/ui/icon.svg': ['icon.svg', 'image/svg+xml'],
 };
@@ -47,7 +48,7 @@ export function createUi({ ui, upstream, log, elkDirect = false, events = null, 
     if (!files.has('#index')) {
       let html = loadFile('index.html');
       if (html) {
-        html = html.toString('utf8').replace(/(["'])\/ui\/(app\.js|merge\.js|value\.js|app\.css|icon\.svg)\1/g, (m, q, f) => {
+        html = html.toString('utf8').replace(/(["'])\/ui\/(app\.js|merge\.js|value\.js|series\.js|app\.css|icon\.svg)\1/g, (m, q, f) => {
           const b = loadFile(f);
           return b ? `${q}/ui/${f}?v=${createHash('sha256').update(b).digest('hex').slice(0, 12)}${q}` : m;
         });
