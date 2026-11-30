@@ -101,6 +101,43 @@ memory cards, USB sticks and RAM (kr per GB) and power banks (kr per 1 000 mAh) 
 the breakdown. Opening a product pushes a history entry (`?q=...&shop=&cat=&sort=` and `#/p/<code or site:id>`);
 Back, Backspace or Esc return to the list as it was without asking the shops again.
 
+### Outlet and display models
+
+Used and demo units are listed beside the new product they belong to. One outlet copy is normalised to
+`{ shop, kind: 'used', newKey (EAN, else "<shop>:<id of the new product>"), price, newPrice, condition, store, storeId, online, inStore, url, id }`;
+the page never shows shop codes, only the grade title or the reason text ("Som ny", "Tidligere utstilling", "Demo").
+
+- **Elkjøp** (the quick path only; the outlet records exist only in the search index): a copy is its own record
+  (`hierarchicalCategories.lvl1 = Outlet`, a `bItem` with grade, grade title and the new price, `altArticleNumber` =
+  new article number + grade, a 16 character GTIN "10" + grade digit + EAN-13 that is cut back to the EAN, the stores
+  that hold it, `isBuyableOnline`). The new product carries `cheapestBItem`, which gives the "Outlet from" chip for
+  free. Store names come from `/api/stores` (230 KB, fetched once per day and server process). `onDisplayAmount`
+  (units on the shop floor) is not for sale and is not shown.
+- **Power**: `/api/v2/productlists?...&o=true` lists copies only (`outletId`, store, reason, `outletProductNormalPrice`).
+  A normal search adds ONE `/api/v2/products/<id>/outlet` request per product on the page (at most 10, in parallel,
+  inside the deadline; a failed one is left out). Whether a copy can be bought online is unknown, so Power copies read
+  "In store".
+- **Proshop**: a DEMO card (`*DEMO*`, badge DEMO, id = new id + `d`) is a copy of the new product (online only). One
+  search by EAN returns both cards.
+- **Komplett** has no used or demo items. Its `OUTLET` tag, like Proshop's `OUTLET` badge, is clearance of NEW goods:
+  only a small "Clearance" tag on the match, never mixed with copies.
+
+A match shows the cheapest copy as a chip ("Outlet from 17 990 kr (-36%), 3 copies", the marker in that shop's
+colour). `u` or a click on the chip opens a panel with every copy (shop, store, condition, price, saving in kr and %,
+online / in store, link), cheapest first: arrows move, Enter opens the shop page, Esc closes. It is fetched on demand
+from `GET /ui/api/outlet?ean=&model=&elk=&power=&proshop=` (an EAN or a model is required; `elk`, `power`, `proshop`
+are the shops' ids of the NEW product, 4-10 digits; `fast=1` for Elkjøp): NDJSON, one line
+`{ site, status, copies }` per shop (Elkjøp, Power, Proshop), then `{ done: true }`. Same Access check, same-origin
+rule, 2-at-once and 60-per-minute limits and 10-minute cache as the other endpoints.
+
+"Outlet only" (checkbox, Alt+O, `out=1` in the list URL and on `/ui/api/search`) returns copies only: Elkjøp with the
+Outlet facet filter (needs Fast Elkjøp, else `fast_only`; a category filter is ANDed with it, and outlet records
+carry no category below "Outlet", so a category narrows Elkjøp to nothing), Power `o=true`, Proshop the DEMO cards of
+the window read (Proshop has no demo filter and searching "... demo" returned the same cards, so the window is
+widened to 20 instead), Komplett `no_outlet` without a request. Rows group the copies under their new product (EAN
+or model); the row price is the cheapest copy, and the Sort control works on it (Discount = saving against new).
+Status values `no_outlet` and `fast_only` are new; event-log lines of outlet requests carry `out`.
+
 ### Elkjøp direct search
 
 Setting `BRMCP_ELKJOP_DIRECT=on` (default `off`) lets a request ask for the quick path (the "Fast Elkjøp" box, Alt+E,
