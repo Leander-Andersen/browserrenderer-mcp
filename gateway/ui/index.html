@@ -16,21 +16,23 @@
 <main class="wrap">
   <header class="top">
     <h1>Price compare</h1>
-    <button type="button" id="help-btn" class="link-btn" aria-haspopup="dialog" aria-controls="help">Shortcuts <kbd>?</kbd></button>
+    <button type="button" id="help-btn" class="link-btn" aria-haspopup="dialog" aria-controls="help" title="Keyboard shortcuts (?)">Shortcuts <kbd>?</kbd></button>
   </header>
 
   <form id="search" role="search" autocomplete="off">
-    <div class="field wide">
+    <div class="field wide" id="qbox">
       <label class="cap" for="q">Search</label>
       <div class="line">
         <input id="q" name="q" type="text" inputmode="search" enterkeyhint="search" spellcheck="false" autocapitalize="off" autocorrect="off" maxlength="300" placeholder="Product code, article number, shop URL or text">
-        <button type="submit" class="primary">Search</button>
+        <button type="button" id="hist-btn" class="secondary" aria-haspopup="true" aria-expanded="false" aria-controls="hist-pop" title="Recent searches (or press the up arrow in the box)" disabled>History <span aria-hidden="true">&#9662;</span></button>
+        <button type="submit" class="primary" title="Search (Enter)">Search</button>
       </div>
+      <ul id="hist-pop" class="pop" aria-label="Recent searches" hidden></ul>
     </div>
     <div class="opts">
       <label class="field">
         <span class="cap">Search in</span>
-        <select id="shop">
+        <select id="shop" title="Search in: all shops or one (Alt+0 all, Alt+1 to 4 one shop)">
           <option value="all">All shops</option>
           <option value="elkjop">Elkjøp</option>
           <option value="komplett">Komplett</option>
@@ -40,31 +42,32 @@
       </label>
       <label class="field">
         <span class="cap">Code type</span>
-        <select id="ctype">
+        <select id="ctype" title="Code type (Alt+T cycles)">
           <option value="auto">Auto</option>
           <option value="ean13">EAN-13</option>
           <option value="upca">UPC-A</option>
           <option value="gtin14">GTIN-14</option>
         </select>
       </label>
-      <label class="field">
-        <span class="cap">Sort</span>
-        <select id="sort">
-          <option value="best">Best match</option>
-          <option value="price_asc">Price low→high</option>
-          <option value="price_desc">Price high→low</option>
-          <option value="disc_pct">Discount %</option>
-          <option value="disc_kr">Discount kr</option>
-          <option value="value">Value</option>
-        </select>
-      </label>
+      <div class="field sortfield">
+        <span class="cap" id="sort-cap">Sort</span>
+        <div id="sort" class="seg" role="radiogroup" aria-labelledby="sort-cap" title="Sort the results (Alt+S cycles)">
+          <button type="button" role="radio" aria-checked="true" tabindex="0" data-sort="best" title="Best match: the order the shops give">Best match</button>
+          <button type="button" role="radio" aria-checked="false" tabindex="-1" data-sort="price_asc" aria-label="Price, low to high" title="Price, low to high">Price &uarr;</button>
+          <button type="button" role="radio" aria-checked="false" tabindex="-1" data-sort="price_desc" aria-label="Price, high to low" title="Price, high to low">Price &darr;</button>
+          <button type="button" role="radio" aria-checked="false" tabindex="-1" data-sort="disc_pct" title="Biggest discount in percent first">Discount %</button>
+          <button type="button" role="radio" aria-checked="false" tabindex="-1" data-sort="disc_kr" title="Biggest discount in kroner first">Discount kr</button>
+          <button type="button" role="radio" aria-checked="false" tabindex="-1" data-sort="value" aria-disabled="true" title="Value: not available yet">Value</button>
+        </div>
+        <p id="sort-why" class="foot" hidden></p>
+      </div>
       <label class="field check">
         <span class="cap">Also check</span>
-        <span class="checkbox"><input type="checkbox" id="pj"><span>Prisjakt</span></span>
+        <span class="checkbox"><input type="checkbox" id="pj" title="Prisjakt (Alt+P)"><span>Prisjakt</span></span>
       </label>
       <label class="field check" id="fast-field" hidden>
         <span class="cap">Elkjøp</span>
-        <span class="checkbox"><input type="checkbox" id="fast"><span>Fast Elkjøp</span></span>
+        <span class="checkbox"><input type="checkbox" id="fast" title="Fast Elkj&oslash;p (Alt+E)"><span>Fast Elkjøp</span></span>
       </label>
       <label class="field check" id="out-field">
         <span class="cap">Used / demo</span>
@@ -75,7 +78,7 @@
   </form>
 
   <details id="cat-panel" class="catpanel" hidden>
-    <summary><span class="cap">Categories</span> <span id="cat-count" class="cat-count">all</span></summary>
+    <summary title="Categories (Alt+C focuses the tree)"><span class="cap">Categories</span> <span id="cat-count" class="cat-count">all</span></summary>
     <div class="cat-bar">
       <span class="cat-hint">Narrow text searches to the checked categories. None checked = everything.</span>
       <button type="button" id="cat-clear" class="link-btn">Clear</button>
@@ -109,20 +112,20 @@
     <p id="sort-hint" class="foot" hidden></p>
     <ul id="cands-list" class="list" aria-label="Matches"></ul>
     <div class="more-line">
-      <button type="button" id="more" class="secondary" aria-disabled="false" hidden><span id="more-label">Load more</span> <kbd>l</kbd></button>
+      <button type="button" id="more" class="secondary" aria-disabled="false" title="Load more matches (l)" hidden><span id="more-label">Load more</span> <kbd>l</kbd></button>
       <p id="cands-foot" class="foot"></p>
     </div>
   </section>
 
   <section id="results" class="results" aria-labelledby="prod-name" hidden>
-    <div class="backbar"><button type="button" id="back" class="link-btn">&larr; Back to results <kbd>Esc</kbd></button></div>
+    <div class="backbar"><button type="button" id="back" class="link-btn" title="Back to the results (Esc, Backspace or Alt+Left)">&larr; Back to results <kbd>Esc</kbd></button></div>
     <div class="info">
       <div class="box b-code">
-        <div class="box-head"><span class="cap" id="code-label">EAN-13</span><button type="button" class="copy" id="copy-code" aria-label="Copy code">Copy <kbd>e</kbd></button></div>
+        <div class="box-head"><span class="cap" id="code-label">EAN-13</span><button type="button" class="copy" id="copy-code" aria-label="Copy code (e)" title="Copy code (e)">Copy <kbd>e</kbd></button></div>
         <div class="val big" id="code-val">&#8212;</div>
       </div>
       <div class="box b-model">
-        <div class="box-head"><span class="cap">Model</span><button type="button" class="copy" id="copy-model" aria-label="Copy model">Copy <kbd>m</kbd></button></div>
+        <div class="box-head"><span class="cap">Model</span><button type="button" class="copy" id="copy-model" aria-label="Copy model (m)" title="Copy model (m)">Copy <kbd>m</kbd></button></div>
         <div class="val big" id="model-val">&#8212;</div>
       </div>
       <div class="box b-name">
@@ -136,8 +139,8 @@
       </div>
     </div>
 
-    <div class="thead" aria-hidden="true">
-      <span>Shop</span><span>Price</span><span>Before / discount</span><span>Stock</span><span>Link</span>
+    <div class="thead" id="thead" role="group" aria-label="Sort the shops">
+      <button type="button" data-rs="shop" title="Shops in their usual order">Shop</button><button type="button" data-rs="price" title="Sort by price">Price<span class="arr" aria-hidden="true"></span></button><button type="button" data-rs="pct" title="Sort by discount">Before / discount<span class="arr" aria-hidden="true"></span></button><span>Stock</span><span>Link</span>
     </div>
     <ul id="rows" class="list table" aria-label="Shops"></ul>
     <p id="prod-foot" class="foot"></p>
@@ -170,11 +173,11 @@
       <dt><kbd>/</kbd> <kbd>Ctrl</kbd>+<kbd>K</kbd></dt><dd>Focus the search box</dd>
       <dt><kbd>Enter</kbd></dt><dd>Search</dd>
       <dt><kbd>Esc</kbd></dt><dd>Clear the box, or go back from the results to the box</dd>
-      <dt><kbd>↑</kbd> <kbd>↓</kbd> in the box</dt><dd>Earlier searches, like shell history</dd>
+      <dt><kbd>↑</kbd> <kbd>↓</kbd> in the box</dt><dd>Earlier searches, like shell history (or the History button)</dd>
       <dt><kbd>Alt</kbd>+<kbd>0</kbd></dt><dd>Search in all shops</dd>
       <dt><kbd>Alt</kbd>+<kbd>1</kbd>..<kbd>4</kbd></dt><dd>Search in one shop: Elkjøp, Komplett, Proshop, Power</dd>
       <dt><kbd>Alt</kbd>+<kbd>C</kbd></dt><dd>Focus the category tree (text searches only). In the tree: <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Space</kbd> checks, <kbd>→</kbd> <kbd>←</kbd> open and close a group</dd>
-      <dt><kbd>Alt</kbd>+<kbd>S</kbd></dt><dd>Cycle the sort: best match, price, discount, value (also remembered for the next search)</dd>
+      <dt><kbd>Alt</kbd>+<kbd>S</kbd></dt><dd>Cycle the sort: best match, price, discount, value (also remembered for the next search). Every sort also has a button in the Sort group, and the Price and Discount headings of a product sort its shops</dd>
       <dt><kbd>Alt</kbd>+<kbd>T</kbd></dt><dd>Cycle the code type</dd>
       <dt><kbd>Alt</kbd>+<kbd>P</kbd></dt><dd>Prisjakt on or off</dd>
       <dt><kbd>Alt</kbd>+<kbd>E</kbd></dt><dd>Fast Elkjøp on or off (when the server allows it)</dd>
@@ -190,6 +193,7 @@
       <dt><kbd>m</kbd></dt><dd>Copy the model number</dd>
       <dt><kbd>?</kbd></dt><dd>This help</dd>
     </dl>
+    <p class="foot">Nothing here is keyboard only. Every shortcut has a button or control on the page: the shop, code type, sort, Prisjakt and Fast Elk&oslash;p controls, History for earlier searches, Copy buttons on the code, the model and every shop row, Load more, Back and Shortcuts. The shortcut is in each control's tooltip.</p>
   </div>
 </div>
 </body>

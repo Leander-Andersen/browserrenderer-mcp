@@ -53,23 +53,25 @@ const rowsOf = (page) => page.$$eval('#cands-list > li', (lis) => lis.map((li) =
 })));
 const MONITORS_SEL = () => localStorage.setItem('cats', 'monitors');
 const valueOf = (r) => Number(/Value ([\d.]+)/.exec(r.value)[1]);
-const sortOpt = (page) => page.$$eval('#sort option', (o) => Object.fromEntries(o.map((x) => [x.value, x.disabled])));
+const sortOpt = (page) => page.$$eval('#sort button', (o) => Object.fromEntries(o.map((x) => [x.dataset.sort, x.getAttribute('aria-disabled') === 'true'])));
+const sortVal = (page) => page.$eval('#sort [aria-checked="true"]', (b) => b.dataset.sort);
+const pickSort = (page, id) => page.click(`#sort [data-sort="${id}"]`);
 
 test('Sort: six choices, Value is off with a reason while the results are not one scorable kind', { skip }, async () => {
   const up = shopMock();
   await withPage(up, async (page) => {
-    assert.deepEqual(await page.$$eval('#sort option', (o) => o.map((x) => x.value)), ['best', 'price_asc', 'price_desc', 'disc_pct', 'disc_kr', 'value']);
-    assert.equal(await page.$eval('#sort', (s) => s.value), 'best');
+    assert.deepEqual(await page.$$eval('#sort button', (o) => o.map((x) => x.dataset.sort)), ['best', 'price_asc', 'price_desc', 'disc_pct', 'disc_kr', 'value']);
+    assert.equal(await sortVal(page), 'best');
     assert.equal((await sortOpt(page)).value, true, 'Value is disabled before anything is known');
-    assert.match(await page.$eval('#sort', (s) => s.title), /Search first, or check a category/);
+    assert.match(await page.$eval('#sort [data-sort="value"]', (s) => s.title), /Search first, or check a category/);
     await page.fill('#q', 'airfryer');
     await page.press('#q', 'Enter');
     await settled(page);
     assert.equal((await sortOpt(page)).value, true, 'airfryers have no value scorer');
     await page.keyboard.press('Alt+s');
-    assert.equal(await page.$eval('#sort', (s) => s.value), 'price_asc');
+    assert.equal(await sortVal(page), 'price_asc');
     for (let i = 0; i < 6; i++) await page.keyboard.press('Alt+s');
-    assert.notEqual(await page.$eval('#sort', (s) => s.value), 'value', 'Alt+S skips Value while it is off');
+    assert.notEqual(await sortVal(page), 'value', 'Alt+S skips Value while it is off');
     assert.ok(await page.$eval('#help', (h) => h.textContent.includes('Cycle the sort')));
   });
 });
@@ -90,15 +92,15 @@ test('Sort: price, discount and value reorder the loaded rows; rows without the 
     assert.equal(best.find((r) => r.name.includes('E27-40')).value, '', 'too little data: no value chip');
     assert.equal(await page.$eval('#sort-hint', (h) => h.hidden), true, 'best match: no hint');
 
-    await page.selectOption('#sort', 'price_asc');
+    await pickSort(page, 'price_asc');
     let rows = await rowsOf(page);
     assert.deepEqual(rows.map((r) => r.price), [...rows.map((r) => r.price)].sort((a, b) => a - b));
     assert.equal(await page.$eval('#sort-hint', (h) => h.textContent.startsWith('Sorted over 12 loaded results — Load more for more')), true);
-    await page.selectOption('#sort', 'price_desc');
+    await pickSort(page, 'price_desc');
     rows = await rowsOf(page);
     assert.deepEqual(rows.map((r) => r.price), [...rows.map((r) => r.price)].sort((a, b) => b - a));
 
-    await page.selectOption('#sort', 'disc_pct');
+    await pickSort(page, 'disc_pct');
     rows = await rowsOf(page);
     const withWas = rows.filter((r) => r.was);
     assert.ok(withWas.length >= 4);
@@ -106,12 +108,12 @@ test('Sort: price, discount and value reorder the loaded rows; rows without the 
     const pct = withWas.map((r) => 1 - r.price / r.was);
     assert.deepEqual([...pct].sort((a, b) => b - a), pct);
     assert.deepEqual(rows.slice(withWas.length).map((r) => r.name), best.filter((b) => !rows.slice(0, withWas.length).some((r) => r.id === b.id)).map((r) => r.name), 'the rest in best-match order');
-    await page.selectOption('#sort', 'disc_kr');
+    await pickSort(page, 'disc_kr');
     rows = await rowsOf(page);
     const kr = rows.filter((r) => r.was).map((r) => r.was - r.price);
     assert.deepEqual([...kr].sort((a, b) => b - a), kr);
 
-    await page.selectOption('#sort', 'value');
+    await pickSort(page, 'value');
     rows = await rowsOf(page);
     const scored = rows.filter((r) => r.value);
     assert.deepEqual(scored.map(valueOf), scored.map(valueOf).sort((a, b) => b - a), 'highest points per krone first');
@@ -119,7 +121,7 @@ test('Sort: price, discount and value reorder the loaded rows; rows without the 
     assert.match(await page.$eval('#sort-hint', (h) => h.textContent), /scored as Monitor.*without a score last/);
     // remembered
     await page.reload();
-    assert.equal(await page.$eval('#sort', (s) => s.value), 'value');
+    assert.equal(await sortVal(page), 'value');
   }, { init: MONITORS_SEL });
 });
 
@@ -140,7 +142,7 @@ test('Sort: the keyboard-focused row keeps its place while the sort changes and 
     assert.deepEqual(await info(), at, 'same row, same place, after every shop answered');
     await page.keyboard.press('Alt+s');
     assert.deepEqual(await info(), at, 'and after another sort change');
-    assert.equal(await page.$eval('#sort', (s) => s.value), 'price_desc');
+    assert.equal(await sortVal(page), 'price_desc');
   });
 });
 
@@ -173,7 +175,7 @@ test('Price sort picked before searching is asked of the shops (sort= on every r
   await withPage(up, async (page) => {
     const reqs = [];
     page.on('request', (r) => { if (r.url().includes('/ui/api/search')) reqs.push(new URL(r.url()).searchParams.get('sort')); });
-    await page.selectOption('#sort', 'price_asc');
+    await pickSort(page, 'price_asc');
     await page.fill('#q', 'airfryer');
     await page.press('#q', 'Enter');
     await settled(page);
@@ -191,7 +193,7 @@ test('Price sort picked before searching is asked of the shops (sort= on every r
     assert.ok(reqs.length >= 2 && reqs.every((s) => s === 'price_asc'));
     // another price direction after the search: sorted here, with a hint that a new search asks the shops
     const calls = up.calls.length;
-    await page.selectOption('#sort', 'price_desc');
+    await pickSort(page, 'price_desc');
     assert.equal(up.calls.length, calls);
     assert.match(await page.$eval('#sort-hint', (h) => h.textContent), /Search again to ask the shops for dearest first/);
     const prices = (await rowsOf(page)).map((r) => r.price);
@@ -223,7 +225,7 @@ test('Back from a product restores the list exactly: all rows incl. Load more, f
   await withPage(up, async (page) => {
     const searches = [];
     page.on('request', (r) => { if (r.url().includes('/ui/api/search')) searches.push(r.url()); });
-    await page.selectOption('#sort', 'price_desc');
+    await pickSort(page, 'price_desc');
     await page.fill('#q', 'airfryer');
     await page.press('#q', 'Enter');
     await settled(page);
@@ -255,7 +257,7 @@ test('Back from a product restores the list exactly: all rows incl. Load more, f
     assert.equal(searches.length, searchCount, 'no new /ui/api/search');
     assert.equal(up.calls.filter((c) => c.kind === 'query').length, callCount, 'no shop was asked again');
     assert.equal(await page.$eval('#q', (q) => q.value), 'airfryer');
-    assert.equal(await page.$eval('#sort', (s) => s.value), 'price_desc');
+    assert.equal(await sortVal(page), 'price_desc');
     assert.equal(await page.evaluate(() => location.hash), '');
 
     // browser Back / Forward (mouse back button, Alt+Left and the phone gesture are the same history step)
@@ -310,7 +312,7 @@ test('The address holds the search and the product: a reload or a shared link ru
     await settled(page);
     assert.equal(await page.$eval('#q', (q) => q.value), 'airfryer');
     assert.equal(await page.$eval('#shop', (s) => s.value), 'komplett');
-    assert.equal(await page.$eval('#sort', (s) => s.value), 'price_asc');
+    assert.equal(await sortVal(page), 'price_asc');
     assert.match(await page.$eval('#cat-count', (c) => c.textContent), /Air fryers/);
     const calls = up.calls.filter((c) => c.kind === 'query');
     assert.ok(calls.length >= 1 && calls.every((c) => c.sites[0] === 'komplett' && c.sort === 'price_asc'));
@@ -345,10 +347,176 @@ test('Back and sort at phone width: no horizontal scroll with the value chip, th
     await page.fill('#q', 'skjerm');
     await page.press('#q', 'Enter');
     await settled(page);
-    await page.selectOption('#sort', 'value');
+    await pickSort(page, 'value');
     await page.keyboard.press('j');
     await page.keyboard.press('v');
     const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(over <= 0, `overflow ${over}`);
   }, { viewport: { width: 390, height: 800 }, init: MONITORS_SEL });
+});
+
+// ---- the sort group and the visible twin of every shortcut ----
+const CLIP = () => { window.__copied = []; Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t) => { window.__copied.push(t); } }, configurable: true }); };
+const copied = (page) => page.evaluate(() => window.__copied.slice());
+
+test('Sort group: every button sorts, the URL follows, the checked one is marked with text, Back keeps it', { skip }, async () => {
+  const up = airfryerMock();
+  await withPage(up, async (page) => {
+    assert.equal(await page.$eval('#sort', (g) => g.getAttribute('role')), 'radiogroup');
+    assert.deepEqual(await page.$$eval('#sort button', (b) => b.map((x) => x.textContent)), ['Best match', 'Price ↑', 'Price ↓', 'Discount %', 'Discount kr', 'Value']);
+    await page.fill('#q', 'airfryer');
+    await page.press('#q', 'Enter');
+    await settled(page);
+    for (const id of ['price_asc', 'price_desc', 'disc_pct', 'disc_kr', 'best']) {
+      await pickSort(page, id);
+      assert.equal(await sortVal(page), id);
+      assert.equal(await page.$$eval('#sort [aria-checked="true"]', (b) => b.length), 1, 'exactly one is checked');
+      assert.equal(await page.evaluate(() => new URLSearchParams(location.search).get('sort')) || 'best', id);
+      assert.equal(await page.$eval('#sort [aria-checked="true"]', (b) => getComputedStyle(b, '::before').content), '"✓ "', 'a check mark, not colour alone');
+    }
+    await pickSort(page, 'price_asc');
+    const asc = await rowsOf(page);
+    assert.deepEqual(asc.map((r) => r.price), [...asc.map((r) => r.price)].sort((a, b) => a - b));
+    await pickSort(page, 'price_desc');
+    const desc = await rowsOf(page);
+    assert.deepEqual(desc.map((r) => r.price), [...desc.map((r) => r.price)].sort((a, b) => b - a));
+    // Back from a product keeps it; the choice is also what the next search uses
+    await page.keyboard.press('j');
+    await page.keyboard.press('Enter');
+    await compareShown(page);
+    await page.click('#back');
+    await listShown(page);
+    assert.equal(await sortVal(page), 'price_desc');
+    await page.reload();
+    assert.equal(await sortVal(page), 'price_desc');
+  });
+});
+
+test('Sort group: arrow keys move the choice like a radio group and skip a disabled Value; Value says why when clicked', { skip }, async () => {
+  const up = airfryerMock();
+  await withPage(up, async (page) => {
+    await page.fill('#q', 'airfryer');
+    await page.press('#q', 'Enter');
+    await settled(page);
+    assert.equal(await page.$eval('#sort [data-sort="value"]', (b) => b.getAttribute('aria-disabled')), 'true');
+    assert.ok((await page.$eval('#sort [data-sort="value"]', (b) => b.title)).length > 20, 'tooltip gives the reason');
+    await page.click('#sort [data-sort="value"]', { force: true });
+    assert.equal(await sortVal(page), 'best', 'a disabled Value does not select');
+    assert.match(await page.$eval('#sort-why', (w) => (w.hidden ? '' : w.textContent)), /Value sort is off: .+/);
+    await page.focus('#sort [aria-checked="true"]');
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await sortVal(page), 'price_asc');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.sort), 'price_asc', 'focus moves with the choice');
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await sortVal(page), 'price_desc');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowUp');
+    assert.equal(await sortVal(page), 'best');
+    await page.keyboard.press('ArrowLeft'); // wraps to the last one that is on
+    assert.equal(await sortVal(page), 'disc_kr');
+    await page.keyboard.press('Home');
+    assert.equal(await sortVal(page), 'best');
+    await page.keyboard.press('End');
+    assert.equal(await sortVal(page), 'disc_kr');
+    assert.equal(await page.$$eval('#sort button[tabindex="0"]', (b) => b.length), 1, 'roving tab stop');
+    await page.keyboard.press('Alt+s'); // the shortcut still cycles
+    assert.equal(await sortVal(page), 'best');
+  });
+});
+
+test('Sort group with a scorable category: Value is a normal choice', { skip }, async () => {
+  const up = monitorMock();
+  await withPage(up, async (page) => {
+    await page.waitForFunction(() => document.querySelector('#cat-count').textContent.includes('Monitors'));
+    assert.equal(await page.$eval('#sort [data-sort="value"]', (b) => b.getAttribute('aria-disabled')), 'false');
+    await page.focus('#sort [aria-checked="true"]');
+    await page.keyboard.press('End');
+    assert.equal(await sortVal(page), 'value');
+  }, { init: MONITORS_SEL });
+});
+
+test('Product table: Price and Discount headings sort the shops, a second click flips, Shop restores; row Copy buttons copy the price', { skip }, async () => {
+  const up = airfryerMock();
+  await withPage(up, async (page) => {
+    await page.fill('#q', '8720389032998');
+    await page.press('#q', 'Enter');
+    await compareShown(page);
+    const order = () => page.$$eval('#rows > li', (l) => l.map((x) => x.dataset.site));
+    assert.deepEqual(await order(), ['elkjop', 'komplett', 'proshop', 'power']);
+    await page.click('#thead [data-rs="price"]');
+    assert.deepEqual(await order(), ['elkjop', 'komplett', 'proshop', 'power'], 'ascending: the three at 990 first (stable), then power');
+    await page.click('#thead [data-rs="price"]');
+    assert.equal((await order())[0], 'power', 'descending: power first');
+    assert.equal(await page.$eval('#thead [data-rs="price"]', (b) => b.getAttribute('aria-pressed')), 'true');
+    await page.click('#thead [data-rs="pct"]');
+    assert.equal(await page.$eval('#thead [data-rs="pct"]', (b) => b.getAttribute('aria-pressed')), 'true');
+    await page.click('#thead [data-rs="shop"]');
+    assert.deepEqual(await order(), ['elkjop', 'komplett', 'proshop', 'power']);
+    // Copy price: same text as the c key on that row
+    await page.click('#rows > li[data-site="power"] .copy-price');
+    assert.deepEqual(await copied(page), ['1099']);
+    assert.match(await page.$eval('#rows > li[data-site="power"] .copy-price', (b) => b.title + b.getAttribute('aria-label')), /\(c\)/);
+    await page.focus('#rows > li[data-site="komplett"]');
+    await page.keyboard.press('c');
+    assert.deepEqual(await copied(page), ['1099', '990']);
+    // Copy code and model: buttons = e and m
+    await page.click('#copy-code');
+    await page.click('#copy-model');
+    const c = await copied(page);
+    assert.equal(c[2], await page.$eval('#code-val', (v) => v.textContent));
+    assert.equal(c[3], 'NA352/00');
+    assert.match(await page.$eval('#copy-code', (b) => b.title), /\(e\)/);
+    assert.match(await page.$eval('#copy-model', (b) => b.title), /\(m\)/);
+  }, { init: CLIP });
+});
+
+test('History button lists recent searches and runs one (the twin of the up arrow); the Shortcuts button opens help; Load more has a button', { skip }, async () => {
+  const up = airfryerMock();
+  await withPage(up, async (page) => {
+    assert.equal(await page.$eval('#hist-btn', (b) => b.disabled), true, 'nothing to show yet');
+    await page.fill('#q', 'airfryer');
+    await page.press('#q', 'Enter');
+    await settled(page);
+    assert.equal(await page.$eval('#hist-btn', (b) => b.disabled), false, 'enabled right after the first search');
+    await page.fill('#q', 'philips');
+    await page.press('#q', 'Enter');
+    await settled(page);
+    assert.equal(await page.$eval('#hist-btn', (b) => b.disabled), false);
+    await page.click('#hist-btn');
+    assert.deepEqual(await page.$$eval('#hist-pop button', (b) => b.map((x) => x.textContent)), ['philips', 'airfryer']);
+    assert.equal(await page.$eval('#hist-btn', (b) => b.getAttribute('aria-expanded')), 'true');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.$eval('#hist-pop', (p) => p.hidden), true);
+    assert.equal(await page.$eval('#q', (q) => q.value), 'philips', 'Esc only closed the list');
+    await page.click('#hist-btn');
+    await page.click('#hist-pop button:has-text("airfryer")');
+    await settled(page);
+    assert.equal(await page.$eval('#q', (q) => q.value), 'airfryer');
+    assert.equal(await page.evaluate(() => new URLSearchParams(location.search).get('q')), 'airfryer');
+    await page.click('#help-btn');
+    assert.equal(await page.$eval('#help', (h) => h.hidden), false);
+    await page.click('#help-close');
+    assert.ok(await page.$eval('#more', (b) => /\(l\)/.test(b.title)));
+    for (const [sel, key] of [['#shop', 'Alt'], ['#ctype', 'Alt\\+T'], ['#pj', 'Alt\\+P'], ['#sort', 'Alt\\+S']]) assert.match(await page.$eval(sel, (e) => e.title), new RegExp(key));
+    assert.match(await page.$eval('#help', (h) => h.textContent), /Nothing here is keyboard only/);
+  });
+});
+
+test('Phone width: the sort group wraps without sideways scroll in both views, light and dark', { skip }, async () => {
+  const up = airfryerMock();
+  for (const scheme of ['light', 'dark']) {
+    await withPage(up, async (page) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      const noScroll = () => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+      assert.ok(await noScroll(), 'start page');
+      await page.fill('#q', 'airfryer');
+      await page.press('#q', 'Enter');
+      await settled(page);
+      assert.ok(await noScroll(), 'list');
+      await page.keyboard.press('j');
+      await page.keyboard.press('Enter');
+      await compareShown(page);
+      assert.ok(await noScroll(), 'compare');
+    }, { viewport: { width: 390, height: 800 } });
+  }
 });

@@ -365,7 +365,7 @@ test('a link with out=1 runs the outlet-only search; with out=1 the sort menu wo
     await page.goto(page.url().split('?')[0] + '?q=samsung%20tv&out=1&sort=disc_pct');
     await settled(page);
     assert.equal(await page.$eval('#out', (c) => c.checked), true);
-    assert.equal(await page.$eval('#sort', (s) => s.value), 'disc_pct');
+    assert.equal(await page.$eval('#sort button[aria-checked="true"]', (b) => b.dataset.sort), 'disc_pct');
     assert.equal(await page.$eval('#cands-h', (x) => x.textContent), 'Outlet copies in all shops');
     assert.match(await page.$eval('#sort-hint', (h) => h.textContent), /with a before-price/);
   }, { path: '/' });
