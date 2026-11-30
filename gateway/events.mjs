@@ -38,7 +38,7 @@ export function siteEvent(site, s) {
   else if (o.detail) ev.items = 1;
   if (typeof o.more === 'boolean') ev.more = o.more;
   if (num(o.total) !== null) ev.total = o.total;
-  if (status !== 'ok' && status !== 'not_found' && status !== 'no_category') ev.kind = 'site';
+  if (!['ok', 'not_found', 'no_category', 'no_outlet', 'fast_only'].includes(status)) ev.kind = 'site';
   if (o.err) ev.err = sanitizeErr(o.err);
   if (num(o.http) !== null) ev.http = o.http;
   return ev;

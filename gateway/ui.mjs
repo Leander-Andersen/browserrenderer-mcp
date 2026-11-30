@@ -6,6 +6,7 @@ import { gtin14 } from './retail-page.mjs';
 import { createAccessVerifier } from './access.mjs';
 import {
   validateLookup, validateCompare, validateSearch, compareParams, lookupParams, searchParams, createRetailRunner, siteResult, prisjaktResult, lookupResult, searchResult,
+  validateOutlet, outletParams, outletResult, OUTLET_SITES,
 } from './retail.mjs';
 import { randomBytes } from 'node:crypto';
 import { categorySpecs, categoryTree, validateCategories } from './categories.mjs';
@@ -168,11 +169,14 @@ export function createUi({ ui, upstream, log, elkDirect = false, events = null, 
   // ---- search (text query over several shops; one NDJSON line per shop as it answers) ----
   const intParam = (v) => (v === null ? undefined : /^\d{1,4}$/.test(v) ? Number(v) : NaN);
   async function search(req, res, params, started) {
-    const allowed = new Set(['q', 'sites', 'offset', 'limit', 'cat', 'sort', 'fast']);
+    const allowed = new Set(['q', 'sites', 'offset', 'limit', 'cat', 'sort', 'fast', 'out']);
     for (const k of params.keys()) if (!allowed.has(k)) return fail(res, 'search', started, 400, `Unknown parameter: ${k.slice(0, 20)}`);
     const fa = fastOf(params);
     if (fa.bad) return fail(res, 'search', started, 400, fa.bad);
     const { direct } = fa;
+    const outRaw = params.get('out');
+    if (outRaw !== null && outRaw !== '1' && outRaw !== '0') return fail(res, 'search', started, 400, 'out must be 0 or 1');
+    const outlet = outRaw === '1';
     const catRaw = params.get('cat');
     const catV = catRaw === null ? null : validateCategories(catRaw);
     if (catV && catV.error) return fail(res, 'search', started, 400, catV.error.startsWith('at most') ? catV.error : 'Unknown category');
@@ -185,6 +189,7 @@ export function createUi({ ui, upstream, log, elkDirect = false, events = null, 
       ...(catV ? { category: catV.value } : {}),
       ...(params.has('sort') ? { sort: params.get('sort') } : {}),
       ...(direct ? { fast: true } : {}),
+      ...(outlet ? { outlet: true } : {}),
     });
     if (v.error) return fail(res, 'search', started, 400, v.error);
     const { query, sites, offset, limit } = v.value;
@@ -192,12 +197,15 @@ export function createUi({ ui, upstream, log, elkDirect = false, events = null, 
     const categories = v.value.categories || [];
     const category = [...categories].sort().join(',');
     const sort = v.value.sort || '';
-    const keyOf = (site) => `search:${site}:${norm}:${offset}:${limit}:${category}:${sort}${site === 'elkjop' ? dkey(direct) : ''}`;
-    // A shop without a category of that kind is not asked at all.
+    const keyOf = (site) => `search:${site}:${norm}:${offset}:${limit}:${category}:${sort}${outlet ? ':o' : ''}${site === 'elkjop' ? dkey(direct) : ''}`;
+    // A shop without a category of that kind is not asked at all; nor is one that has no outlet items (Komplett), or
+    // whose outlet records only the direct Elkjøp path can read.
     const none = categories.length ? sites.filter((s) => !categorySpecs(categories, s).length) : [];
-    const hit = new Map(sites.map((s) => [s, none.includes(s) ? { site: s, status: 'no_category' } : cacheGet(keyOf(s))]));
+    const skipOut = outlet ? sites.filter((s) => (s === 'komplett' || (s === 'elkjop' && !direct)) && !none.includes(s)) : [];
+    const skipStatus = (s) => (none.includes(s) ? 'no_category' : s === 'komplett' ? 'no_outlet' : 'fast_only');
+    const hit = new Map(sites.map((s) => [s, none.includes(s) || skipOut.includes(s) ? { site: s, status: skipStatus(s) } : cacheGet(keyOf(s))]));
     const reqId = rid();
-    if (events) for (const x of none) events.write({ endpoint: 'ui-search', rid: reqId, site: x, status: 'no_category', ms: 0, q: query.slice(0, 200), cat: category });
+    if (events) for (const x of [...none, ...skipOut]) events.write({ endpoint: 'ui-search', rid: reqId, site: x, status: skipStatus(x), ms: 0, q: query.slice(0, 200), cat: category, ...(outlet ? { out: true } : {}) });
     const todo = sites.filter((s) => !hit.get(s));
     if (todo.length && !acquire()) return fail(res, 'search', started, 429, 'Too many requests in progress');
     res.writeHead(200, { ...SEC_HEADERS, 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
@@ -224,6 +232,53 @@ export function createUi({ ui, upstream, log, elkDirect = false, events = null, 
     out({ done: true });
     res.end();
     apiLog('search', 200, started, ` shops_ok=${lines.filter((l) => l.status === 'ok').length}${todo.length ? '' : ' cache=1'}`);
+  }
+
+  // ---- outlet (every used / demo copy of one product, one NDJSON line per shop) ----
+  async function outletApi(req, res, params, started) {
+    const allowed = new Set(['ean', 'model', 'elk', 'power', 'proshop', 'fast']);
+    for (const k of params.keys()) if (!allowed.has(k)) return fail(res, 'outlet', started, 400, `Unknown parameter: ${k.slice(0, 20)}`);
+    const fa = fastOf(params);
+    if (fa.bad) return fail(res, 'outlet', started, 400, fa.bad);
+    const { direct } = fa;
+    const args = {};
+    for (const k of ['ean', 'model', 'elk', 'power', 'proshop']) if (params.has(k)) args[k] = params.get(k);
+    if (direct) args.fast = true;
+    const v = validateOutlet(args);
+    if (v.error) return fail(res, 'outlet', started, 400, v.error);
+    const o = v.value;
+    const keyOf = (site) => `outlet:${site}:${o.ean || ''}:${(o.model || '').toLowerCase()}:${o.elk || ''}:${o.power || ''}:${o.proshop || ''}${site === 'elkjop' ? dkey(direct) : ''}`;
+    const sites = OUTLET_SITES;
+    const skip = new Map(sites.filter((s) => s === 'elkjop' && !direct).map((s) => [s, { site: s, status: 'fast_only' }]));
+    const hit = new Map(sites.map((s) => [s, skip.get(s) || cacheGet(keyOf(s))]));
+    const reqId = rid();
+    if (events) for (const s of skip.keys()) events.write({ endpoint: 'ui-outlet', rid: reqId, site: s, status: 'fast_only', ms: 0, out: 'panel' });
+    const todo = sites.filter((s) => !hit.get(s));
+    if (todo.length && !acquire()) return fail(res, 'outlet', started, 429, 'Too many requests in progress');
+    res.writeHead(200, { ...SEC_HEADERS, 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
+    res.flushHeaders?.();
+    const out = (x) => { if (!res.writableEnded) res.write(`${JSON.stringify(x)}\n`); };
+    const lines = [];
+    const emit = (x) => { lines.push(x); out(x); };
+    for (const s of sites) if (hit.get(s)) emit(hit.get(s));
+    const ac = new AbortController();
+    res.on('close', () => { if (!res.writableEnded) ac.abort(); });
+    if (todo.length) {
+      try {
+        const run = runnerFor(ac);
+        await Promise.all(todo.map(async (site) => {
+          const r = await run(outletParams(site, o, opts), { slot: UI_SLOT }, { endpoint: 'ui-outlet', rid: reqId, arg: o.model || o.ean }).catch(() => ({ error: 1 }));
+          const line = r.error ? { site, status: 'error' } : outletResult(site, r.raw);
+          if ((line.status === 'ok' || line.status === 'not_found') && !ac.signal.aborted) cachePut(keyOf(site), line);
+          emit(line);
+        }));
+      } finally {
+        active--;
+      }
+    }
+    out({ done: true });
+    res.end();
+    apiLog('outlet', 200, started, ` shops_ok=${lines.filter((l) => l.status === 'ok').length}${todo.length ? '' : ' cache=1'}`);
   }
 
   // ---- lookup ----
@@ -289,16 +344,16 @@ export function createUi({ ui, upstream, log, elkDirect = false, events = null, 
       if (!body) return plain(res, 404, 'not found');
       return send(res, 200, body, st[1], { 'cache-control': 'no-cache' });
     }
-    const api = { '/ui/api/compare': 'compare', '/ui/api/lookup': 'lookup', '/ui/api/search': 'search', '/ui/api/config': 'config' }[p];
+    const api = { '/ui/api/compare': 'compare', '/ui/api/lookup': 'lookup', '/ui/api/search': 'search', '/ui/api/outlet': 'outlet', '/ui/api/config': 'config' }[p];
     if (!api) return plain(res, 404, 'not found');
     if (!sameOrigin(req)) return plain(res, 403, 'forbidden');
-    if (api === 'config') return sendJson(res, 200, { elkDirect, categories: categoryTree() });
+    if (api === 'config') return sendJson(res, 200, { elkDirect, outlet: true, categories: categoryTree() });
     const t = now();
     while (hits.length && t - hits[0] >= 60000) hits.shift();
     if (hits.length >= MAX_PER_MINUTE) return fail(res, api, started, 429, 'Rate limit reached, try again shortly');
     hits.push(t);
     try {
-      return await { compare, lookup, search }[api](req, res, url.searchParams, started);
+      return await { compare, lookup, search, outlet: outletApi }[api](req, res, url.searchParams, started);
     } catch (e) {
       log(`ui api=${api} error=${String(e && e.message).slice(0, 80)}`);
       if (!res.headersSent) return fail(res, api, started, 500, 'internal error');

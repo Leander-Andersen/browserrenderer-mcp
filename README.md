@@ -90,7 +90,7 @@ focuses it, arrows / Space / Left / Right work, the selection is remembered).
 
 ### Sort, value score and the way back
 
-The page's Sort control (Alt+S cycles; remembered) orders everything loaded so far: best match, price, discount
+The page's Sort control is an always-visible button group (Best match, Price ↑, Price ↓, Discount %, Discount kr, Value; a radio group, so the arrow keys, Home and End move the choice; the chosen button is inverted with a check mark; Value is dashed and marked "(off)" with a tooltip and a line saying why when it cannot be computed). Alt+S still cycles it, and the choice is remembered. It orders everything loaded so far: best match, price, discount
 (percent or kr, from the before-price of the offer the row shows), or Value. Price low-to-high or high-to-low picked
 before a search is also asked of the shops (`sort=price_asc|price_desc` on `/ui/api/search` and on `product_lookup`
 queries: Komplett `&sort=PriceAsc`, Proshop `&o=1028`/`2052`, Power `s=1`/`2`, Elkjøp the `_price-asc`/`_price-desc`
@@ -100,6 +100,43 @@ shops send with each hit, never from product pages. Monitors and TVs get points 
 memory cards, USB sticks and RAM (kr per GB) and power banks (kr per 1 000 mAh) get a unit price. `v` on a row shows
 the breakdown. Opening a product pushes a history entry (`?q=...&shop=&cat=&sort=` and `#/p/<code or site:id>`);
 Back, Backspace or Esc return to the list as it was without asking the shops again.
+
+### Outlet and display models
+
+Used and demo units are listed beside the new product they belong to. One outlet copy is normalised to
+`{ shop, kind: 'used', newKey (EAN, else "<shop>:<id of the new product>"), price, newPrice, condition, store, storeId, online, inStore, url, id }`;
+the page never shows shop codes, only the grade title or the reason text ("Som ny", "Tidligere utstilling", "Demo").
+
+- **Elkjøp** (the quick path only; the outlet records exist only in the search index): a copy is its own record
+  (`hierarchicalCategories.lvl1 = Outlet`, a `bItem` with grade, grade title and the new price, `altArticleNumber` =
+  new article number + grade, a 16 character GTIN "10" + grade digit + EAN-13 that is cut back to the EAN, the stores
+  that hold it, `isBuyableOnline`). The new product carries `cheapestBItem`, which gives the "Outlet from" chip for
+  free. Store names come from `/api/stores` (230 KB, fetched once per day and server process). `onDisplayAmount`
+  (units on the shop floor) is not for sale and is not shown.
+- **Power**: `/api/v2/productlists?...&o=true` lists copies only (`outletId`, store, reason, `outletProductNormalPrice`).
+  A normal search adds ONE `/api/v2/products/<id>/outlet` request per product on the page (at most 10, in parallel,
+  inside the deadline; a failed one is left out). Whether a copy can be bought online is unknown, so Power copies read
+  "In store".
+- **Proshop**: a DEMO card (`*DEMO*`, badge DEMO, id = new id + `d`) is a copy of the new product (online only). One
+  search by EAN returns both cards.
+- **Komplett** has no used or demo items. Its `OUTLET` tag, like Proshop's `OUTLET` badge, is clearance of NEW goods:
+  only a small "Clearance" tag on the match, never mixed with copies.
+
+A match shows the cheapest copy as a chip ("Outlet from 17 990 kr (-36%), 3 copies", the marker in that shop's
+colour). `u` or a click on the chip opens a panel with every copy (shop, store, condition, price, saving in kr and %,
+online / in store, link), cheapest first: arrows move, Enter opens the shop page, Esc closes. It is fetched on demand
+from `GET /ui/api/outlet?ean=&model=&elk=&power=&proshop=` (an EAN or a model is required; `elk`, `power`, `proshop`
+are the shops' ids of the NEW product, 4-10 digits; `fast=1` for Elkjøp): NDJSON, one line
+`{ site, status, copies }` per shop (Elkjøp, Power, Proshop), then `{ done: true }`. Same Access check, same-origin
+rule, 2-at-once and 60-per-minute limits and 10-minute cache as the other endpoints.
+
+"Outlet only" (checkbox, Alt+O, `out=1` in the list URL and on `/ui/api/search`) returns copies only: Elkjøp with the
+Outlet facet filter (needs Fast Elkjøp, else `fast_only`; a category filter is ANDed with it, and outlet records
+carry no category below "Outlet", so a category narrows Elkjøp to nothing), Power `o=true`, Proshop the DEMO cards of
+the window read (Proshop has no demo filter and searching "... demo" returned the same cards, so the window is
+widened to 20 instead), Komplett `no_outlet` without a request. Rows group the copies under their new product (EAN
+or model); the row price is the cheapest copy, and the Sort control works on it (Discount = saving against new).
+Status values `no_outlet` and `fast_only` are new; event-log lines of outlet requests carry `out`.
 
 ### Elkjøp direct search
 
@@ -115,7 +152,7 @@ never used, whatever the request says.
 ### Event log
 
 The gateway writes one JSON line per shop per call to `<BRMCP_GATEWAY_DATA_DIR>/events/retail-YYYY-MM-DD.jsonl`
-(`BRMCP_EVENTS_DIR` to move it, `off` to disable): time, endpoint (`ui-search`, `ui-compare`, `ui-lookup`,
+(`BRMCP_EVENTS_DIR` to move it, `off` to disable): time, endpoint (`ui-search`, `ui-compare`, `ui-lookup`, `ui-outlet`,
 `mcp-lookup`, `mcp-compare`), request id, shop, status, `via` (`fetch`, `nav`, `api`, `mixed`), ms, item count, more,
 the HTTP status the shop returned when it failed, a short error text from the page code (URLs without query strings,
 300 characters) and the search text or code. It is a private file (directory 0750, files 0640, group `brgateway`):
@@ -132,7 +169,10 @@ across Elkjøp, Komplett, Proshop and Power (and optionally Prisjakt). One searc
 product code (EAN/UPC/GTIN with a valid check digit), a shop article number, a product URL
 of one of the shops, or free text (then a shop picker chooses where to search and you pick
 one of up to 5 matches). Each shop fills in as it answers. It is fully keyboard-driven
-(press `?` for the shortcuts) and can scan a barcode with the camera where the browser has
+(press `?` for the shortcuts), but nothing is keyboard only: every shortcut has a visible control (the Shortcuts button,
+History for earlier searches, Copy buttons for the code, the model and each shop row's price, Load more, Back, the
+shop / code type / Sort / Prisjakt / Fast Elkjøp controls, and clickable Price and Discount headings on the shop table),
+with the shortcut in its tooltip. It can scan a barcode with the camera where the browser has
 `BarcodeDetector`. It reuses the `product_lookup` / `product_compare` code, so nothing about
 the shops is duplicated.
 

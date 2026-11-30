@@ -426,7 +426,7 @@ test('power category: cat= on the product API; several ids merge by product id a
   const prod = (id) => ({ productId: id, title: `P${id}`, price: 10, url: `/p-${id}/` });
   const lists = { 1900: [1, 2, 3], 2232: [2, 9] };
   const ctx = {
-    request: { get: async (u) => { urls.push(u); const list = lists[/cat=(\d+)/.exec(u)[1]]; return { status: () => 200, text: async () => JSON.stringify({ products: list.map(prod), totalProductCount: list.length, isLastPage: true }) }; } },
+    request: { get: async (u) => { if (/\/outlet$/.test(u)) return { status: () => 200, text: async () => '[]' }; urls.push(u); const list = lists[/cat=(\d+)/.exec(u)[1]]; return { status: () => 200, text: async () => JSON.stringify({ products: list.map(prod), totalProductCount: list.length, isLastPage: true }) }; } },
     newPage: async () => ({ route: async () => {}, close: async () => {} }),
   };
   const one = await run(ctx, P('power', { limit: 10, cats: { power: [{ id: 1900 }] } }));
