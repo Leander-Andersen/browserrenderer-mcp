@@ -90,7 +90,7 @@ focuses it, arrows / Space / Left / Right work, the selection is remembered).
 
 ### Sort, value score and the way back
 
-The page's Sort control (Alt+S cycles; remembered) orders everything loaded so far: best match, price, discount
+The page's Sort control is an always-visible button group (Best match, Price ↑, Price ↓, Discount %, Discount kr, Value; a radio group, so the arrow keys, Home and End move the choice; the chosen button is inverted with a check mark; Value is dashed and marked "(off)" with a tooltip and a line saying why when it cannot be computed). Alt+S still cycles it, and the choice is remembered. It orders everything loaded so far: best match, price, discount
 (percent or kr, from the before-price of the offer the row shows), or Value. Price low-to-high or high-to-low picked
 before a search is also asked of the shops (`sort=price_asc|price_desc` on `/ui/api/search` and on `product_lookup`
 queries: Komplett `&sort=PriceAsc`, Proshop `&o=1028`/`2052`, Power `s=1`/`2`, Elkjøp the `_price-asc`/`_price-desc`
@@ -132,7 +132,10 @@ across Elkjøp, Komplett, Proshop and Power (and optionally Prisjakt). One searc
 product code (EAN/UPC/GTIN with a valid check digit), a shop article number, a product URL
 of one of the shops, or free text (then a shop picker chooses where to search and you pick
 one of up to 5 matches). Each shop fills in as it answers. It is fully keyboard-driven
-(press `?` for the shortcuts) and can scan a barcode with the camera where the browser has
+(press `?` for the shortcuts), but nothing is keyboard only: every shortcut has a visible control (the Shortcuts button,
+History for earlier searches, Copy buttons for the code, the model and each shop row's price, Load more, Back, the
+shop / code type / Sort / Prisjakt / Fast Elkjøp controls, and clickable Price and Discount headings on the shop table),
+with the shortcut in its tooltip. It can scan a barcode with the camera where the browser has
 `BarcodeDetector`. It reuses the `product_lookup` / `product_compare` code, so nothing about
 the shops is duplicated.
 

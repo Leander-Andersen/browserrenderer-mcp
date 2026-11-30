@@ -138,9 +138,10 @@
     pctl: null, // abort controller of the open product
   };
 
-  const sortSel = $('sort');
+  const sortGroup = $('sort');
+  const sortBtns = [...sortGroup.querySelectorAll('button[data-sort]')];
   const q = $('q'); const shopSel = $('shop'); const ctypeSel = $('ctype'); const pjBox = $('pj'); const fastBox = $('fast');
-  sortSel.value = S.sort; shopSel.value = S.shop; ctypeSel.value = S.ctype; pjBox.checked = S.pj; fastBox.checked = S.fast;
+  shopSel.value = S.shop; ctypeSel.value = S.ctype; pjBox.checked = S.pj; fastBox.checked = S.fast;
 
   // ---- announcements ----
   let liveTimer = 0;
@@ -171,11 +172,13 @@
       li.append(b);
       ul.append(li);
     }
+    renderHistBtn();
     $('recent').hidden = S.recent.length === 0 || !$('results').hidden || !$('cands').hidden;
   }
   function remember(text) {
     S.recent = [text, ...S.recent.filter((s) => s !== text)].slice(0, RECENT_MAX);
     store.set('recent', JSON.stringify(S.recent));
+    renderHistBtn();
   }
 
   // ---- list navigation (roving tabindex) ----
@@ -269,6 +272,17 @@
     return row;
   }
 
+  // The visible twin of the c key: a Copy button in the row's link cell.
+  function addCopyPrice(row, price, name) {
+    const c = row.querySelector('.c-link');
+    if (!c || typeof price !== 'number') return;
+    const b = el('button', 'copy copy-price', 'Copy');
+    b.type = 'button'; b.tabIndex = -1;
+    b.title = `Copy the price (c)`;
+    b.setAttribute('aria-label', `Copy ${name} price ${money(price)} (c)`);
+    c.append(b);
+  }
+
   function fillRow(li, site, r) {
     li.removeAttribute('aria-busy');
     li.dataset.state = r.status;
@@ -299,6 +313,7 @@
       st.append(mark, el('span', '', si.text));
       const href = safeUrl(p.url);
       row.append(price, was, st, linkCell(href, SHOP_NAME[site]));
+      addCopyPrice(row, p.price, SHOP_NAME[site]);
       label += `, ${si.say}`;
       li.dataset.url = href;
       li.dataset.price = typeof p.price === 'number' ? String(p.price) : '';
@@ -327,6 +342,7 @@
       const st = cell('c-stock', 'Stock', `Lowest price${typeof r.shops === 'number' ? `, ${r.shops} shops` : ''}`);
       const href = safeUrl(r.url);
       row.append(shopCell('prisjakt'), price, was, st, linkCell(href, 'Prisjakt'));
+      addCopyPrice(row, r.low, 'Prisjakt');
       li.dataset.price = String(r.low);
       li.dataset.url = href;
       label += `lowest ${money(r.low)}`;
@@ -376,6 +392,7 @@
     }
     const best = bestPool();
     $('best-val').textContent = best.length ? money(best[0].result.product.price) : DASH;
+    applyRowSort();
     $('best-shop').textContent = best.length ? best.map((r) => SHOP_NAME[r.result.site] || r.result.site).join(', ') : (S.done ? 'None in stock' : '');
   }
 
@@ -434,7 +451,7 @@
   async function compare(digits, ctl) {
     setBackLabel();
     S.digits = digits;
-    S.rows = new Map(); S.pjRow = null; S.done = false;
+    S.rows = new Map(); S.pjRow = null; S.done = false; S.rsort = null; updateRowSortUi();
     const ul = $('rows');
     ul.replaceChildren();
     for (const s of SHOPS) {
@@ -585,13 +602,47 @@
   const effSort = () => (S.sort === 'value' && !S.vm.ok ? 'best' : S.sort);
   // Value is offered only when it can be computed; the page says why when not.
   function updateSortUi() {
-    const opt = sortSel.querySelector('option[value="value"]');
-    opt.disabled = !S.vm.ok;
-    opt.textContent = S.vm.ok ? 'Value' : 'Value (not available)';
-    sortSel.title = S.vm.ok ? '' : S.vm.why;
-    opt.title = S.vm.ok ? '' : S.vm.why;
-    sortSel.value = S.sort;
+    const eff = effSort();
+    for (const b of sortBtns) {
+      const on = b.dataset.sort === eff;
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
+      b.tabIndex = on ? 0 : -1;
+    }
+    const v = sortGroup.querySelector('[data-sort="value"]');
+    v.setAttribute('aria-disabled', S.vm.ok ? 'false' : 'true');
+    v.title = S.vm.ok ? 'Value: points per 1 000 kr, best first' : `Value is not available: ${S.vm.why}`;
+    if (S.vm.ok) $('sort-why').hidden = true;
   }
+  // Sort group: click picks, arrow keys move the choice (radio group), a disabled Value says why.
+  function sortStep(from, dir) {
+    const ok = sortBtns.filter((b) => b.getAttribute('aria-disabled') !== 'true');
+    return ok[(ok.indexOf(from) + dir + ok.length) % ok.length];
+  }
+  sortGroup.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-sort]');
+    if (!b) return;
+    if (b.getAttribute('aria-disabled') === 'true') {
+      const w = $('sort-why');
+      w.textContent = `Value sort is off: ${S.vm.why}`; w.hidden = false;
+      say(w.textContent);
+      return;
+    }
+    setSort(b.dataset.sort);
+  });
+  sortGroup.addEventListener('keydown', (e) => {
+    const b = e.target.closest && e.target.closest('button[data-sort]');
+    if (!b || e.ctrlKey || e.metaKey || e.altKey) return;
+    const ok = sortBtns.filter((x) => x.getAttribute('aria-disabled') !== 'true');
+    let to = null;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') to = sortStep(b.getAttribute('aria-disabled') === 'true' ? ok[ok.length - 1] : b, 1);
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') to = sortStep(b.getAttribute('aria-disabled') === 'true' ? ok[0] : b, -1);
+    else if (e.key === 'Home') to = ok[0];
+    else if (e.key === 'End') to = ok[ok.length - 1];
+    else return;
+    e.preventDefault(); e.stopPropagation();
+    setSort(to.dataset.sort);
+    to.focus();
+  });
   function renderHint(rows, eff) {
     const h = $('sort-hint');
     let t = '';
@@ -611,7 +662,7 @@
   }
   function setSort(id, quiet) {
     if (!SORT_IDS.includes(id)) return;
-    S.sort = id; sortSel.value = id; store.set('sort', id);
+    S.sort = id; store.set('sort', id);
     if (!quiet) say(`Sort: ${SORT_LABEL[id]}`);
     if (S.lq) S.lq.sort = id;
     if (S.merger && !$('cands').hidden) { navReplace(S.lq); renderCands(); } else updateSortUi();
@@ -788,7 +839,7 @@
     S.shop = lq.shop; shopSel.value = lq.shop;
     S.sel = new Set(lq.cat.filter((id) => S.cats.has(id)));
     if ($('cat-tree').children.length) renderTreeState();
-    S.sort = lq.sort; sortSel.value = lq.sort;
+    S.sort = lq.sort; updateSortUi();
     S.pj = lq.pj; pjBox.checked = lq.pj;
     if (S.fastOk) { S.fast = lq.fast; fastBox.checked = lq.fast; }
   }
@@ -1162,10 +1213,88 @@
     say(`Prisjakt ${on ? 'on' : 'off'}`);
   }
 
+  // ---- product table: sort the shops by clicking a heading (price, discount), and the History list ----
+  S.rsort = null; // { key: 'price' | 'pct', dir: 1 | -1 } for the open product; null = the usual shop order
+  const rowNum = (li, key) => {
+    if (key === 'price') return li.dataset.price ? Number(li.dataset.price) : null;
+    const p = li.querySelector('.pct');
+    return p ? Number(p.textContent.replace(/[^\d.]/g, '')) : null;
+  };
+  function updateRowSortUi() {
+    for (const b of $('thead').querySelectorAll('button[data-rs]')) {
+      const key = b.dataset.rs;
+      const on = S.rsort && S.rsort.key === key;
+      b.setAttribute('aria-pressed', key === 'shop' ? String(!S.rsort) : String(!!on));
+      const arr = b.querySelector('.arr');
+      if (arr) arr.textContent = on ? (S.rsort.dir > 0 ? ' \u2191' : ' \u2193') : '';
+      if (arr) b.title = `Sort by ${key === 'price' ? 'price' : 'discount'}${on ? (S.rsort.dir > 0 ? ': low to high (click for high to low)' : ': high to low (click for low to high)') : ''}`;
+    }
+  }
+  function applyRowSort() {
+    const ul = $('rows');
+    if (!S.rsort) {
+      const order = [...S.rows.values()].map((r) => r.li).concat(S.pjRow ? [S.pjRow.li] : []);
+      if (order.length && order.some((li, i) => ul.children[i] !== li)) placeRows(ul, order, ul.contains(document.activeElement) ? document.activeElement.closest('#rows > li') : null);
+      return;
+    }
+    const { key, dir } = S.rsort;
+    const lis = [...ul.children];
+    const cur = S.list === ul ? curItem() : null;
+    const want = lis.map((li, i) => ({ li, i, n: rowNum(li, key) })).sort((a, b) => {
+      if ((a.n === null) !== (b.n === null)) return a.n === null ? 1 : -1; // rows without the number go last
+      return a.n === null || a.n === b.n ? a.i - b.i : (a.n - b.n) * dir;
+    }).map((x) => x.li);
+    if (want.every((li, i) => lis[i] === li)) return;
+    const act = document.activeElement;
+    placeRows(ul, want, act && ul.contains(act) ? act.closest('#rows > li') : null);
+    if (cur) setCur([...ul.children].indexOf(cur), false);
+  }
+  function sortRows(key) {
+    if (key === 'shop') S.rsort = null;
+    else if (S.rsort && S.rsort.key === key) S.rsort = { key, dir: -S.rsort.dir };
+    else S.rsort = { key, dir: key === 'price' ? 1 : -1 }; // price: cheapest first; discount: biggest first
+    updateRowSortUi(); applyRowSort();
+    say(S.rsort ? `Shops sorted by ${key === 'price' ? 'price' : 'discount'}, ${key === 'price' ? (S.rsort.dir > 0 ? 'low to high' : 'high to low') : (S.rsort.dir > 0 ? 'small to big' : 'big to small')}` : 'Shops in their usual order');
+  }
+  $('thead').addEventListener('click', (e) => { const b = e.target.closest('button[data-rs]'); if (b) sortRows(b.dataset.rs); });
+  $('rows').addEventListener('click', (e) => {
+    const b = e.target.closest('.copy-price');
+    const li = b && b.closest('li');
+    if (li && li.dataset.price) copy(li.dataset.price, `price ${li.dataset.price}`);
+  });
+
+  // History: the recent searches as a button list (the visible twin of the up arrow in the box).
+  const histBtn = $('hist-btn'); const histPop = $('hist-pop');
+  function renderHistBtn() { histBtn.disabled = S.recent.length === 0; if (!S.recent.length) closeHist(); }
+  function closeHist(focus) {
+    histPop.hidden = true; histBtn.setAttribute('aria-expanded', 'false');
+    if (focus) histBtn.focus();
+  }
+  function openHist() {
+    if (!S.recent.length) return;
+    histPop.replaceChildren();
+    for (const t of S.recent) {
+      const li = el('li'); const b = el('button', '', t);
+      b.type = 'button'; b.title = t;
+      b.addEventListener('click', () => { closeHist(); q.value = t; search(); });
+      li.append(b); histPop.append(li);
+    }
+    histPop.hidden = false; histBtn.setAttribute('aria-expanded', 'true');
+    histPop.querySelector('button').focus();
+  }
+  histBtn.addEventListener('click', () => { if (histPop.hidden) openHist(); else closeHist(true); });
+  histPop.addEventListener('keydown', (e) => {
+    const bs = [...histPop.querySelectorAll('button')];
+    const i = bs.indexOf(document.activeElement);
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeHist(true); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); bs[(i + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length].focus(); }
+    else if (e.key === 'Tab') closeHist();
+  });
+  document.addEventListener('click', (e) => { if (!histPop.hidden && !e.target.closest('#qbox')) closeHist(); });
+
   // ---- events ----
   $('search').addEventListener('submit', (e) => { e.preventDefault(); search(); });
   shopSel.addEventListener('change', () => setShop(shopSel.value));
-  sortSel.addEventListener('change', () => setSort(sortSel.value));
   $('back').addEventListener('click', () => goBack());
   window.addEventListener('popstate', () => { route(); });
   ctypeSel.addEventListener('change', () => setCtype(ctypeSel.value));
@@ -1322,6 +1451,7 @@
     } catch { /* the page works without it */ }
   }
   S.ready = loadConfig();
+  updateSortUi();
   renderRecent();
   q.focus();
   // The address may hold a search (?q=...) and a product (#/p/...): run it, so a reload or a shared link lands where it was.
