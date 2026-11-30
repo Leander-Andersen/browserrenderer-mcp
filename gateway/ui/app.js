@@ -137,6 +137,7 @@
     sort: SORT_IDS.includes(store.get('sort')) ? store.get('sort') : 'best', // the user's wish; 'value' only counts while it is available
     qsort: '', // the price sort the running search asked the shops for ('' = their own order)
     vm: { ok: false, why: '' }, analysed: new Map(), openV: new Set(),
+    grp: store.get('grp') !== '0', serSel: new Map(), serOpen: new Set(), // sizes of one series folded into a row: the chosen size and the open series, by series key
     lq: null, // the running list search: { q, shop, cat, sort, pj, fast } (what the URL holds)
     saved: null, // the list kept in memory while a product is open: { id, y }
     pctl: null, // abort controller of the open product
@@ -212,7 +213,7 @@
     if (S.ctl) S.ctl.abort();
     S.ctl = null; S.list = null; S.cur = -1; S.navigated = false;
     S.merger = null; S.shopState = new Map(); S.candLi = new Map(); S.loading = false; S.offset = 0; S.sites = [];
-    S.saved = null; S.lq = null; S.qsort = ''; S.openV.clear(); S.analysed = new Map(); S.qout = false; S.pageSize = PAGE;
+    S.saved = null; S.lq = null; S.qsort = ''; S.openV.clear(); S.serSel.clear(); S.serOpen.clear(); S.analysed = new Map(); S.qout = false; S.pageSize = PAGE;
     closeOutlet(false);
     clearProduct();
     $('cands').hidden = true;
@@ -579,7 +580,8 @@
   }
   function fillCand(li, g, an, open) {
     const row = el('div', 'cand');
-    row.append(el('span', 'name', g.name || '(no name)'));
+    row.append(el('span', 'name', g.series ? g.series.title : g.name || '(no name)'));
+    if (g.series) row.append(sizeBar(g.series));
     const meta = [g.mpn ? `Model ${g.mpn}` : '', g.brand].filter(Boolean).join(' · ');
     if (meta) row.append(el('span', 'meta', meta));
     if (g.outletOnly || g.clearance) {
@@ -609,11 +611,107 @@
     if (typeof g.before === 'number' && g.before > g.price) price.append(el('span', 'was', money(g.before)));
     if (g.shops.length > 1) price.append(el('span', 'from', `Lowest at ${SHOP_NAME[g.cheapest]}`));
     row.append(price);
+    if (g.series && g.series.open) row.append(subRows(g.series));
     li.replaceChildren(row);
     const others = g.shops.map((e) => `${SHOP_NAME[e.site]} ${money(e.price)}`).join(', ');
     const oc = g.outlet ? `. ${outletText(g)}, press U for all copies` : '';
-    li.setAttribute('aria-label', `${g.name}${g.outletOnly ? ' (outlet)' : ''}, ${money(g.price)}${g.shops.length > 1 ? `, lowest at ${SHOP_NAME[g.cheapest]}` : ` at ${SHOP_NAME[g.cheapest]}`}. ${others}${oc}${g.clearance ? '. Clearance' : ''}${an && an.text ? `. ${an.text}` : ''}${an && an.specs ? `. ${an.specs}` : ''}`);
+    li.setAttribute('aria-label', `${g.series ? `${g.series.title}, ${g.series.sel} inch of ${g.series.sizes.join(', ')}` : g.name}${g.outletOnly ? ' (outlet)' : ''}, ${money(g.price)}${g.shops.length > 1 ? `, lowest at ${SHOP_NAME[g.cheapest]}` : ` at ${SHOP_NAME[g.cheapest]}`}. ${others}${oc}${g.clearance ? '. Clearance' : ''}${an && an.text ? `. ${an.text}` : ''}${an && an.specs ? `. ${an.specs}` : ''}`);
   }
+  // ---- series: the sizes of one TV or monitor series in one row ----
+  const serSize = (u) => (S.serSel.has(u.key) && u.sizes.includes(S.serSel.get(u.key)) ? S.serSel.get(u.key) : PriceSeries.defaultSize(u.sizes));
+  // The rows with every series folded into one row that is the selected size's row (same id and figures) plus .series / .lk.
+  function seriesRows(base) {
+    if (!S.grp) return base;
+    return PriceSeries.build(base).map((u) => {
+      if (u.type === 'row') return u.row;
+      const sel = serSize(u);
+      return { ...u.members.find((m) => m.size === sel).row, lk: u.key, series: { ...u, sel, open: S.serOpen.has(u.key) } };
+    });
+  }
+  const seriesSig = (u) => JSON.stringify([u.key, u.title, u.sel, u.open, u.members.map((m) => [m.size, m.row.id, m.row.price, m.row.cheapest, m.row.shops.length])]);
+  // 48 · 55 · 65 chips (the price of each size is in its tooltip) and the Sizes button that opens every size as a row.
+  function sizeBar(u) {
+    const bar = el('div', 'sizes');
+    const grp = el('span', 'szgroup');
+    grp.setAttribute('role', 'group'); grp.setAttribute('aria-label', 'Sizes');
+    for (const m of u.members) {
+      const b = el('button', 'szchip', `${m.size}"`);
+      b.type = 'button'; b.tabIndex = -1; b.dataset.size = String(m.size);
+      b.setAttribute('aria-pressed', m.size === u.sel ? 'true' : 'false');
+      b.title = `${m.size}": from ${money(m.row.price)} at ${SHOP_NAME[m.row.cheapest]} (left and right arrows change size)`;
+      grp.append(b);
+    }
+    const more = el('button', 'szmore', 'Sizes');
+    more.type = 'button'; more.tabIndex = -1;
+    more.setAttribute('aria-expanded', u.open ? 'true' : 'false');
+    more.title = `Every size of this series as its own row (Space)`;
+    bar.append(grp, more);
+    return bar;
+  }
+  function subRows(u) {
+    const ul = el('ul', 'subs');
+    ul.setAttribute('aria-label', `Sizes of ${u.title}`);
+    for (const m of u.members) {
+      const r = m.row;
+      const li = el('li');
+      const b = el('button', 'subrow');
+      b.type = 'button'; b.tabIndex = -1; b.dataset.rid = String(r.id); b.dataset.size = String(m.size);
+      if (m.size === u.sel) b.classList.add('on');
+      b.title = `Compare ${m.size}" in every shop`;
+      b.append(el('span', 'ss', `${m.size}"`), el('span', 'sm', r.mpn || r.name));
+      const chips = el('span', 'shopchips');
+      for (const e of r.shops) {
+        const c = el('span', 'shopchip');
+        c.append(el('span', `chip-name s-${e.site}`, SHOP_NAME[e.site]), el('span', 'chip-price', money(e.price)));
+        chips.append(c);
+      }
+      b.append(chips, el('span', 'sp', money(r.price)));
+      li.append(b);
+      ul.append(li);
+    }
+    return ul;
+  }
+  function serToggle(li) {
+    const k = li.dataset.lk;
+    if (S.serOpen.has(k)) S.serOpen.delete(k); else S.serOpen.add(k);
+    renderCands();
+    say(S.serOpen.has(k) ? 'Every size shown' : 'Sizes hidden');
+    const again = S.candLi.get(k);
+    if (again) { const b = again.querySelector('.szmore'); (b || again).focus({ preventScroll: true }); }
+  }
+  // size: a number to pick, or +1 / -1 (as a string "+1") to step. focusChip: keep the focus on the chip.
+  function serPick(li, size, chip) {
+    const k = li.dataset.lk;
+    const u = seriesRowsOf(k);
+    if (!u || !u.sizes.includes(size) || u.sel === size) return;
+    S.serSel.set(k, size);
+    renderCands();
+    const again = S.candLi.get(k);
+    say(`${size} inch, ${again ? again.querySelector('.price .now').textContent : ''}`);
+    if (again) { const c = chip && again.querySelector(`.szchip[data-size="${size}"]`); (c || again).focus({ preventScroll: true }); }
+  }
+  const seriesRowsOf = (k) => { const r = seriesRows(S.merger.view()).find((x) => x.lk === k); return r && r.series; };
+  function serStep(li, dir) {
+    const u = seriesRowsOf(li.dataset.lk);
+    if (!u) return false;
+    const to = u.sizes[u.sizes.indexOf(u.sel) + dir];
+    if (to === undefined) { say(dir < 0 ? 'Smallest size' : 'Largest size'); return true; }
+    serPick(li, to, false);
+    return true;
+  }
+  function setGrp(on) {
+    S.grp = on; store.set('grp', on ? '1' : '0');
+    if (S.lq) S.lq.grp = on;
+    updateGrpUi();
+    say(`Group sizes ${on ? 'on' : 'off'}`);
+    if (S.merger && !$('cands').hidden) { navReplace(S.lq); renderCands(); }
+  }
+  function updateGrpUi() {
+    const b = $('grp');
+    b.setAttribute('aria-pressed', S.grp ? 'true' : 'false');
+    b.textContent = `Group sizes: ${S.grp ? 'on' : 'off'}`;
+  }
+
   // "Outlet from 20 993 kr (-25%), 3 copies": the cheapest used or demo unit seen for this product.
   function outletText(g) {
     const o = g.outlet;
@@ -736,26 +834,30 @@
     S.vm = PriceValue.valueMode(hintIds(), base.map((r) => S.analysed.get(r.id)));
     updateSortUi();
     const eff = effSort();
-    const rows = PriceValue.sortRows(base, eff, { analysed: S.analysed, kind: S.vm.kind });
+    const rows = PriceValue.sortRows(seriesRows(base), eff, { analysed: S.analysed, kind: S.vm.kind });
     renderHint(rows, eff);
     const act = document.activeElement;
     const pinned = act && act !== document.body && ul.contains(act) ? act.closest('#cands-list > li') : null;
     const curLi = S.navigated ? items()[S.cur] : null;
     const want = [];
     for (const g of rows) {
-      let li = S.candLi.get(g.id);
+      const lk = String(g.lk || g.id);
+      let li = S.candLi.get(lk);
       if (!li) {
         li = el('li');
         li.tabIndex = -1;
-        li.dataset.id = String(g.id);
-        S.candLi.set(g.id, li);
+        li.dataset.lk = lk;
+        S.candLi.set(lk, li);
       }
+      li.dataset.id = String(g.id);
       const an = S.analysed.get(g.id);
       const open = S.openV.has(g.id);
-      const sig = candSig(g, an, open);
+      const sig = candSig(g, an, open) + (g.series ? seriesSig(g.series) : '');
       if (li.dataset.sig !== sig) { fillCand(li, g, an, open); li.dataset.sig = sig; }
       want.push(li);
     }
+    // a row that joined a series (or left it when Group sizes went off) is no longer wanted
+    for (const li of [...ul.children]) if (!want.includes(li)) { S.candLi.delete(li.dataset.lk); li.remove(); }
     placeRows(ul, want, pinned);
     if (!want.length || $('cands').hidden) return;
     S.list = ul;
@@ -856,6 +958,7 @@
       if (lq.pj) p.set('pj', '1');
       if (lq.fast) p.set('fast', '1');
       if (lq.out) p.set('out', '1');
+      if (lq.grp === false) p.set('grp', '0');
       search = `?${p}`;
     }
     return location.pathname + search + (spec ? `#/p/${encodeURIComponent(spec)}` : '');
@@ -880,7 +983,7 @@
       spec,
       lq: text.trim() ? {
         q: text, shop: shop && SHOP_NAME[shop] ? shop : 'all', cat: (p.get('cat') || '').split(',').filter(Boolean),
-        sort: SORT_IDS.includes(p.get('sort')) ? p.get('sort') : 'best', pj: p.get('pj') === '1', fast: p.get('fast') === '1', out: p.get('out') === '1',
+        sort: SORT_IDS.includes(p.get('sort')) ? p.get('sort') : 'best', pj: p.get('pj') === '1', fast: p.get('fast') === '1', out: p.get('out') === '1', grp: p.get('grp') !== '0',
       } : null,
     };
   }
@@ -894,14 +997,15 @@
     S.pj = lq.pj; pjBox.checked = lq.pj;
     if (S.fastOk) { S.fast = lq.fast; fastBox.checked = lq.fast; }
     S.out = lq.out === true; outBox.checked = S.out;
+    S.grp = lq.grp !== false; updateGrpUi();
   }
   const sameSearch = (a, b) => a && b && JSON.stringify([a.q, a.shop, a.cat, a.pj, a.fast, !!a.out]) === JSON.stringify([b.q, b.shop, b.cat, b.pj, b.fast, !!b.out]);
 
   // The list stays in memory (its rows are only hidden) while a product is open.
   function holdList(id) {
-    const li = id == null ? (S.list === $('cands-list') ? curItem() : null) : S.candLi.get(id);
+    const li = id == null ? (S.list === $('cands-list') ? curItem() : null) : [...$('cands-list').children].find((x) => x.dataset.id === String(id) || x.querySelector(`.subrow[data-rid="${id}"]`));
     const y = window.scrollY;
-    S.saved = { id: li ? Number(li.dataset.id) : null, y };
+    S.saved = { id: li ? Number(li.dataset.id) : null, lk: li ? li.dataset.lk : null, y };
     try { history.replaceState({ ...(history.state || {}), n: histN(), y, id: S.saved.id }, ''); } catch { /* ignore */ }
     $('cands').hidden = true; S.list = null; S.cur = -1;
   }
@@ -914,7 +1018,7 @@
     const ul = $('cands-list');
     S.list = ul;
     renderStatus(); renderMore(); renderCands();
-    const li = sv && sv.id != null ? S.candLi.get(sv.id) : null;
+    const li = sv && sv.lk != null ? S.candLi.get(sv.lk) : null;
     if (li && li.parentElement === ul) {
       S.navigated = true;
       setCur([...ul.children].indexOf(li), false);
@@ -970,7 +1074,7 @@
       return showProduct(spec);
     }
     if (lq) {
-      if (S.saved && S.merger && sameSearch(S.lq, lq)) { S.lq.sort = lq.sort; return restoreList(); }
+      if (S.saved && S.merger && sameSearch(S.lq, lq)) { S.lq.sort = lq.sort; S.lq.grp = lq.grp; return restoreList(); }
       await S.ready;
       resetView();
       applySettings(lq);
@@ -1010,7 +1114,7 @@
     resetView();
     if (d.kind === 'error') { note(d.message, true); q.focus(); return; }
     remember(text.trim());
-    S.lq = { q: text.trim(), shop: S.shop, cat: [...S.sel].filter((id) => S.cats.has(id)), sort: S.sort, pj: S.pj, fast: S.fastOk && S.fast, out: S.out };
+    S.lq = { q: text.trim(), shop: S.shop, cat: [...S.sel].filter((id) => S.cats.has(id)), sort: S.sort, pj: S.pj, fast: S.fastOk && S.fast, out: S.out, grp: S.grp };
     if (opts.push === false) navReplace(S.lq); else navPush(S.lq);
     const ctl = new AbortController(); S.ctl = ctl;
     q.blur();
@@ -1537,12 +1641,17 @@
   $('cands-list').addEventListener('click', (e) => {
     const li = e.target.closest('#cands-list > li');
     if (!li) return;
+    const chip = e.target.closest('.szchip');
+    if (chip) { serPick(li, Number(chip.dataset.size), true); return; }
+    if (e.target.closest('.szmore')) { serToggle(li); return; }
+    const sub = e.target.closest('.subrow');
+    if (sub) { S.serSel.set(li.dataset.lk, Number(sub.dataset.size)); chooseGroup(Number(sub.dataset.rid)); return; }
     if (e.target.closest('.ochip')) { openOutlet(Number(li.dataset.id), li); return; }
     if (e.target.closest('.vchip')) {
       const id = Number(li.dataset.id);
       if (S.openV.has(id)) S.openV.delete(id); else S.openV.add(id);
       renderCands();
-      const again = S.candLi.get(id);
+      const again = S.candLi.get(li.dataset.lk);
       if (again) again.focus({ preventScroll: true });
       return;
     }
@@ -1552,6 +1661,7 @@
     const li = e.target.closest && e.target.closest('#cands-list > li');
     if (li) { S.navigated = true; setCur([...$('cands-list').children].indexOf(li), false); }
   });
+  $('grp').addEventListener('click', () => setGrp(!S.grp));
   $('more').addEventListener('click', () => loadMore());
   $('rows').addEventListener('focusin', (e) => {
     const li = e.target.closest && e.target.closest('#rows > li');
@@ -1635,6 +1745,16 @@
       case 'ArrowDown': case 'j': if (S.list) { e.preventDefault(); setCur(S.navigated ? S.cur + 1 : Math.max(S.cur, 0), true); } break;
       case 'ArrowUp': case 'k': if (S.list) { e.preventDefault(); if (S.cur <= 0 && e.key === 'ArrowUp') focusBox(true); else setCur(S.navigated ? S.cur - 1 : Math.max(S.cur, 0), true); } break;
       case 'Enter': case 'o': if (S.list && (t === document.body || (t.parentElement && t.parentElement === S.list) || t.closest && t.closest('#rows, #cands-list'))) { e.preventDefault(); activate(); } break;
+      case 'ArrowLeft': case 'ArrowRight': {
+        const li = S.list === $('cands-list') ? curItem() : null;
+        if (li && li.dataset.lk.startsWith('s:') && (t === document.body || t.closest('#cands-list')) && serStep(li, e.key === 'ArrowRight' ? 1 : -1)) e.preventDefault();
+        break;
+      }
+      case ' ': {
+        const li = S.list === $('cands-list') ? curItem() : null;
+        if (li && li.dataset.lk.startsWith('s:') && t.parentElement === S.list) { e.preventDefault(); serToggle(li); }
+        break;
+      }
       case 'l': if (!$('cands').hidden && !$('more').hidden) { e.preventDefault(); loadMore(); } break;
       case 'c': { const li = curItem(); if (li && li.dataset.price) { e.preventDefault(); copy(li.dataset.price, `price ${li.dataset.price}`); } break; }
       case 'v': if (S.list === $('cands-list')) { e.preventDefault(); toggleBreak(); } break;

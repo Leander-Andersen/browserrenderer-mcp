@@ -101,6 +101,23 @@ memory cards, USB sticks and RAM (kr per GB) and power banks (kr per 1 000 mAh) 
 the breakdown. Opening a product pushes a history entry (`?q=...&shop=&cat=&sort=` and `#/p/<code or site:id>`);
 Back, Backspace or Esc return to the list as it was without asking the shops again.
 
+### Sizes of one series in one row
+
+TVs (and monitors) of one series come in several sizes with the same specs, so the list folds them into one row
+(`gateway/ui/series.js`, pure logic like merge.js, tested in `test/series.test.mjs`). The series key is read from the
+model number first (Samsung `TQ55S95FATXXC` / `QE65QN90F...`, LG `OLED55C54LA` / `55QNED80A6A`, Sony `K-55XR80`,
+TCL `55C8K`, Philips `55OLED809/12`, Hisense `55U7NQ`, Sharp, Panasonic; the size and the series are in the number),
+then from the name (the same words once the size, year and colour are taken out, and only when they contain a series
+code). It is conservative: different series never share a key, accessories (soundbars, mounts, benches, remotes),
+unknown brands and anything unreadable stay ordinary rows, and a series needs at least two sizes in the results.
+A series row ("Samsung S95F OLED (2025)") has a size chip per size (the price of each is in its tooltip) and a Sizes
+button that opens every size as its own row. The price, shop chips, Lowest at, value and outlet chip are those of the
+selected size, which starts at 55" (else the nearest size, a tie goes to the smaller); Sort uses the selected size's
+figures; Enter, o or a click on the row opens the selected size's product; a click on a size row opens that size.
+Keys: Left/Right change size, Space opens or closes the sizes, all also buttons. "Group sizes" in the heading turns it
+off (remembered, `grp=0` in the list URL). Load more adds new sizes to the series already on the screen, and Back from
+a product keeps the chosen size and the open sizes.
+
 ### Outlet and display models
 
 Used and demo units are listed beside the new product they belong to. One outlet copy is normalised to
@@ -171,7 +188,7 @@ of one of the shops, or free text (then a shop picker chooses where to search an
 one of up to 5 matches). Each shop fills in as it answers. It is fully keyboard-driven
 (press `?` for the shortcuts), but nothing is keyboard only: every shortcut has a visible control (the Shortcuts button,
 History for earlier searches, Copy buttons for the code, the model and each shop row's price, Load more, Back, the
-shop / code type / Sort / Prisjakt / Fast Elkjøp controls, and clickable Price and Discount headings on the shop table),
+shop / code type / Sort / Prisjakt / Fast Elkjøp controls, Group sizes and the size chips and Sizes button of a series row, and clickable Price and Discount headings on the shop table),
 with the shortcut in its tooltip. It can scan a barcode with the camera where the browser has
 `BarcodeDetector`. It reuses the `product_lookup` / `product_compare` code, so nothing about
 the shops is duplicated.
