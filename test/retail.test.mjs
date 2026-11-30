@@ -427,7 +427,7 @@ test('formatCompare normal adds stock detail, before price and url; prisjakt add
   const text = formatCompare(EAN, raw, 'normal', true);
   assert.match(text, /elkjop\s+3 690 kr \(was 4 990 kr, -26%\) {2}WH1000XM5B\.CE7 +in stock {2}\(online 100\+, 3 stores\)\n/);
   assert.match(text, /\n {2}https:\/\/www\.elkjop\.no\/p\/459129\n/);
-  assert.match(text, /\nPrisjakt: lowest 2 846 kr at 13 shops$/);
+  assert.match(text, /\nPrisjakt: lowest 2 846 kr at 13 shops, 844 kr below the cheapest shop above$/);
   raw.prisjakt = { status: 'timeout', ms: 25000 };
   assert.match(formatCompare(EAN, raw, 'tldr', true), /\nPrisjakt: timed out$/);
 });

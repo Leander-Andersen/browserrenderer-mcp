@@ -649,7 +649,9 @@ export function formatCompare(ean, raw, mode, wantPrisjakt) {
     const pj = raw && raw.prisjakt;
     if (pj && pj.status === 'ok' && pj.detail && typeof pj.detail.low === 'number') {
       const n = pj.detail.shops;
-      lines.push(`Prisjakt: lowest ${formatPrice(pj.detail.low)}${typeof n === 'number' ? ` at ${n} shops` : ''}`);
+      const ourMin = pool.length ? Math.min(...pool.map((s) => prods[s].price)) : null;
+      const lower = ourMin !== null && pj.detail.low < ourMin ? `, ${formatPrice(ourMin - pj.detail.low)} below the cheapest shop above` : '';
+      lines.push(`Prisjakt: lowest ${formatPrice(pj.detail.low)}${typeof n === 'number' ? ` at ${n} shops` : ''}${lower}`);
     } else lines.push(`Prisjakt: ${pj ? statusText(pj) : 'no result'}`);
   }
   return lines.join('\n');

@@ -396,19 +396,40 @@
       $('prod-foot').textContent = f.note;
     }
     const best = bestPool();
-    $('best-val').textContent = best.length ? money(best[0].result.product.price) : DASH;
+    const pj = pjCheaper(best);
+    const ours = best.length ? best.map((r) => SHOP_NAME[r.result.site] || r.result.site).join(', ') : '';
+    $('best-val').textContent = pj !== null ? money(pj) : best.length ? money(best[0].result.product.price) : DASH;
     applyRowSort();
-    $('best-shop').textContent = best.length ? best.map((r) => SHOP_NAME[r.result.site] || r.result.site).join(', ') : (S.done ? 'None in stock' : '');
+    $('best-shop').textContent = pj !== null
+      ? `Prisjakt (another shop)${best.length ? ` · ours: ${money(best[0].result.product.price)} at ${ours}` : ''}`
+      : best.length ? ours : (S.done ? 'None in stock' : '');
+  }
+  // Prisjakt's lowest price when it beats every shop we check (a tie goes to our shop, where stock is known); else null.
+  function pjCheaper(best) {
+    const r = S.pjRow && S.pjRow.result;
+    if (!r || typeof r.low !== 'number') return null;
+    if (best.length && best[0].result.product.price <= r.low) return null;
+    return r.low;
   }
 
   function markBest() {
     for (const { li } of S.rows.values()) li.classList.remove('best');
     for (const t of document.querySelectorAll('#rows .tag')) t.remove();
-    for (const r of bestPool()) {
-      r.li.classList.add('best');
-      const shop = r.li.querySelector('.c-shop');
+    if (S.pjRow) S.pjRow.li.classList.remove('best');
+    const best = bestPool();
+    const pj = pjCheaper(best);
+    if (pj !== null) {
+      const li = S.pjRow.li;
+      li.classList.add('best');
+      const shop = li.querySelector('.c-shop');
       if (shop) shop.append(el('span', 'tag', 'Cheapest'));
-      r.li.setAttribute('aria-label', `${r.li.getAttribute('aria-label')}, cheapest in stock`);
+      li.setAttribute('aria-label', `${li.getAttribute('aria-label')}, cheapest (at a shop Prisjakt lists)`);
+    }
+    for (const r of best) {
+      if (pj === null) r.li.classList.add('best');
+      const shop = r.li.querySelector('.c-shop');
+      if (shop) shop.append(el('span', 'tag', pj === null ? 'Cheapest' : 'Cheapest of ours'));
+      r.li.setAttribute('aria-label', `${r.li.getAttribute('aria-label')}, ${pj === null ? 'cheapest in stock' : 'cheapest in stock of the shops we check'}`);
     }
     renderHeader();
   }
@@ -492,6 +513,7 @@
       } else if ('prisjakt' in o && S.pjRow) {
         S.pjRow.result = o.prisjakt;
         fillPrisjakt(S.pjRow.li, o.prisjakt);
+        renderHeader();
       } else if (o.done) {
         S.done = true;
         for (const [site, r] of S.rows) if (!r.result) { r.result = { site, status: 'error' }; fillRow(r.li, site, r.result); }
