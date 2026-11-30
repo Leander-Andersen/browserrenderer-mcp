@@ -159,7 +159,10 @@
         }
         const shops = [...shopList].sort((a, b) => a.price - b.price || SITE_ORDER.indexOf(a.site) - SITE_ORDER.indexOf(b.site));
         const cheapest = shops[0];
-        const copies = [...g.copies.values()].sort((a, b) => a.price - b.price || SITE_ORDER.indexOf(a.shop) - SITE_ORDER.indexOf(b.shop));
+        // the chip copy of a new product (its cheapest outlet article, no store) is dropped when the records of that article are known
+        const all = [...g.copies.values()];
+        const detailed = (c) => all.some((o) => o !== c && o.shop === c.shop && String(o.id).startsWith(`${c.id}@`));
+        const copies = all.filter((c) => !(c.store === null && !String(c.id).includes('@') && detailed(c))).sort((a, b) => a.price - b.price || SITE_ORDER.indexOf(a.shop) - SITE_ORDER.indexOf(b.shop));
         let outlet = null;
         if (copies.length) {
           const c = copies[0];

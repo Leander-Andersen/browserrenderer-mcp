@@ -205,7 +205,17 @@ test('elkjop normal search: the new product carries its cheapest outlet copy (cb
   const items = out.sites.elkjop.items;
   const nw = items.find((i) => i.id === '906372');
   assert.deepEqual(nw.cb, { id: '989500', p: 17990 });
-  assert.equal(t.dyn, 1, 'one batch of product data, as before');
+  assert.equal(t.dyn, 1, 'one batch of product data, as before, for the new product only');
+  // the outlet records the index also returns among the products are copies, not products
+  assert.deepEqual(items.map((i) => [i.id, Boolean(i.ob), Boolean(i.dyn)]), [['989412', true, false], ['989500', true, false], ['906372', false, true]]);
+  const r = searchResult('elkjop', out);
+  assert.deepEqual(r.items.map((i) => [i.id, i.used === true, i.price]), [['989412', true, 20993], ['989500', true, 17990], ['906372', false, 27990]]);
+  const m = createMerger();
+  m.add('elkjop', r.items);
+  const rows = m.view();
+  assert.equal(rows.length, 1, 'the outlet records joined the row of their new product by EAN');
+  assert.equal(rows[0].price, 27990);
+  assert.equal(rows[0].outlet.count, 3, 'two records (one with two stores) and one more store; the chip copy of the same article is not counted twice');
   const n = normalizeItem('elkjop', nw);
   assert.equal(n.used, undefined);
   assert.equal(n.price, 27990);

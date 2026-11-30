@@ -867,12 +867,24 @@ export async function retailMain(page, P) {
       const oi = found.filter((f) => f.ob).map((f) => ({ id: f.id, url: new URL(f.href, base).href, ob: { ...f.ob, st: f.ob.sw.map((id) => [id, names[id] || '']) } }));
       return { status: 'ok', items: oi, more: total !== null ? OFF + found.length < total : found.length >= LIM, total };
     }
-    const ds = await dyn(found.map((f) => f.id));
-    const items = found.map((f, i) => ({ id: f.id, url: new URL(f.href, base).href, dyn: ds[i], ...(f.sp ? { sp: f.sp } : {}), ...(f.cb ? { cb: f.cb } : {}) }));
+    // The search index also lists outlet records among the products: those are used copies (their own record, GTIN and
+    // price), never "the product". They stay items with ob (the page turns them into copies of the product's row);
+    // only the new products get their product data fetched.
+    const newOnes = found.filter((f) => !f.ob);
+    const ds = newOnes.length ? await dyn(newOnes.map((f) => f.id)) : [];
+    const dynOf = new Map(newOnes.map((f, i) => [f.id, ds[i]]));
+    let names = null;
+    const items = [];
+    for (const f of found) {
+      if (f.ob) {
+        if (!names) names = await storeNames();
+        items.push({ id: f.id, url: new URL(f.href, base).href, ob: { ...f.ob, st: f.ob.sw.map((id) => [id, names[id] || '']) } });
+      } else items.push({ id: f.id, url: new URL(f.href, base).href, dyn: dynOf.get(f.id), ...(f.sp ? { sp: f.sp } : {}), ...(f.cb ? { cb: f.cb } : {}) });
+    }
     let hit = null;
     if (!LIST) {
       if (q.kind === 'ean') hit = items.find((x) => x.dyn && gtin14(x.dyn.gtin) === q.g14) || null;
-      else if (items.length === 1) hit = items[0];
+      else if (items.length === 1 && !items[0].ob) hit = items[0];
       if (q.kind === 'ean' && !hit) return { status: 'not_found' };
     }
     if (hit) {
@@ -880,7 +892,7 @@ export async function retailMain(page, P) {
       return { status: 'ok', detail: { id: hit.id, url: hit.url, dyn: hit.dyn } };
     }
     // Candidates: one more batch for those without a price (an accessory the first batch had no price for).
-    const noPrice = items.filter((x) => !(x.dyn && x.dyn.price && x.dyn.price.current && typeof x.dyn.price.current[0] === 'number'));
+    const noPrice = items.filter((x) => !x.ob && !(x.dyn && x.dyn.price && x.dyn.price.current && typeof x.dyn.price.current[0] === 'number'));
     if (noPrice.length) {
       const ds2 = await dyn(noPrice.map((x) => x.id)).catch(() => []);
       noPrice.forEach((x, i) => { if (ds2[i] && ds2[i].price && ds2[i].price.current) x.dyn = ds2[i]; });
