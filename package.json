@@ -1,8 +1,10 @@
 {
   "name": "browserrenderer-mcp-vendor",
-  "version": "0.3.0-rc.8",
+  "version": "0.3.0",
   "private": true,
-  "scripts": { "test": "node --test test/*.test.mjs" },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
   "description": "Vendored stock @playwright/mcp for the browserrenderer-mcp package",
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
