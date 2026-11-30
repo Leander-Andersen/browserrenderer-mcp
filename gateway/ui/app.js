@@ -1245,6 +1245,7 @@
     const ul = $('outlet-list');
     const keep = ul.querySelector('[aria-current="true"]');
     const keepKey = keep ? keep.dataset.key : '';
+    const hadFocus = ul.contains(document.activeElement);
     ul.replaceChildren();
     const copies = [...S.ocopies].sort((a, b) => a.price - b.price);
     for (const c of copies) {
@@ -1275,7 +1276,7 @@
     const waiting = [...S.ostate.values()].some((s) => s.state === 'wait');
     $('outlet-foot').textContent = n ? `${n} ${n === 1 ? 'copy' : 'copies'}, cheapest first.` : (waiting ? '' : 'No outlet or demo copies found.');
     const at = keepKey ? copies.findIndex((c) => `${c.shop}:${c.id}` === keepKey) : -1;
-    if (n) setOcur(at >= 0 ? at : Math.max(0, Math.min(S.ocur, n - 1)), false);
+    if (n) setOcur(at >= 0 ? at : Math.max(0, Math.min(S.ocur, n - 1)), hadFocus);
   }
   const ocells = () => [...$('outlet-list').children];
   function setOcur(i, focus) {
