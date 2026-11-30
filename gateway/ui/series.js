@@ -55,21 +55,21 @@
   // One parser per maker: token -> { size, series } or null. Every parser is anchored on the whole token.
   const PARSERS = {
     samsung(t) {
-      let m = /^(?:TQ|QE|UE|GQ|QN|UN|QA|HG)(\d{2,3})([A-Z]{1,4})(\d{1,4})(?:([A-Z])(?=[A-Z]|$))?/.exec(t);
+      let m = /^(?:TQ|TU|QE|UE|GQ|QN|UN|QA|HG)(\d{2,3})([A-Z]{1,4})(\d{1,4})(?:([A-Z])(?=[A-Z]|$))?/.exec(t);
       if (m) {
         const digits = m[3];
         // a letter after four digits belongs to the version, not the series (DU8005K -> DU8005)
         return { size: +m[1], series: m[2] + digits + (digits.length < 4 && m[4] ? m[4] : '') };
       }
-      m = /^LS(\d{2})([A-Z]{2}\d{3})[A-Z]/.exec(t); // monitors: LS27DG502EUXEN
-      return m ? { size: +m[1], series: m[2] } : null;
+      m = /^(?:LS(\d{2})([A-Z]{2}\d{3})[A-Z]|S(\d{2})([A-Z]{2}\d{3})[A-Z]{2}$)/.exec(t); // monitors: LS27DG502EUXEN, S27DG602SU
+      return m ? { size: +(m[1] || m[3]), series: m[2] || m[4] } : null;
     },
     lg(t) {
       let m = /^OLED(\d{2,3})([A-Z])(\d)/.exec(t);
       if (m) return { size: +m[1], series: m[2] + m[3] };
       m = /^(\d{2,3})(QNED|NANO|UT|UR|UQ|UP|QNED)(\d{2})/.exec(t);
       if (m) return { size: +m[1], series: m[2] + m[3] };
-      m = /^(\d{2})([A-Z]{2}\d{2,3}[A-Z]{0,2})(?:-[A-Z]{1,3})?$/.exec(t); // monitors: 27GR95QE-B
+      m = /^(\d{2})([A-Z]{2}\d{2,3}[A-Z]{0,2})(?:[-.][A-Z0-9]{1,4})*$/.exec(t); // monitors: 27GR95QE-B, 27GX704A-B.AEU
       return m ? { size: +m[1], series: m[2] } : null;
     },
     sony(t) {
@@ -139,7 +139,7 @@
     const words = ns.rest.toLowerCase().replace(/[(),;]/g, ' ').split(/\s+/).filter(Boolean)
       .filter((w) => w !== brand && !NOISE.has(w) && !/^\d{1,3}$/.test(w));
     const rest = [...new Set(words)];
-    if (!rest.some(isCode)) return null;
+    if (rest.length > 8 || !rest.some(isCode)) return null;
     const code = rest.find(isCode);
     return { key: `${brand}|~${[...rest].sort().join(" ")}`, brand, series: code.toUpperCase(), size: ns.size, how: 'name' };
   }

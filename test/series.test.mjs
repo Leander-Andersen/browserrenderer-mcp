@@ -31,6 +31,9 @@ const TABLE = [
   ['Panasonic 65" OLED Z95A', 'TV-65Z95A', 'Panasonic', 'panasonic|Z95A|65'],
   ['Samsung Odyssey G5 27" gamingskjerm', 'LS27DG502EUXEN', 'Samsung', 'samsung|DG502|27'],
   ['LG UltraGear 27" OLED monitor', '27GR95QE-B', 'LG', 'lg|GR95QE|27'],
+  ['Samsung 55" Crystal UHD U7005H', 'TU55U7005HUXNA', 'Samsung', 'samsung|U7005|55'],
+  ['27" Samsung Odyssey OLED G6 S27DG602SU', 'S27DG602SU', 'Samsung', 'samsung|DG602|27'],
+  ['27" LG UltraGear 27GX704A-B - QHD', '27GX704A-B.AEU', 'LG', 'lg|GX704A|27'],
   // brand from the name when the shop gives none; model from a name token
   ['Samsung TQ65S95FATXXC 65" OLED TV', '', '', 'samsung|S95F|65'],
   // the name alone: same words once the size is taken out
