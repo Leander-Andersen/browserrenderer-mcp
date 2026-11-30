@@ -333,7 +333,7 @@ li[data-state="loading"] .status-text { border-style: dotted; }
 
 /* sort control: a segmented radio group, always visible. The chosen button is inverted and carries a check mark, so it
    is never colour alone. A button that is off is dashed with the word "off". */
-.sortbar { margin: 4px 0 10px; display: block; }
+.sortbar { margin: 12px 0 10px; display: block; }
 .sortbar .cap { display: block; margin-bottom: 4px; }
 .seg { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); padding: 0 2px 2px 0; }
 .seg button { margin: 0 -2px -2px 0; min-height: 44px; padding: 0 10px; background: var(--field); color: var(--ink); border: 2px solid var(--line); font-weight: 700; position: relative; }

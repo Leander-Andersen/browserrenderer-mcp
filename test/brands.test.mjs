@@ -175,6 +175,28 @@ test('Elkjøp direct path: the brand goes into facetFilters, the unfiltered bran
   delete globalThis.__brmcpElk;
 });
 
+test('Elkjøp direct path: a brand filter on a redirected query ("tv") is asked again without the shop\'s query rules, not left to the slow page path', async () => {
+  delete globalThis.__brmcpElk;
+  const redirected = { s: 200, key: KEY, j: { results: [{ nbHits: 2011, page: 0, nbPages: 42, hits: [hit(1001)], renderingContent: { redirect: { url: '/tv-lyd-og-smarte-hjem/tv-og-tilbehor/tv' } } }] } };
+  const real = { s: 200, key: KEY, j: { results: [{ nbHits: 2, page: 0, nbPages: 1, hitsPerPage: 48, fb: { Samsung: 5 }, hits: [hit(2001, 'Samsung'), hit(2002, 'Samsung')] }] } };
+  const tab = elkTab({ algolia: (a) => (a.body.requests[0].enableRules === false ? real : redirected), brandOf: () => 'Samsung' });
+  const out = await run(ctxOf(tab), P('elkjop', { value: 'tv', elkDirect: true, brands: ['Samsung'] }));
+  assert.equal(tab.algoArgs.length, 2);
+  assert.equal(tab.algoArgs[0].body.requests[0].enableRules, undefined);
+  assert.equal(tab.algoArgs[1].body.requests[0].enableRules, false);
+  assert.deepEqual(out.sites.elkjop.items.map((i) => i.id), ['2001', '2002']);
+  assert.equal(out.sites.elkjop.via, 'api');
+  assert.deepEqual(tab.gotos, ['https://www.elkjop.no/__blank'], 'the page was not loaded');
+  // without a brand selection the old behaviour stays: the page shows the category
+  const t2 = elkTab({ algolia: () => redirected, pageIds: () => [3001] });
+  const o2 = await run(ctxOf(t2), P('elkjop', { value: 'tv', elkDirect: true }));
+  assert.equal(t2.algoArgs.length, 1);
+  assert.equal(o2.sites.elkjop.via, 'nav');
+  assert.equal(algoliaBody('i', 'tv', 0, 48, null, false, null, true).requests[0].enableRules, false);
+  assert.equal(algoliaBody('i', 'tv', 0, 48, null).requests[0].enableRules, undefined);
+  delete globalThis.__brmcpElk;
+});
+
 test('Elkjøp page path has no brand filter: two pages are read, kept by the product data\'s brand (else the name), marked brandBy=name', async () => {
   delete globalThis.__brmcpElk;
   const brands = { 1001: 'Samsung', 1002: 'LG Electronics', 1003: 'SAMSUNG', 1004: 'TCL', 1005: '' };

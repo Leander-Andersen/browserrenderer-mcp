@@ -88,9 +88,35 @@ with none of the selected categories answers `no_category` ("Not sold here") and
 applies to text searches. The page shows the categories as a checkbox tree (group boxes are tri-state, Alt+C
 focuses it, arrows / Space / Left / Right work, the selection is remembered).
 
+### Brand filter
+
+A second, deeper level under the category: `brand=` (comma list, at most 10 names of at most 40 letters, digits, spaces
+and `. & + ' _ -`) on `/ui/api/search`, passed to every shop; the page shows it as a "Brand" checkbox list right under the
+category tree (Alt+B focuses it; arrows / Space; Clear; a count of checked brands; the top 12 by count with "Show all" and a
+"Find a brand" box once the list is longer). Names are normalised everywhere (`brandCanon` / `brandKey` in
+`retail-page.mjs`): case and company suffixes are ignored and common variants merge ("LG Electronics" = "lg" = LG,
+"SAMSUNG" = Samsung, "Hewlett-Packard" = HP); the page only ever sees the canonical name. Every shop reports the brands of its
+result with counts (`brands` on its NDJSON line; the page merges them with the brands of the loaded items, and the list only
+grows while the query and categories stay the same, so checking a brand does not shrink it). A change of the checked brands
+searches again after a short pause (`brand=` is in the list URL, so Back, reload and shared links keep it).
+
+How each shop is filtered (all verified live, brand names match case-insensitively):
+
+| Shop | Brand filter | Brand list (facets) |
+| --- | --- | --- |
+| Power | the shop's own: `&f=BasicBrand>>1<>Samsung<>LG` on `/api/v2/productlists` (filter syntax from the site's script) | `filters[BasicBrand].valueCountDictionary`, complete while filtered |
+| Komplett | the shop's own: `&produsent=Samsung,TCL` on the search and on category pages | the `manufacturer` facet of `preloadedSearchResult`, complete while filtered |
+| Proshop | the shop's own, ONE brand per request: `&b=samsung` (lower case, spaces as `-`: `audio-pro`); several brands are separate request series merged by rank like categories; an unknown brand answers 404 = nothing found | none on the pages; the page counts the loaded items |
+| Elkjøp, Fast Elkjøp | Algolia `facetFilters` `["brand:Samsung","brand:TCL"]` ANDed with the category filter; a second request in the same call reads the unfiltered `brand` facet; a query the shop redirects to a category page ("tv") is asked again with `enableRules:false` | the `brand` facet |
+| Elkjøp, page path | no brand filter found on the search page: the first two result pages are read and kept by the product data's brand (name prefix when it has none); the line says "brand matched by name" (`brandBy: "name"`), it is slower (about 14 s) and cannot list brands | none |
+
+A selected brand that finds nothing at all in the search is unchecked and the search repeated once without it (with a
+note). The cache key and the event log (`brand`) include the brand selection.
+
 ### Sort, value score and the way back
 
-The page's Sort control is an always-visible button group (Best match, Price ↑, Price ↓, Discount %, Discount kr, Value; a radio group, so the arrow keys, Home and End move the choice; the chosen button is inverted with a check mark; Value is dashed and marked "(off)" with a tooltip and a line saying why when it cannot be computed). Alt+S still cycles it, and the choice is remembered. It orders everything loaded so far: best match, price, discount
+The page's Sort control is a button group directly above the results list, under the heading, the shop chips and the filter lines (it is
+only shown while there are results; the remembered choice, or Alt+S before a search, still decides what the shops are asked) (Best match, Price ↑, Price ↓, Discount %, Discount kr, Value; a radio group, so the arrow keys, Home and End move the choice; the chosen button is inverted with a check mark; Value is dashed and marked "(off)" with a tooltip and a line saying why when it cannot be computed). Alt+S still cycles it, and the choice is remembered. It orders everything loaded so far: best match, price, discount
 (percent or kr, from the before-price of the offer the row shows), or Value. Price low-to-high or high-to-low picked
 before a search is also asked of the shops (`sort=price_asc|price_desc` on `/ui/api/search` and on `product_lookup`
 queries: Komplett `&sort=PriceAsc`, Proshop `&o=1028`/`2052`, Power `s=1`/`2`, Elkjøp the `_price-asc`/`_price-desc`
@@ -171,7 +197,7 @@ of one of the shops, or free text (then a shop picker chooses where to search an
 one of up to 5 matches). Each shop fills in as it answers. It is fully keyboard-driven
 (press `?` for the shortcuts), but nothing is keyboard only: every shortcut has a visible control (the Shortcuts button,
 History for earlier searches, Copy buttons for the code, the model and each shop row's price, Load more, Back, the
-shop / code type / Sort / Prisjakt / Fast Elkjøp controls, and clickable Price and Discount headings on the shop table),
+shop / code type / Prisjakt / Fast Elkjøp controls, the Sort bar above the results, the Brand list with Clear, Show all and its filter box, and clickable Price and Discount headings on the shop table),
 with the shortcut in its tooltip. It can scan a barcode with the camera where the browser has
 `BarcodeDetector`. It reuses the `product_lookup` / `product_compare` code, so nothing about
 the shops is duplicated.

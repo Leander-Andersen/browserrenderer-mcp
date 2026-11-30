@@ -314,11 +314,12 @@ export function elkFacetFilter(names) {
 
 // The Algolia multi-query body for one commerce results page, as www.elkjop.no's search page builds it
 // (page is 0-based; hitsPerPage 48).
-export function algoliaBody(index, q, page, hitsPerPage, cats, outlet, brands) {
+export function algoliaBody(index, q, page, hitsPerPage, cats, outlet, brands, noRules) {
   // cats: null, or a list of category name paths (one facet filter each, ORed inside the one inner array)
   // outlet: true = only the outlet records (their own inner array, so it is ANDed with the categories)
   // brands: null, or brand names (ORed in their own inner array); a second request without them and without hits then
   // reads the brand facet of the unfiltered result (the filtered facet only lists the chosen brands)
+  // noRules: true = the shop's query rules (a redirect to a category page, e.g. for "tv") are not applied
   const ffs = (Array.isArray(cats) ? cats : []).map(elkFacetFilter).filter(Boolean);
   const bfs = (Array.isArray(brands) ? brands : []).map((b) => 'brand:' + b);
   const mk = (withBrands, hits, facets) => {
@@ -328,6 +329,7 @@ export function algoliaBody(index, q, page, hitsPerPage, cats, outlet, brands) {
     if (ffs.length) all.push(ffs);
     if (withBrands && bfs.length) all.push(bfs);
     if (all.length) r.facetFilters = all;
+    if (noRules === true) r.enableRules = false;
     Object.assign(r, { facets, highlightPostTag: '__/ais-highlight__', highlightPreTag: '__ais-highlight__', hitsPerPage: hits, maxValuesPerFacet: 1000, page: withBrands ? page : 0, query: q, ruleContexts: ['desktop'] });
     return r;
   };
@@ -802,11 +804,21 @@ export async function retailMain(page, P) {
     // Direct path (server setting + request flag): the shop's own search API from this tab. null = use the page.
     const algolia = async (group, n) => {
       if (!q.direct || q.fast.aoff) return null;
-      try {
-        const body = algoliaBody(elkSortIndex(q.sort), q.value, n - 1, PS, group[0] ? group.map((s) => s.names) : null, q.outletOnly, q.brands);
+      const once = async () => {
+        const body = algoliaBody(elkSortIndex(q.sort), q.value, n - 1, PS, group[0] ? group.map((s) => s.names) : null, q.outletOnly, q.brands, q.fast.norules === true);
         const p = await algoliaRaw(body);
         return { total: p.total, brands: p.brands, links: p.hits.map((h) => ({ id: h.id, href: hostOk(h.url, 'www.elkjop.no') ? h.url : '/product/' + h.id, sp: h.sp || '', ...(h.bn ? { bn: h.bn } : {}), ...(h.ob ? { ob: h.ob } : {}), ...(h.cb ? { cb: h.cb } : {}) })) };
-      } catch (e) { q.fast.aoff = true; return null; }
+      };
+      try { return await once(); } catch (e) {
+        // A brand filter on a query the shop redirects to a category page ("tv"): ask again without the shop's query rules,
+        // the facet filters already narrow the result; the page path would have to read and match every product by name.
+        if (e && e.code === 'redirect' && q.brands.length && !q.fast.norules) {
+          q.fast.norules = true;
+          try { return await once(); } catch (e2) { /* the page path below */ }
+        }
+        q.fast.aoff = true;
+        return null;
+      }
     };
     // Every outlet copy of one product (the panel): the new product's model as text query among the outlet records;
     // a record belongs to it when its alternative number is the new article number + grade ("906372B01").
