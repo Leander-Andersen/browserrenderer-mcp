@@ -6,7 +6,7 @@ import { gtin14 } from './retail-page.mjs';
 import { createAccessVerifier } from './access.mjs';
 import {
   validateLookup, validateCompare, validateSearch, compareParams, lookupParams, searchParams, createRetailRunner, siteResult, prisjaktResult, lookupResult, searchResult,
-  validateOutlet, outletParams, outletResult, OUTLET_SITES,
+  validateOutlet, outletParams, outletResult, OUTLET_SITES, validateBrands, brandCacheKey,
 } from './retail.mjs';
 import { randomBytes } from 'node:crypto';
 import { categorySpecs, categoryTree, validateCategories } from './categories.mjs';
@@ -169,7 +169,7 @@ export function createUi({ ui, upstream, log, elkDirect = false, events = null, 
   // ---- search (text query over several shops; one NDJSON line per shop as it answers) ----
   const intParam = (v) => (v === null ? undefined : /^\d{1,4}$/.test(v) ? Number(v) : NaN);
   async function search(req, res, params, started) {
-    const allowed = new Set(['q', 'sites', 'offset', 'limit', 'cat', 'sort', 'fast', 'out']);
+    const allowed = new Set(['q', 'sites', 'offset', 'limit', 'cat', 'sort', 'fast', 'out', 'brand']);
     for (const k of params.keys()) if (!allowed.has(k)) return fail(res, 'search', started, 400, `Unknown parameter: ${k.slice(0, 20)}`);
     const fa = fastOf(params);
     if (fa.bad) return fail(res, 'search', started, 400, fa.bad);
@@ -180,6 +180,9 @@ export function createUi({ ui, upstream, log, elkDirect = false, events = null, 
     const catRaw = params.get('cat');
     const catV = catRaw === null ? null : validateCategories(catRaw);
     if (catV && catV.error) return fail(res, 'search', started, 400, catV.error.startsWith('at most') ? catV.error : 'Unknown category');
+    const brandRaw = params.get('brand');
+    const brandV = brandRaw === null ? null : validateBrands(brandRaw);
+    if (brandV && brandV.error) return fail(res, 'search', started, 400, brandV.error);
     const sitesRaw = params.get('sites');
     const v = validateSearch({
       query: params.get('q') ?? undefined,
@@ -187,6 +190,7 @@ export function createUi({ ui, upstream, log, elkDirect = false, events = null, 
       offset: intParam(params.get('offset')),
       limit: intParam(params.get('limit')),
       ...(catV ? { category: catV.value } : {}),
+      ...(brandV ? { brand: brandV.value } : {}),
       ...(params.has('sort') ? { sort: params.get('sort') } : {}),
       ...(direct ? { fast: true } : {}),
       ...(outlet ? { outlet: true } : {}),
@@ -197,7 +201,9 @@ export function createUi({ ui, upstream, log, elkDirect = false, events = null, 
     const categories = v.value.categories || [];
     const category = [...categories].sort().join(',');
     const sort = v.value.sort || '';
-    const keyOf = (site) => `search:${site}:${norm}:${offset}:${limit}:${category}:${sort}${outlet ? ':o' : ''}${site === 'elkjop' ? dkey(direct) : ''}`;
+    const brand = (v.value.brands || []).join(',');
+    const bkey = brandCacheKey(v.value.brands);
+    const keyOf = (site) => `search:${site}:${norm}:${offset}:${limit}:${category}:${sort}${outlet ? ':o' : ''}${bkey ? `:b=${bkey}` : ''}${site === 'elkjop' ? dkey(direct) : ''}`;
     // A shop without a category of that kind is not asked at all; nor is one that has no outlet items (Komplett), or
     // whose outlet records only the direct Elkjøp path can read.
     const none = categories.length ? sites.filter((s) => !categorySpecs(categories, s).length) : [];
@@ -205,7 +211,7 @@ export function createUi({ ui, upstream, log, elkDirect = false, events = null, 
     const skipStatus = (s) => (none.includes(s) ? 'no_category' : s === 'komplett' ? 'no_outlet' : 'fast_only');
     const hit = new Map(sites.map((s) => [s, none.includes(s) || skipOut.includes(s) ? { site: s, status: skipStatus(s) } : cacheGet(keyOf(s))]));
     const reqId = rid();
-    if (events) for (const x of [...none, ...skipOut]) events.write({ endpoint: 'ui-search', rid: reqId, site: x, status: skipStatus(x), ms: 0, q: query.slice(0, 200), cat: category, ...(outlet ? { out: true } : {}) });
+    if (events) for (const x of [...none, ...skipOut]) events.write({ endpoint: 'ui-search', rid: reqId, site: x, status: skipStatus(x), ms: 0, q: query.slice(0, 200), cat: category, ...(brand ? { brand } : {}), ...(outlet ? { out: true } : {}) });
     const todo = sites.filter((s) => !hit.get(s));
     if (todo.length && !acquire()) return fail(res, 'search', started, 429, 'Too many requests in progress');
     res.writeHead(200, { ...SEC_HEADERS, 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
@@ -220,7 +226,7 @@ export function createUi({ ui, upstream, log, elkDirect = false, events = null, 
       try {
         const run = runnerFor(ac);
         await Promise.all(todo.map(async (site) => {
-          const r = await run(searchParams(site, v.value, opts), { slot: UI_SLOT }, { endpoint: 'ui-search', rid: reqId, arg: query, cat: category, offset }).catch(() => ({ error: 1 }));
+          const r = await run(searchParams(site, v.value, opts), { slot: UI_SLOT }, { endpoint: 'ui-search', rid: reqId, arg: query, cat: category, brand, offset }).catch(() => ({ error: 1 }));
           const line = r.error ? { site, status: 'error' } : searchResult(site, r.raw, offset);
           if ((line.status === 'ok' || line.status === 'not_found') && !ac.signal.aborted) cachePut(keyOf(site), line);
           emit(line);
