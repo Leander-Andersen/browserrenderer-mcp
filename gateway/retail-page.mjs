@@ -758,7 +758,8 @@ export async function retailMain(page, P) {
             if (n >= 48 || (m && n >= Math.min(48, Number(m[1])))) { res(n); return; }
             same = n === last ? same + 1 : 0;
             last = n;
-            if (same >= 8 || Date.now() - t0 > 7000) { res(n); return; }
+            // a slow page shows its first 2 tiles long before the rest: a short list may not give up after 2 s
+            if (same >= (n < 10 ? 20 : 8) || Date.now() - t0 > (n < 10 ? 10000 : 7000)) { res(n); return; }
             setTimeout(tick, 250);
           };
           tick();
@@ -1365,11 +1366,22 @@ export async function retailMain(page, P) {
       tab = await ctx.newPage();
       // Only documents, scripts, styles and data are needed: skip images, media and fonts.
       await tab.route('**/*', (r) => (['image', 'media', 'font'].includes(r.request().resourceType()) ? r.abort() : r.continue())).catch(() => {});
-      const work = SITES[site](tab, {
-        kind: site === 'prisjakt' ? 'ean' : P.kind, value: P.value, g14: P.g14, sort: P.sort === 'price_asc' || P.sort === 'price_desc' ? P.sort : '', fast: { off: false, warm: false },
+      const query = (value) => ({
+        kind: site === 'prisjakt' ? 'ean' : P.kind, value, g14: P.g14, sort: P.sort === 'price_asc' || P.sort === 'price_desc' ? P.sort : '', fast: { off: false, warm: false },
         cat: P.cats && Array.isArray(P.cats[site]) && P.cats[site].length ? P.cats[site] : null, direct: site === 'elkjop' && P.elkDirect === true,
         outletOnly: P.outletOnly === true, o: P.outletOf && typeof P.outletOf === 'object' ? P.outletOf : null,
       });
+      // A code the shop's search did not find is tried in its other spellings (a 12-digit UPC, an EAN-8) before "not found".
+      const work = (async () => {
+        let r = await SITES[site](tab, query(P.value));
+        if (P.kind === 'ean' && site !== 'prisjakt' && site !== 'elkjop' && Array.isArray(P.alt)) {
+          for (const v of P.alt.slice(0, 2)) {
+            if (!r || r.status !== 'not_found') break;
+            r = await SITES[site](tab, query(v));
+          }
+        }
+        return r;
+      })();
       work.catch(() => {});
       out = await Promise.race([work, new Promise((res) => { timer = setTimeout(() => res({ status: 'timeout' }), budget); })]);
     } catch (e) {
