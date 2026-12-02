@@ -399,3 +399,16 @@ li[data-state="loading"] .status-text { border-style: dotted; }
   .brand-find { flex: 1 1 100%; }
   .brand-find input { width: 100%; }
 }
+
+/* Check other shops: the button under a row's chips, the dashed chips it adds, and the one-line note of what was not found */
+.cand .chk { grid-column: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 2px; }
+.chkbtn, .chkretry { min-height: 30px; padding: 0 10px; background: var(--field); color: var(--ink); border: 2px solid var(--line); font: 800 13px var(--font); cursor: pointer; }
+.chkbtn:hover, .chkretry:hover { background: var(--head); }
+.chkbtn::before { content: "+ "; }
+.chkbtn.busy { border-style: dashed; color: var(--muted); cursor: default; background: repeating-linear-gradient(135deg, var(--hatch) 0 6px, transparent 6px 12px); }
+.chkbtn.busy::before { content: ""; }
+.chkbtn:focus-visible, .chkretry:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+.chknote { font: 700 13px var(--font); color: var(--muted); overflow-wrap: anywhere; }
+.shopchip.checked { border-style: dashed; }
+.chip-mark { padding: 2px 6px 2px 0; align-self: center; font: 800 12px var(--font); }
+@media (max-width: 720px) { .chkbtn, .chkretry { min-height: 36px; } }

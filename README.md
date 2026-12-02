@@ -144,6 +144,30 @@ Keys: Left/Right change size, Space opens or closes the sizes, all also buttons.
 off (remembered, `grp=0` in the list URL). Load more adds new sizes to the series already on the screen, and Back from
 a product keeps the chosen size and the open sizes.
 
+### Check other shops
+
+A shop's search lists only its own top results, so a product it ranks lower has no chip on the merged row and its price
+looks missing. Every row that lacks at least one of the selected shops has a "Check other shops" button (key `s`, in the
+tooltip and in `?`); it is hidden when every shop is on the row, when the search is limited to one shop and on outlet
+rows. Nothing runs by itself. A click looks the product up at exactly the missing shops and nothing else:
+
+- **EAN/GTIN known** (a shop that did list the row gave one; Komplett and Elkjøp do): `/ui/api/compare?code=<ean>&sites=<missing>`,
+  the same lookup as opening the product, including the UPC / EAN-8 spellings of the code.
+- **No EAN** (Power and Proshop searches carry none, so such a row was merged by model number): `/ui/api/search?q=<model>&sites=<missing>&limit=5`,
+  and a hit counts only when its own model number, normalised exactly as the merge normalises it (`PriceMerge.normModel`:
+  upper case, cut at "/" so a region suffix is ignored (`NA352/00` is `NA352`), letters and digits only, at least 4
+  characters), equals one of the model numbers the row's shops gave, and it does not carry an EAN that differs from the row's. A name that merely looks alike never counts; no match
+  is "not at <shop>". A row with neither EAN nor model number says so.
+
+The answers stream into the row through `merger.attach(rowId, site, item)`: the chip appears (dashed, with a check mark,
+tooltip "looked up afterwards"), Lowest at, the price and the sort follow the new figures, and the shop's later pages of
+its own search do not list the same product a second time. Shops without the product, timeouts and errors show as one
+compact line ("not at Power · timed out at Proshop") with a Retry button for errors, timeouts and blocks. The button shows
+"Checking ...", is disabled while it runs, and clicks are queued: one check request at a time, so the per-client limit of
+two requests (the list's Load more or an open product may hold one) is never exceeded; a 429 is retried once after 1.5 s.
+A series row checks the selected size. The answers are kept in memory per row for the life of the list: Back from a product
+and Load more keep them, a new search drops them (the server's 10-minute cache makes a repeat cheap).
+
 ### Outlet and display models
 
 Used and demo units are listed beside the new product they belong to. One outlet copy is normalised to

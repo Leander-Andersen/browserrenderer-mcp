@@ -19,6 +19,7 @@
   'use strict';
 
   const SITE_ORDER = ['elkjop', 'komplett', 'proshop', 'power'];
+  const CHECKED_RANK = 100; // the rank of a shop entry that was looked up afterwards instead of found in the shop's own list
   // 8-14 digits -> 14 digits, else ''.
   const gtin14 = (s) => {
     const d = typeof s === 'string' || typeof s === 'number' ? String(s).replace(/\D/g, '') : '';
@@ -144,6 +145,27 @@
       return changed;
     }
 
+    // Attach one shop's answer to an existing row (the page's "Check other shops": the shop sells the product but ranked it
+    // below its search window). item as in add(); the row keeps one entry per shop, so a shop already on the row is refused.
+    // The entry is ranked far down (it adds almost nothing to the row's score and never names the row), is marked checked,
+    // and its id is remembered so a later page of that shop's own search does not list the product a second time.
+    // -> true when the entry was attached.
+    function attach(rowId, site, item) {
+      let g = null;
+      for (const x of groups) if (x.id === rowId) { g = x; break; }
+      if (!g || !item || typeof item.price !== 'number' || !item.id || hasSite(g, site) || seen.has(`${site}:${item.id}`)) return false;
+      seen.add(`${site}:${item.id}`);
+      const entry = {
+        site, id: String(item.id), name: String(item.name || ''), price: item.price, before: typeof item.before === 'number' ? item.before : null,
+        url: item.url || '', mpn: item.mpn || '', ean: item.ean || '', brand: item.brand || '', rank: CHECKED_RANK,
+        specs: '', clearance: false, checked: true,
+      };
+      g.entries.push(entry);
+      for (const k of matchKeys(entry)) index(g, k);
+      index(g, `i:${site}:${entry.id}`);
+      return true;
+    }
+
     // Rows, best first.
     function view() {
       const rows = [];
@@ -181,6 +203,8 @@
           brand: (byRank.find((e) => e.brand) || {}).brand || '',
           mpn: (byRank.find((e) => e.mpn) || {}).mpn || '',
           ean,
+          // the normalised model numbers the row's shops give (their mpn fields only, never words of a name): what a model-number check must match
+          models: [...new Set(g.entries.map((e) => normModel(e.mpn)).filter((m) => m && mpnOk(m)))],
           price: cheapest.price,
           before: cheapest.before,
           cheapest: cheapest.site,
@@ -193,7 +217,7 @@
       return rows;
     }
 
-    return { add, view, size: () => groups.size };
+    return { add, attach, view, size: () => groups.size };
   }
 
   globalThis.PriceMerge = { createMerger, matchKeys, normModel, gtin14 };
