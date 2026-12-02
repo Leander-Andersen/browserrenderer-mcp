@@ -49,7 +49,7 @@ export function createUi({ ui, upstream, log, elkDirect = false, events = null, 
     if (!files.has('#index')) {
       let html = loadFile('index.html');
       if (html) {
-        html = html.toString('utf8').replace(/(["'])\/ui\/(app\.js|merge\.js|value\.js|series\.js|app\.css|icon\.svg)\1/g, (m, q, f) => {
+        html = html.toString('utf8').replace(/(["'])\/ui\/([a-z0-9-]+\.(?:js|css|svg))\1/g, (m, q, f) => {
           const b = loadFile(f);
           return b ? `${q}/ui/${f}?v=${createHash('sha256').update(b).digest('hex').slice(0, 12)}${q}` : m;
         });
