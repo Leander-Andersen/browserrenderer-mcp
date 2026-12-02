@@ -150,6 +150,7 @@
     lq: null, // the running list search: { q, shop, cat, sort, pj, fast } (what the URL holds)
     saved: null, // the list kept in memory while a product is open: { id, y }
     pctl: null, // abort controller of the open product
+    chk: new Map(), chkQ: [], chkRun: false, chkCtl: null, // "Check other shops": per row id { sites: Map(site -> state) }, the queue of jobs, the running flag, its abort controller
   };
 
   const sortGroup = $('sort');
@@ -222,6 +223,7 @@
     if (S.ctl) S.ctl.abort();
     S.ctl = null; S.list = null; S.cur = -1; S.navigated = false;
     S.merger = null; S.shopState = new Map(); S.candLi = new Map(); S.loading = false; S.offset = 0; S.sites = [];
+    resetChecks();
     S.saved = null; S.lq = null; S.qsort = ''; S.openV.clear(); S.serSel.clear(); S.serOpen.clear(); S.analysed = new Map(); S.qout = false; S.pageSize = PAGE;
     closeOutlet(false);
     clearProduct();
@@ -449,7 +451,7 @@
     if (S.fastOk && S.fast) params = { ...params, fast: '1' };
     const url = `${path}?${new URLSearchParams(params)}`;
     const res = await fetch(url, { signal, credentials: 'same-origin', headers: { accept: 'application/json' } });
-    if (res.status === 429) throw new Error('Too many searches at once. Wait a moment and try again.');
+    if (res.status === 429) throw Object.assign(new Error('Too many searches at once. Wait a moment and try again.'), { busy: true });
     if (res.status === 403) throw new Error('Your session has expired. Reload the page to sign in again.');
     return res;
   }
@@ -577,7 +579,7 @@
   }
 
   function candSig(g, an, open) {
-    return JSON.stringify([g.name, g.mpn, g.brand, g.price, g.before, g.shops.map((e) => [e.site, e.price, e.before, e.clearance]), an && [an.specs, an.text, an.score], open, g.outlet, g.outletOnly, g.clearance]);
+    return JSON.stringify([g.name, g.mpn, g.brand, g.price, g.before, g.shops.map((e) => [e.site, e.price, e.before, e.clearance, e.checked === true]), chkSig(g), an && [an.specs, an.text, an.score], open, g.outlet, g.outletOnly, g.clearance]);
   }
   // "Resolution 2560×1440 +18.6": why the row got its value, with the same arithmetic value.js did.
   function breakdown(an, g) {
@@ -586,6 +588,13 @@
     d.append(el('span', 'vsum', an.hasPoints ? `Score ${an.score.toFixed(1)} ÷ ${money(g.price)} × 1 000 = ${an.per.toFixed(1)} pts per 1 000 kr` : an.text));
     d.append(el('span', 'vnote', 'Read from the product name and the shops\' short descriptions. A part that is not listed earns 0.'));
     return d;
+  }
+  // A shop's price chip. A dashed one with a check mark was looked up afterwards (Check other shops), not found in the shop's own list.
+  function shopChip(e) {
+    const c = el('span', e.checked ? 'shopchip checked' : 'shopchip');
+    c.append(el('span', `chip-name s-${e.site}`, SHOP_NAME[e.site]), el('span', 'chip-price', money(e.price)));
+    if (e.checked) { c.append(el('span', 'chip-mark', '\u2713')); c.title = `Looked up at ${SHOP_NAME[e.site]} afterwards: it was not in the shop's own search results`; }
+    return c;
   }
   function fillCand(li, g, an, open) {
     const row = el('div', 'cand');
@@ -609,12 +618,10 @@
       if (open) row.append(breakdown(an, g));
     }
     const chips = el('span', 'shopchips');
-    for (const e of g.shops) {
-      const c = el('span', 'shopchip');
-      c.append(el('span', `chip-name s-${e.site}`, SHOP_NAME[e.site]), el('span', 'chip-price', money(e.price)));
-      chips.append(c);
-    }
+    for (const e of g.shops) chips.append(shopChip(e));
     row.append(chips);
+    const chk = checkLine(g);
+    if (chk) row.append(chk);
     const price = el('span', 'price');
     price.append(el('span', 'now', money(g.price)));
     if (typeof g.before === 'number' && g.before > g.price) price.append(el('span', 'was', money(g.before)));
@@ -625,6 +632,181 @@
     const others = g.shops.map((e) => `${SHOP_NAME[e.site]} ${money(e.price)}`).join(', ');
     const oc = g.outlet ? `. ${outletText(g)}, press U for all copies` : '';
     li.setAttribute('aria-label', `${g.series ? `${g.series.title}, ${g.series.sel} inch of ${g.series.sizes.join(', ')}` : g.name}${g.outletOnly ? ' (outlet)' : ''}, ${money(g.price)}${g.shops.length > 1 ? `, lowest at ${SHOP_NAME[g.cheapest]}` : ` at ${SHOP_NAME[g.cheapest]}`}. ${others}${oc}${g.clearance ? '. Clearance' : ''}${an && an.text ? `. ${an.text}` : ''}${an && an.specs ? `. ${an.specs}` : ''}`);
+  }
+
+  // ---- Check other shops: look a row's product up at the shops whose own search did not list it ----
+  // A shop's search lists only its own top results, so a product it ranks lower has no chip on the row. The button looks the
+  // product up there: by the row's EAN/GTIN when a shop gave one (/ui/api/compare, which also tries the other spellings of the
+  // code), else by the model number (/ui/api/search?q=<model>, limit 5), and then only a hit whose normalised model number
+  // (PriceMerge.normModel, the one the merge uses) equals one of the model numbers the row's shops gave counts: a name alone never
+  // does, and a hit with another EAN than the row's is refused. The answers fill in as they stream (merger.attach), one request
+  // at a time (the server allows two at once per client and the list, an open product or the outlet panel may hold one).
+  const CHK_RETRY = new Set(['error', 'timeout', 'blocked']);
+  const CHK_TEXT = { not_found: 'not at', no_model: 'no model number for', error: 'error at', timeout: 'timed out at', blocked: 'blocked at', fast_only: 'needs Fast Elkjøp for' };
+  const chkBusy = (st) => st === 'queued' || st === 'run';
+  const chkStatus = (st) => (CHK_TEXT[st] ? st : 'error');
+  function resetChecks() {
+    if (S.chkCtl) S.chkCtl.abort();
+    S.chk = new Map(); S.chkQ = []; S.chkRun = false; S.chkCtl = null;
+  }
+  // The selected shops that have no chip on the row.
+  function chkMissing(g) {
+    if (!g || !S.merger || g.outletOnly || S.qout || S.sites.length < 2) return [];
+    return S.sites.filter((site) => !g.shops.some((e) => e.site === site));
+  }
+  // ... and were not asked yet.
+  function chkPending(g) {
+    const cs = S.chk.get(g.id);
+    return chkMissing(g).filter((site) => !(cs && cs.sites.has(site)));
+  }
+  function chkSig(g) {
+    const cs = S.chk.get(g.id);
+    return [cs ? [...cs.sites] : [], chkMissing(g).length];
+  }
+  function checkLine(g) {
+    const cs = S.chk.get(g.id);
+    const pending = chkPending(g);
+    const missing = chkMissing(g);
+    const busy = cs ? [...cs.sites].filter(([site, st]) => chkBusy(st) && missing.includes(site)).map(([site]) => SHOP_NAME[site]) : [];
+    const failed = cs ? [...cs.sites].filter(([site, st]) => !chkBusy(st) && st !== 'ok' && missing.includes(site)) : [];
+    if (!pending.length && !busy.length && !failed.length) return null;
+    const d = el('div', 'chk');
+    if (busy.length) {
+      const b = el('button', 'chkbtn busy', `Checking ${busy.join(', ')}`);
+      b.type = 'button'; b.tabIndex = -1; b.setAttribute('aria-disabled', 'true');
+      b.title = 'Looking the product up at the other shops';
+      d.append(b);
+    } else if (pending.length) {
+      const b = el('button', 'chkbtn', 'Check other shops');
+      b.type = 'button'; b.tabIndex = -1;
+      b.title = `Look this product up at ${pending.map((x) => SHOP_NAME[x]).join(', ')}, which did not list it (s)`;
+      d.append(b);
+    }
+    if (failed.length) {
+      d.append(el('span', 'chknote', failed.map(([site, st]) => `${CHK_TEXT[st] || CHK_TEXT.error} ${SHOP_NAME[site]}`).join(' · ')));
+      const again = failed.filter(([, st]) => CHK_RETRY.has(st));
+      if (again.length && !busy.length) {
+        const r = el('button', 'chkretry', 'Retry');
+        r.type = 'button'; r.tabIndex = -1;
+        r.title = `Try ${again.map(([site]) => SHOP_NAME[site]).join(', ')} again`;
+        d.append(r);
+      }
+    }
+    return d;
+  }
+  // Ask for the shops that are still unchecked (or, with sites, exactly those: Retry). -> true when a job was queued.
+  function startCheck(id, sites) {
+    const g = S.merger && S.merger.view().find((r) => r.id === id);
+    if (!g) return false;
+    const missing = chkMissing(g);
+    const want = (sites || chkPending(g)).filter((site) => missing.includes(site));
+    if (!want.length) return false;
+    let cs = S.chk.get(id);
+    if (!cs) { cs = { sites: new Map() }; S.chk.set(id, cs); }
+    for (const site of want) cs.sites.set(site, 'queued');
+    S.chkQ.push({ id, sites: want });
+    say(`Checking ${want.map((x) => SHOP_NAME[x]).join(', ')}`);
+    renderCands();
+    pumpChecks();
+    return true;
+  }
+  const chkRetryable = (id) => { const cs = S.chk.get(id); return cs ? [...cs.sites].filter(([, st]) => CHK_RETRY.has(st)).map(([site]) => site) : []; };
+  // The key (s) and the buttons do the same.
+  function checkCurrent() {
+    const li = S.list === $('cands-list') ? curItem() : null;
+    if (!li) return;
+    const id = Number(li.dataset.id);
+    if (startCheck(id)) return;
+    const cs = S.chk.get(id);
+    if (cs && [...cs.sites.values()].some(chkBusy)) { say('Already checking'); return; }
+    if (chkRetryable(id).length && startCheck(id, chkRetryable(id))) return;
+    say(S.sites.length < 2 ? 'Only one shop is selected' : 'Every shop is shown or checked for this row');
+  }
+  async function pumpChecks() {
+    if (S.chkRun) return;
+    const ctl = new AbortController(); S.chkCtl = ctl;
+    S.chkRun = true;
+    try {
+      while (S.chkQ.length && !ctl.signal.aborted) {
+        const job = S.chkQ.shift();
+        try { await runCheck(job, ctl); } catch (e) {
+          if (ctl.signal.aborted) return;
+          const cs = S.chk.get(job.id);
+          if (cs) for (const site of job.sites) if (chkBusy(cs.sites.get(site))) cs.sites.set(site, 'error');
+          renderCands();
+          say(e && e.message ? e.message : 'The check failed');
+        }
+      }
+    } finally {
+      if (S.chkCtl === ctl) { S.chkRun = false; S.chkCtl = null; }
+    }
+  }
+  // One shop's answer for a row: attach it (ok) or remember why not. -> true when a chip was added.
+  function chkApply(job, site, st, item) {
+    const cs = S.chk.get(job.id);
+    if (!cs || !chkBusy(cs.sites.get(site))) return false;
+    if (st === 'ok' && item && typeof item.price === 'number' && S.merger.attach(job.id, site, item)) cs.sites.set(site, 'ok');
+    else cs.sites.set(site, st === 'ok' ? 'not_found' : chkStatus(st));
+    renderCands();
+    return cs.sites.get(site) === 'ok';
+  }
+  async function chkFetch(path, params, ctl) {
+    let res;
+    try { res = await api(path, params, ctl.signal); } catch (e) {
+      if (!e.busy || ctl.signal.aborted) throw e;
+      await new Promise((r) => setTimeout(r, 1500)); // the per-client limit: one more try
+      res = await api(path, params, ctl.signal);
+    }
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(typeof body.error === 'string' ? body.error : 'The check failed.');
+    }
+    return res;
+  }
+  async function runCheck(job, ctl) {
+    const g = S.merger.view().find((r) => r.id === job.id);
+    const cs = S.chk.get(job.id);
+    if (!g || !cs) return;
+    const targets = job.sites.filter((site) => chkBusy(cs.sites.get(site)) && !g.shops.some((e) => e.site === site));
+    if (!targets.length) return;
+    const found = [];
+    const seen = new Set();
+    const code = g.ean.replace(/\D/g, '');
+    if (code && isCode(code)) {
+      const res = await chkFetch('/ui/api/compare', { code, sites: targets.join(',') }, ctl);
+      await readNdjson(res, (o) => {
+        if (!o.site || !targets.includes(o.site) || seen.has(o.site)) return;
+        seen.add(o.site);
+        const p = o.product || {};
+        const item = o.status === 'ok' ? { id: p.id || p.url || `${o.site}:${code}`, name: p.name, price: p.price, before: p.before, url: safeUrl(p.url), mpn: p.mpn, ean: p.ean || code, brand: p.brand } : null;
+        if (chkApply(job, o.site, o.status, item)) found.push(SHOP_NAME[o.site]);
+      });
+    } else if (g.models.length && g.mpn) {
+      const res = await chkFetch('/ui/api/search', { q: g.mpn, sites: targets.join(','), limit: '5' }, ctl);
+      await readNdjson(res, (o) => {
+        if (!o.site || !targets.includes(o.site) || seen.has(o.site)) return;
+        seen.add(o.site);
+        const hit = o.status === 'ok' ? (Array.isArray(o.items) ? o.items : []).find((it) => modelHit(g, it)) : null;
+        if (chkApply(job, o.site, o.status === 'ok' ? (hit ? 'ok' : 'not_found') : o.status, hit)) found.push(SHOP_NAME[o.site]);
+      });
+    } else {
+      for (const site of targets) chkApply(job, site, 'no_model', null);
+      say('No EAN or model number to look up');
+      return;
+    }
+    // a shop the stream never answered
+    for (const site of targets) if (!seen.has(site)) chkApply(job, site, 'error', null);
+    const left = targets.filter((x) => S.chk.get(job.id).sites.get(x) !== 'ok').map((x) => SHOP_NAME[x]);
+    say(`${found.length ? `Found at ${found.join(', ')}` : 'Nothing found'}${left.length ? `. Not at ${left.join(', ')}` : ''}`);
+  }
+  // The model-number rule: the hit's own model number, normalised like the merge does, is one of the row's, and the two do
+  // not carry different EANs. Name-only similarity never counts.
+  function modelHit(g, it) {
+    if (!it || typeof it.price !== 'number' || !it.id) return false;
+    const m = PriceMerge.normModel(it.mpn);
+    if (!m || !g.models.includes(m)) return false;
+    const a = PriceMerge.gtin14(it.ean); const b = PriceMerge.gtin14(g.ean);
+    return !(a && b && a !== b);
   }
   // ---- series: the sizes of one TV or monitor series in one row ----
   const serSize = (u) => (S.serSel.has(u.key) && u.sizes.includes(S.serSel.get(u.key)) ? S.serSel.get(u.key) : PriceSeries.defaultSize(u.sizes));
@@ -669,11 +851,7 @@
       b.title = `Compare ${m.size}" in every shop`;
       b.append(el('span', 'ss', `${m.size}"`), el('span', 'sm', r.mpn || r.name));
       const chips = el('span', 'shopchips');
-      for (const e of r.shops) {
-        const c = el('span', 'shopchip');
-        c.append(el('span', `chip-name s-${e.site}`, SHOP_NAME[e.site]), el('span', 'chip-price', money(e.price)));
-        chips.append(c);
-      }
+      for (const e of r.shops) chips.append(shopChip(e));
       b.append(chips, el('span', 'sp', money(r.price)));
       li.append(b);
       ul.append(li);
@@ -862,7 +1040,11 @@
       const an = S.analysed.get(g.id);
       const open = S.openV.has(g.id);
       const sig = candSig(g, an, open) + (g.series ? seriesSig(g.series) : '');
-      if (li.dataset.sig !== sig) { fillCand(li, g, an, open); li.dataset.sig = sig; }
+      if (li.dataset.sig !== sig) {
+        const inner = act && act !== li && li.contains(act);
+        fillCand(li, g, an, open); li.dataset.sig = sig;
+        if (inner) li.focus({ preventScroll: true }); // the button that had the focus was replaced
+      }
       want.push(li);
     }
     // a row that joined a series (or left it when Group sizes went off) is no longer wanted
@@ -931,6 +1113,7 @@
     S.merger = PriceMerge.createMerger();
     S.shopState = new Map(S.sites.map((s) => [s, { state: 'wait', more: false, n: 0 }]));
     S.candLi = new Map(); S.offset = 0; S.navigated = false;
+    resetChecks();
     $('cands-list').replaceChildren();
     $('results').hidden = true; $('recent').hidden = true; $('cands').hidden = false;
     $('cands-h').textContent = `${S.qout ? 'Outlet copies' : 'Matches'} in ${S.sites.length > 1 ? 'all shops' : SHOP_NAME[S.sites[0]]}`;
@@ -1787,6 +1970,13 @@
     const sub = e.target.closest('.subrow');
     if (sub) { S.serSel.set(li.dataset.lk, Number(sub.dataset.size)); chooseGroup(Number(sub.dataset.rid)); return; }
     if (e.target.closest('.ochip')) { openOutlet(Number(li.dataset.id), li); return; }
+    const cb = e.target.closest('.chkbtn, .chkretry');
+    if (cb) {
+      const id = Number(li.dataset.id);
+      if (cb.classList.contains('chkretry')) startCheck(id, chkRetryable(id));
+      else if (cb.getAttribute('aria-disabled') !== 'true') startCheck(id);
+      return;
+    }
     if (e.target.closest('.vchip')) {
       const id = Number(li.dataset.id);
       if (S.openV.has(id)) S.openV.delete(id); else S.openV.add(id);
@@ -1899,6 +2089,7 @@
       case 'l': if (!$('cands').hidden && !$('more').hidden) { e.preventDefault(); loadMore(); } break;
       case 'c': { const li = curItem(); if (li && li.dataset.price) { e.preventDefault(); copy(li.dataset.price, `price ${li.dataset.price}`); } break; }
       case 'v': if (S.list === $('cands-list')) { e.preventDefault(); toggleBreak(); } break;
+      case 's': if (S.list === $('cands-list') && curItem()) { e.preventDefault(); checkCurrent(); } break;
       case 'u': if (S.list === $('cands-list') && curItem()) { e.preventDefault(); openOutlet(Number(curItem().dataset.id), curItem()); } break;
       case 'Backspace': if (!$('results').hidden) { e.preventDefault(); goBack(); } break;
       case 'e': copyCode(e); break;

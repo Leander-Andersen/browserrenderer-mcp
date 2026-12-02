@@ -133,3 +133,27 @@ test('shop colours: the row bars are visible (3:1) against the page in light mod
   // komplett yellow is not 3:1 on white: its bar always sits next to an ink line and the name chip carries the colour
   assert.ok(css.includes('inset 10px 0 0 var(--line)'));
 });
+
+// ---- attach: a shop's answer looked up afterwards ("Check other shops") ----
+
+test('attach: adds a shop to an existing row, ranks it far down, refuses a second entry of the shop, and lists the models of the row', () => {
+  const m = createMerger();
+  m.add('power', [it('p1', 'Ninja Dual Zone ON400EU', 1799, 1, { mpn: 'ON400EU' })]);
+  m.add('proshop', [it('s1', 'Ninja Dual Zone ON400EU', 1699, 2, { mpn: 'ON400EU' })]);
+  m.add('komplett', [it('k9', 'Other thing', 10, 1)]);
+  const row = () => m.view().find((r) => r.shops.some((e) => e.site === 'power'));
+  const r0 = row();
+  assert.deepEqual([r0.shops.length, r0.price, r0.models, r0.ean], [2, 1699, ['ON400EU'], '']);
+  const score0 = r0.score;
+  assert.equal(m.attach(r0.id, 'komplett', it('k1', 'Ninja ON400EU airfryer with a longer name', 1349, 1, { mpn: 'on400eu/01', ean: '622356240000', brand: 'Ninja' })), true);
+  const r1 = row();
+  assert.deepEqual([r1.shops.map((e) => e.site), r1.price, r1.cheapest, r1.name, r1.ean], [['komplett', 'proshop', 'power'], 1349, 'komplett', 'Ninja Dual Zone ON400EU', '622356240000']);
+  assert.equal(r1.shops[0].checked, true);
+  assert.ok(r1.score > score0 && r1.score < score0 + 0.011, 'it adds almost nothing to the rank');
+  assert.equal(m.attach(r0.id, 'komplett', it('k2', 'x', 1, 1)), false, 'one entry per shop');
+  assert.equal(m.attach(r0.id, 'elkjop', { id: 'e1', name: 'no price', price: null }), false);
+  assert.equal(m.attach(99999, 'elkjop', it('e2', 'x', 5, 1)), false, 'unknown row');
+  // the shop's own later page lists the same product: no second row, and nothing changes
+  assert.equal(m.add('komplett', [it('k1', 'Ninja ON400EU airfryer with a longer name', 1349, 14, { mpn: 'ON400EU/01', ean: '622356240000' })]), false);
+  assert.equal(m.view().length, 2);
+});
