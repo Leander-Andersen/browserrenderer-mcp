@@ -205,6 +205,9 @@ test('the page serves merge.js with a content hash next to app.js, and keeps CSP
     const html = await (await h.get('/')).text();
     assert.match(html, /<script src="\/ui\/merge\.js\?v=[0-9a-f]{12}" defer>/);
     assert.match(html, /<script src="\/ui\/app\.js\?v=[0-9a-f]{12}" defer>/);
+    // every script and stylesheet the page loads carries a content hash, new ones included
+    for (const src of html.match(/(?:src|href)="\/ui\/[^"]+\.(?:js|css)[^"]*"/g)) assert.match(src, /\?v=[0-9a-f]{12}"$/, src);
+    assert.match(html, /\/ui\/barcode\.js\?v=[0-9a-f]{12}/);
     assert.ok(html.indexOf('merge.js') < html.indexOf('app.js'), 'merge.js loads first');
     assert.match(html, /<option value="all">All shops<\/option>\s*<option value="elkjop">/);
     const m = await h.get('/ui/merge.js');
