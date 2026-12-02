@@ -24,6 +24,7 @@ const STATIC = {
   '/ui/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/ui/merge.js': ['merge.js', 'text/javascript; charset=utf-8'],
   '/ui/value.js': ['value.js', 'text/javascript; charset=utf-8'],
+  '/ui/barcode.js': ['barcode.js', 'text/javascript; charset=utf-8'],
   '/ui/series.js': ['series.js', 'text/javascript; charset=utf-8'],
   '/ui/app.css': ['app.css', 'text/css; charset=utf-8'],
   '/ui/icon.svg': ['icon.svg', 'image/svg+xml'],

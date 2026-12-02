@@ -169,7 +169,7 @@ test('Fast Elkjøp: hidden when the server does not allow it; with it, Alt+E tog
   await withPage({ elkDirect: false }, async (page, up) => {
     assert.equal(await page.$eval('#fast-field', (e) => e.hidden), true);
     await page.keyboard.press('Alt+KeyE');
-    assert.equal(await page.$eval('#fast', (e) => e.checked), false, 'Alt+E does nothing when it is not offered');
+    assert.equal(await page.evaluate(() => localStorage.getItem('fast')), null, 'Alt+E does nothing when it is not offered');
     await page.fill('#q', 'airfryer'); await page.press('#q', 'Enter');
     await page.waitForSelector('#cands-list > li');
     assert.ok(up.calls.every((c) => c.elkDirect === undefined));
@@ -177,18 +177,34 @@ test('Fast Elkjøp: hidden when the server does not allow it; with it, Alt+E tog
   await withPage({ elkDirect: true }, async (page, up) => {
     assert.equal(await page.$eval('#fast-field', (e) => e.hidden), false);
     assert.equal(await page.$eval('#fast-field .checkbox span', (e) => e.textContent), 'Fast Elkjøp');
-    await page.keyboard.press('Alt+KeyE');
-    assert.equal(await page.$eval('#fast', (e) => e.checked), true);
-    assert.equal(await page.evaluate(() => localStorage.getItem('fast')), '1');
+    assert.equal(await page.$eval('#fast', (e) => e.checked), true, 'on by default');
+    assert.equal(await page.evaluate(() => localStorage.getItem('fast')), null, 'nothing stored until the user chooses');
     await page.fill('#q', 'airfryer'); await page.press('#q', 'Enter');
     await page.waitForSelector('#cands-list > li');
-    assert.ok(up.calls.some((c) => c.sites[0] === 'elkjop' && c.elkDirect === true));
+    assert.ok(up.calls.some((c) => c.sites[0] === 'elkjop' && c.elkDirect === true), 'sent without any click');
     assert.ok(up.calls.filter((c) => c.sites[0] !== 'elkjop').every((c) => c.elkDirect === undefined));
-    await page.reload();
+    assert.match(page.url(), /fast=1/);
+    await page.keyboard.press('Alt+KeyE');
+    assert.equal(await page.$eval('#fast', (e) => e.checked), false);
+    assert.equal(await page.evaluate(() => localStorage.getItem('fast')), '0');
+    await page.goto(page.url().split('?')[0]);
     await page.waitForSelector('#cat-tree [role="treeitem"]', { state: 'attached' });
-    assert.equal(await page.$eval('#fast', (e) => e.checked), true, 'remembered');
+    assert.equal(await page.$eval('#fast', (e) => e.checked), false, 'an explicit off is remembered');
+    // a shared link without fast follows the viewer (off here); one with fast=1 turns it on without storing it
+    await page.goto(page.url().split('?')[0] + '?q=airfryer');
+    await page.waitForSelector('#cands-list > li');
+    assert.equal(await page.$eval('#fast', (e) => e.checked), false);
+    await page.goto(page.url().split('?')[0] + '?q=airfryer&fast=1');
+    await page.waitForSelector('#cands-list > li');
+    assert.equal(await page.$eval('#fast', (e) => e.checked), true);
+    assert.equal(await page.evaluate(() => localStorage.getItem('fast')), '0', 'the link does not change the stored choice');
     await page.click('#fast');
     assert.equal(await page.evaluate(() => localStorage.getItem('fast')), '0');
+    await page.click('#fast');
+    assert.equal(await page.evaluate(() => localStorage.getItem('fast')), '1');
+    await page.goto(page.url().split('?')[0]);
+    await page.waitForSelector('#cat-tree [role="treeitem"]', { state: 'attached' });
+    assert.equal(await page.$eval('#fast', (e) => e.checked), true, 'an explicit on is remembered too');
     // the help overlay lists both shortcuts
     await page.keyboard.press('Escape');
     await page.keyboard.press('?');

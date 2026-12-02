@@ -11,6 +11,7 @@
 <script src="/ui/merge.js" defer></script>
 <script src="/ui/value.js" defer></script>
 <script src="/ui/series.js" defer></script>
+<script src="/ui/barcode.js" defer></script>
 <script src="/ui/app.js" defer></script>
 </head>
 <body>
@@ -139,6 +140,7 @@
       <div class="box b-code">
         <div class="box-head"><span class="cap" id="code-label">EAN-13</span><button type="button" class="copy" id="copy-code" aria-label="Copy code (e)" title="Copy code (e)">Copy <kbd>e</kbd></button></div>
         <div class="val big" id="code-val">&#8212;</div>
+        <div class="barcode" id="code-bars" hidden></div>
       </div>
       <div class="box b-model">
         <div class="box-head"><span class="cap">Model</span><button type="button" class="copy" id="copy-model" aria-label="Copy model (m)" title="Copy model (m)">Copy <kbd>m</kbd></button></div>
@@ -197,7 +199,7 @@
       <dt><kbd>Alt</kbd>+<kbd>S</kbd></dt><dd>Cycle the sort: best match, price, discount, value (also remembered for the next search). Every sort also has a button in the Sort bar right above the results, and the Price and Discount headings of a product sort its shops</dd>
       <dt><kbd>Alt</kbd>+<kbd>T</kbd></dt><dd>Cycle the code type</dd>
       <dt><kbd>Alt</kbd>+<kbd>P</kbd></dt><dd>Prisjakt on or off</dd>
-      <dt><kbd>Alt</kbd>+<kbd>E</kbd></dt><dd>Fast Elkjøp on or off (when the server allows it)</dd>
+      <dt><kbd>Alt</kbd>+<kbd>E</kbd></dt><dd>Fast Elkjøp on or off (when the server allows it; on until you turn it off)</dd>
       <dt><kbd>Alt</kbd>+<kbd>O</kbd></dt><dd>Outlet only on or off: used and demo units instead of new products (Komplett has none; Elkjøp needs Fast Elkjøp)</dd>
       <dt><kbd>↓</kbd> <kbd>↑</kbd> <kbd>j</kbd> <kbd>k</kbd></dt><dd>Move between rows or matches</dd>
       <dt><kbd>Enter</kbd> <kbd>o</kbd></dt><dd>Open the shop page, or choose the match</dd>
