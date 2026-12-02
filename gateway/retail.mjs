@@ -579,7 +579,7 @@ export function formatProduct(p, mode) {
 }
 
 const STATUS_TEXT = {
-  not_found: 'not found', no_category: 'not sold in this category', no_outlet: 'has no outlet or demo items', fast_only: 'outlet needs Fast Elkjøp', blocked: 'blocked by the site', timeout: 'timed out', error: 'error',
+  not_found: 'not found', no_category: 'not sold in this category', no_outlet: 'has no outlet or demo items', fast_only: 'needs Fast Elkjøp', blocked: 'blocked by the site', timeout: 'timed out', error: 'error',
 };
 const statusText = (s) => STATUS_TEXT[s.status] || s.status || 'error';
 
