@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { once } from 'node:events';
 import { createRequire } from 'node:module';
 import { createUi } from '../gateway/ui.mjs';
-import { checkMock, CATALOGUE } from './helpers/check-mock.mjs';
+import { checkMock, CATALOGUE, CHAIN_ITEM } from './helpers/check-mock.mjs';
 import { tvMock } from './helpers/tv-mock.mjs';
 
 let chromium = null;
@@ -134,7 +134,9 @@ test('Check: a model-number-only row asks the missing shops by model and accepts
     assert.deepEqual([b.price, b.from], [1349, 'Lowest at Komplett']);
     assert.match(b.note, /not at Elkjøp/, 'Elkjøp only had an accessory with the model in its name');
     const l = up.lookups();
-    assert.deepEqual(l.map((c) => [c.kind, c.value, c.limit, c.sites[0]]).sort(), [['query', 'ON400EU', 5, 'elkjop'], ['query', 'ON400EU', 5, 'komplett']]);
+    // Komplett's hit carried an EAN, so Elkjøp (not found by model) is asked once more by it
+    const bEan = CATALOGUE.find((x) => x.key === 'B').ean;
+    assert.deepEqual(l.map((c) => [c.kind, c.value, c.limit, c.sites[0]]).sort(), [['ean', bEan, undefined, 'elkjop'], ['query', 'ON400EU', 5, 'elkjop'], ['query', 'ON400EU', 5, 'komplett']]);
     // a hit with the same name but another model is not accepted either
     await page.click(`${rowSel(await idxOf(page, D))} .chkbtn`);
     await checked(page, D, /not at Komplett/);
@@ -276,5 +278,50 @@ test('Check: a new search drops the checks', { skip }, async () => {
     await search(page);
     const a = await row(page, A);
     assert.ok(a.btn && a.dashed.length === 0, 'fresh search, fresh row');
+  });
+});
+
+const H = /Tefal Easy Fry/;
+test('Check chain: a model hit teaches the EAN and the shops still missing are filled by it, one request at a time', { skip }, async () => {
+  const up = checkMock({ chain: true, lag: 80 });
+  await withPage(up, async (page, errors, h) => {
+    await search(page);
+    const h0 = await row(page, H);
+    assert.deepEqual(h0.chips, ['Power 1699kr'], 'only Power lists it');
+    await page.click(`${rowSel(await idxOf(page, H))} .chkbtn`);
+    await checked(page, H, /not at Elkjøp/);
+    const r = await row(page, H);
+    assert.ok(r.chips.includes('Komplett 1599kr'), JSON.stringify(r.chips));
+    assert.ok(r.chips.includes('Proshop 1549kr'), 'Proshop found by the EAN Komplett taught the row: ' + JSON.stringify(r.chips));
+    assert.deepEqual(r.dashed.sort(), ['Komplett', 'Proshop']);
+    assert.deepEqual([r.price, r.from], [1549, 'Lowest at Proshop']);
+    const l = up.lookups().map((c) => [c.kind, c.sites[0], c.kind === 'ean' ? c.g14 : c.value]);
+    const g14 = CHAIN_ITEM.ean.padStart(14, '0');
+    assert.deepEqual(l.filter((x) => x[0] === 'query').map((x) => x[1]).sort(), ['elkjop', 'komplett', 'proshop'], 'one model search per missing shop');
+    assert.deepEqual(l.filter((x) => x[0] === 'ean').map((x) => [x[1], x[2]]).sort(), [['elkjop', g14], ['proshop', g14]], 'the second step asks exactly the shops the model search did not find');
+    assert.ok(h.stat.max <= 1, `one API request at a time, saw ${h.stat.max}`);
+  });
+});
+
+test('Check chain: no second step when no EAN was learned or nothing is eligible', { skip }, async () => {
+  // Komplett and Elkjøp time out: no hit, no EAN; Proshop prints another model number, so nothing asks it by EAN either
+  const up = checkMock({ chain: true, fail: { komplett: 'timeout', elkjop: 'timeout' } });
+  await withPage(up, async (page) => {
+    await search(page);
+    await page.click(`${rowSel(await idxOf(page, H))} .chkbtn`);
+    await checked(page, H, /timed out at/);
+    const l = up.lookups();
+    assert.ok(l.every((c) => c.kind === 'query'), 'only the model searches: ' + JSON.stringify(l.map((c) => c.kind)));
+    assert.equal(l.length, 3);
+    const r = await row(page, H);
+    assert.ok(!r.chips.some((c) => /Proshop/.test(c)));
+  });
+  // D: Elkjøp is found by model (with an EAN), Komplett timed out, which is not "not found": nothing is left to chain
+  const up2 = checkMock({ fail: { komplett: 'timeout' } });
+  await withPage(up2, async (page) => {
+    await search(page);
+    await page.click(`${rowSel(await idxOf(page, D))} .chkbtn`);
+    await checked(page, D, /timed out at Komplett/);
+    assert.ok(up2.lookups().every((c) => c.kind === 'query'), 'no EAN step for a timed-out shop');
   });
 });

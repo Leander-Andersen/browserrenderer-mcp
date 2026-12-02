@@ -158,6 +158,10 @@ rows. Nothing runs by itself. A click looks the product up at exactly the missin
   upper case, cut at "/" so a region suffix is ignored (`NA352/00` is `NA352`), letters and digits only, at least 4
   characters), equals one of the model numbers the row's shops gave, and it does not carry an EAN that differs from the row's. A name that merely looks alike never counts; no match
   is "not at <shop>". A row with neither EAN nor model number says so.
+- **Chain**: when a model-number hit (Komplett and Elkjøp hits carry an EAN) teaches the row a valid EAN and shops are still missing
+  afterwards (typically Power and Proshop), a second step `/ui/api/compare?code=<that ean>&sites=<still missing>` runs through the same
+  queue (so still one request at a time) and attaches what it finds. The learned EAN becomes the row's EAN (the product view and open use it). A hit whose EAN
+  conflicts with the row's is still refused, and there is no second step when nothing is missing or no EAN was learned.
 
 The answers stream into the row through `merger.attach(rowId, site, item)`: the chip appears (dashed, with a check mark,
 tooltip "looked up afterwards"), Lowest at, the price and the sort follow the new figures, and the shop's later pages of
@@ -216,6 +220,10 @@ about 0.5-1.1 s per call against 3-9 s for loading the page (20 s for a few quer
 loading the page; the result carries `via: api`. When the setting is `off` the box is hidden and the direct path is
 never used, whatever the request says.
 
+In the compare page the Fast Elkjøp box is **on by default** when the server allows the direct path and the user has no stored
+choice; turning it off (box or Alt+E) is remembered and respected. In list-search links `fast=1` and `fast=0` are written when
+the box is shown, and a link without `fast` follows the viewer's own setting (so an older shared link means "as you have it").
+
 ### Event log
 
 The gateway writes one JSON line per shop per call to `<BRMCP_GATEWAY_DATA_DIR>/events/retail-YYYY-MM-DD.jsonl`
@@ -239,7 +247,7 @@ one of up to 5 matches). Each shop fills in as it answers. It is fully keyboard-
 (press `?` for the shortcuts), but nothing is keyboard only: every shortcut has a visible control (the Shortcuts button,
 History for earlier searches, Copy buttons for the code, the model and each shop row's price, Load more, Back, the
 shop / code type / Prisjakt / Fast Elkjøp controls, the Sort bar above the results, the Brand list with Clear, Show all and its filter box, Group sizes and the size chips and Sizes button of a series row, and clickable Price and Discount headings on the shop table),
-with the shortcut in its tooltip. It can scan a barcode with the camera where the browser has
+with the shortcut in its tooltip. The product view draws a scannable barcode (inline SVG, black on white, also in dark mode) under the code box: EAN-13, UPC-A, EAN-8, or ITF-14 for a GTIN-14, following the code type selector; nothing is drawn without a valid code. It can scan a barcode with the camera where the browser has
 `BarcodeDetector`. It reuses the `product_lookup` / `product_compare` code, so nothing about
 the shops is duplicated.
 

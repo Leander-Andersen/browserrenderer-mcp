@@ -27,6 +27,11 @@ export const CATALOGUE = [
   { key: 'G', brand: 'Cosori', name: 'Cosori Premium 5.5 Litre airfryer CP-500', ean: withCheck('085427201001'), models: { all: 'CP500' },
     sells: { elkjop: 1300, komplett: 1290, proshop: 1235, power: 1310 }, listed: { elkjop: 1, komplett: 1, proshop: 1, power: 1 } },
 ];
+// Only with checkMock({ chain: true }): listed by Power alone. Komplett finds it by model and prints its EAN; Proshop prints another
+// model number (so a model search misses it) and carries no EAN in search, so only a second step by the EAN learned at Komplett reaches it.
+export const CHAIN_ITEM = { key: 'H', brand: 'Tefal', name: 'Tefal Easy Fry XXL airfryer', ean: withCheck('301528901001'), models: { all: 'EY801D15', proshop: 'EY801D' },
+  sells: { power: 1699, komplett: 1599, proshop: 1549, elkjop: null }, listed: { power: 1 } };
+const ALL = [...CATALOGUE, CHAIN_ITEM];
 // Decoys found by a model-number search: the model in the name only, or another model with the same name.
 const DECOYS = [
   { id: '8101', match: 'on400eu', name: 'Tilbehør til Ninja ON400EU airfryer', mpn: 'ACC400', sites: { komplett: 99, elkjop: 120 } },
@@ -34,7 +39,7 @@ const DECOYS = [
 ];
 
 const money = (v) => (Array.isArray(v) ? v[0] : v);
-const idOf = (p, site) => String(200000 + CATALOGUE.indexOf(p) * 11 + Object.keys(DOM).indexOf(site));
+const idOf = (p, site) => String(200000 + ALL.indexOf(p) * 11 + Object.keys(DOM).indexOf(site));
 const mpnOf = (p, site) => p.models[site] || p.models.all;
 
 function listItem(site, p) {
@@ -62,8 +67,9 @@ function detail(site, p) {
   return { id, url, ld, dyn: null };
 }
 
-export function checkMock({ lag = 0, fail = {}, total = 1 } = {}) {
+export function checkMock({ lag = 0, fail = {}, total = 1, chain = false } = {}) {
   const calls = [];
+  const CAT = chain ? ALL : CATALOGUE;
   const mock = {
     calls, fail, lag, active: 0, maxActive: 0,
     lookups: () => calls.filter((c) => c.kind === 'ean' || (c.kind === 'query' && c.limit === 5)),
@@ -79,18 +85,18 @@ export function checkMock({ lag = 0, fail = {}, total = 1 } = {}) {
         if (mock.fail[site]) return text({ status: mock.fail[site], ms: 1 });
       }
       if (P.kind === 'ean') {
-        const p = CATALOGUE.find((x) => x.sells[site] && P.g14 === x.ean.padStart(14, '0'));
+        const p = CAT.find((x) => x.sells[site] && P.g14 === x.ean.padStart(14, '0'));
         return text(p ? { status: 'ok', ms: 1, detail: detail(site, p) } : { status: 'not_found', ms: 1 });
       }
       if (generic) {
-        const own = CATALOGUE.filter((p) => p.listed[site]);
+        const own = CAT.filter((p) => p.listed[site]);
         const items = own.slice(P.offset, P.offset + P.limit).map((p) => listItem(site, p));
         return text({ status: 'ok', ms: 1, items, more: P.offset + P.limit < Math.min(own.length, total * P.limit) });
       }
       const v = String(P.value).toLowerCase();
       const items = [];
       for (const d of DECOYS) if (d.sites[site] && v.includes(d.match)) items.push(decoyItem(site, d));
-      for (const p of CATALOGUE) if (p.sells[site] && !p.listed[site] && `${p.name} ${mpnOf(p, site)}`.toLowerCase().includes(v)) items.push(listItem(site, p));
+      for (const p of CAT) if (p.sells[site] && !p.listed[site] && `${p.name} ${mpnOf(p, site)}`.toLowerCase().includes(v)) items.push(listItem(site, p));
       return text(items.length ? { status: 'ok', ms: 1, items: items.slice(0, P.limit), more: false } : { status: 'not_found', ms: 1 });
     },
   };

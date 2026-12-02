@@ -115,7 +115,7 @@
     shop: store.get('shopsel') && SHOP_NAME[store.get('shopsel')] ? store.get('shopsel') : 'all',
     ctype: CTYPES.includes(store.get('ctype')) ? store.get('ctype') : 'auto',
     pj: store.get('pj') === '1',
-    fast: store.get('fast') === '1', // the user's wish; only sent when the server allows it (fastOk)
+    fast: store.get('fast') !== '0', // the user's wish (on unless they turned it off); only sent when the server allows it (fastOk)
     out: store.get('out') === '1', // outlet only (the user's wish)
     qout: false, pageSize: PAGE, // outlet only / window of the running search
     ocopies: [], ostate: new Map(), octl: null, ofrom: null, ocur: -1, orow: null, // the outlet panel
@@ -405,8 +405,9 @@
       const f = formatCode(S.digits, S.ctype);
       $('code-label').textContent = f.label;
       $('code-val').textContent = f.text;
+      Barcode.render($('code-bars'), f.text, f.label);
       $('prod-foot').textContent = f.note;
-    }
+    } else Barcode.render($('code-bars'), '', '');
     const best = bestPool();
     const pj = pjCheaper(best);
     const ours = best.length ? best.map((r) => SHOP_NAME[r.result.site] || r.result.site).join(', ') : '';
@@ -637,7 +638,7 @@
   // ---- Check other shops: look a row's product up at the shops whose own search did not list it ----
   // A shop's search lists only its own top results, so a product it ranks lower has no chip on the row. The button looks the
   // product up there: by the row's EAN/GTIN when a shop gave one (/ui/api/compare, which also tries the other spellings of the
-  // code), else by the model number (/ui/api/search?q=<model>, limit 5), and then only a hit whose normalised model number
+  // code), else by the model number (/ui/api/search?q=<model>, limit 5; a hit that carries a valid EAN teaches the row that EAN, and the shops still missing are then asked once more by it, /ui/api/compare), and then only a hit whose normalised model number
   // (PriceMerge.normModel, the one the merge uses) equals one of the model numbers the row's shops gave counts: a name alone never
   // does, and a hit with another EAN than the row's is refused. The answers fill in as they stream (merger.attach), one request
   // at a time (the server allows two at once per client and the list, an open product or the outlet panel may hold one).
@@ -772,23 +773,39 @@
     const found = [];
     const seen = new Set();
     const code = g.ean.replace(/\D/g, '');
-    if (code && isCode(code)) {
-      const res = await chkFetch('/ui/api/compare', { code, sites: targets.join(',') }, ctl);
+    // One /ui/api/compare step for the given shops (a code the row has, or one a model hit taught us).
+    const byCode = async (c, sites) => {
+      const res = await chkFetch('/ui/api/compare', { code: c, sites: sites.join(',') }, ctl);
       await readNdjson(res, (o) => {
-        if (!o.site || !targets.includes(o.site) || seen.has(o.site)) return;
+        if (!o.site || !sites.includes(o.site) || seen.has(o.site)) return;
         seen.add(o.site);
         const p = o.product || {};
-        const item = o.status === 'ok' ? { id: p.id || p.url || `${o.site}:${code}`, name: p.name, price: p.price, before: p.before, url: safeUrl(p.url), mpn: p.mpn, ean: p.ean || code, brand: p.brand } : null;
+        const item = o.status === 'ok' ? { id: p.id || p.url || `${o.site}:${c}`, name: p.name, price: p.price, before: p.before, url: safeUrl(p.url), mpn: p.mpn, ean: p.ean || c, brand: p.brand } : null;
         if (chkApply(job, o.site, o.status, item)) found.push(SHOP_NAME[o.site]);
       });
+    };
+    if (code && isCode(code)) {
+      await byCode(code, targets);
     } else if (g.models.length && g.mpn) {
+      let learned = '';
       const res = await chkFetch('/ui/api/search', { q: g.mpn, sites: targets.join(','), limit: '5' }, ctl);
       await readNdjson(res, (o) => {
         if (!o.site || !targets.includes(o.site) || seen.has(o.site)) return;
         seen.add(o.site);
         const hit = o.status === 'ok' ? (Array.isArray(o.items) ? o.items : []).find((it) => modelHit(g, it)) : null;
-        if (chkApply(job, o.site, o.status === 'ok' ? (hit ? 'ok' : 'not_found') : o.status, hit)) found.push(SHOP_NAME[o.site]);
+        if (chkApply(job, o.site, o.status === 'ok' ? (hit ? 'ok' : 'not_found') : o.status, hit)) {
+          found.push(SHOP_NAME[o.site]);
+          const e = String((hit && hit.ean) || '').replace(/\D/g, '');
+          if (!learned && e && isCode(e)) learned = e; // the attached entry carries it, so the row's EAN (product view, open) is now this one
+        }
       });
+      // Chain: shops whose search carries no EAN (Power, Proshop) are asked again by the EAN a model hit gave.
+      const rest = targets.filter((x) => S.chk.get(job.id).sites.get(x) === 'not_found');
+      if (learned && rest.length && !ctl.signal.aborted) {
+        for (const site of rest) { S.chk.get(job.id).sites.set(site, 'run'); seen.delete(site); }
+        renderCands();
+        await byCode(learned, rest);
+      }
     } else {
       for (const site of targets) chkApply(job, site, 'no_model', null);
       say('No EAN or model number to look up');
@@ -1175,7 +1192,7 @@
       if (lq.brand && lq.brand.length) p.set('brand', lq.brand.join(','));
       if (lq.sort && lq.sort !== 'best') p.set('sort', lq.sort);
       if (lq.pj) p.set('pj', '1');
-      if (lq.fast) p.set('fast', '1');
+      if (lq.fast === true) p.set('fast', '1'); else if (lq.fast === false) p.set('fast', '0'); // no param: the viewer's own setting
       if (lq.out) p.set('out', '1');
       if (lq.grp === false) p.set('grp', '0');
       search = `?${p}`;
@@ -1203,7 +1220,7 @@
       lq: text.trim() ? {
         q: text, shop: shop && SHOP_NAME[shop] ? shop : 'all', cat: (p.get('cat') || '').split(',').filter(Boolean),
         brand: (p.get('brand') || '').split(',').map((x) => x.trim()).filter(brandOk).slice(0, BRAND_MAX),
-        sort: SORT_IDS.includes(p.get('sort')) ? p.get('sort') : 'best', pj: p.get('pj') === '1', fast: p.get('fast') === '1', out: p.get('out') === '1', grp: p.get('grp') !== '0',
+        sort: SORT_IDS.includes(p.get('sort')) ? p.get('sort') : 'best', pj: p.get('pj') === '1', fast: p.get('fast') === '1' ? true : p.get('fast') === '0' ? false : null, out: p.get('out') === '1', grp: p.get('grp') !== '0',
       } : null,
     };
   }
@@ -1216,7 +1233,7 @@
     S.bsel = [...(lq.brand || [])]; renderBrands();
     S.sort = lq.sort; updateSortUi();
     S.pj = lq.pj; pjBox.checked = lq.pj;
-    if (S.fastOk) { S.fast = lq.fast; fastBox.checked = lq.fast; }
+    if (S.fastOk && lq.fast !== null) { S.fast = lq.fast; fastBox.checked = lq.fast; }
     S.out = lq.out === true; outBox.checked = S.out;
     S.grp = lq.grp !== false; updateGrpUi();
   }
@@ -1336,7 +1353,7 @@
     resetView();
     if (d.kind === 'error') { note(d.message, true); q.focus(); return; }
     remember(text.trim());
-    S.lq = { q: text.trim(), shop: S.shop, cat: [...S.sel].filter((id) => S.cats.has(id)), brand: S.bsel.filter(brandOk).slice(0, BRAND_MAX), sort: S.sort, pj: S.pj, fast: S.fastOk && S.fast, out: S.out, grp: S.grp };
+    S.lq = { q: text.trim(), shop: S.shop, cat: [...S.sel].filter((id) => S.cats.has(id)), brand: S.bsel.filter(brandOk).slice(0, BRAND_MAX), sort: S.sort, pj: S.pj, fast: S.fastOk ? S.fast : null, out: S.out, grp: S.grp };
     if (opts.push === false) navReplace(S.lq); else navPush(S.lq);
     const ctl = new AbortController(); S.ctl = ctl;
     q.blur();
