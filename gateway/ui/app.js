@@ -961,7 +961,7 @@
     if (!rows.length) {
       const states = [...S.shopState.values()].map((x) => x.state);
       $('cands').hidden = true;
-      note(states.every((x) => x === 'no_category') ? 'No selected shop sells that category.' : states.every((x) => x === 'no_category' || x === 'no_outlet' || x === 'fast_only') ? 'No selected shop can list outlet items here (Komplett has none; Elkjøp needs Fast Elkjøp).' : S.qout && states.every((x) => x === 'not_found' || x === 'no_outlet' || x === 'fast_only') ? 'No outlet or demo items found.' : states.every((x) => x === 'blocked') ? 'The shops blocked the request.' : states.every((x) => x === 'timeout') ? 'The shops did not answer in time.' : states.some((x) => x === 'error') && !states.some((x) => x === 'not_found') ? 'The search failed.' : 'Nothing found.', true);
+      note(states.every((x) => x === 'no_category') ? 'No selected shop sells that category.' : states.every((x) => x === 'no_category' || x === 'no_outlet' || x === 'fast_only') ? (S.qout ? 'No selected shop can list outlet items here (Komplett has none; Elkjøp needs Fast Elkjøp).' : 'No selected shop can search this (Elkjøp needs Fast Elkjøp for a brand filter).') : S.qout && states.every((x) => x === 'not_found' || x === 'no_outlet' || x === 'fast_only') ? 'No outlet or demo items found.' : states.every((x) => x === 'blocked') ? 'The shops blocked the request.' : states.every((x) => x === 'timeout') ? 'The shops did not answer in time.' : states.some((x) => x === 'error') && !states.some((x) => x === 'not_found') ? 'The search failed.' : 'Nothing found.', true);
       q.focus();
       return;
     }

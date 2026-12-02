@@ -108,7 +108,7 @@ How each shop is filtered (all verified live, brand names match case-insensitive
 | Komplett | the shop's own: `&produsent=Samsung,TCL` on the search and on category pages | the `manufacturer` facet of `preloadedSearchResult`, complete while filtered |
 | Proshop | the shop's own, ONE brand per request: `&b=samsung` (lower case, spaces as `-`: `audio-pro`); several brands are separate request series merged by rank like categories; an unknown brand answers 404 = nothing found | none on the pages; the page counts the loaded items |
 | Elkjøp, Fast Elkjøp | Algolia `facetFilters` `["brand:Samsung","brand:TCL"]` ANDed with the category filter; a second request in the same call reads the unfiltered `brand` facet; a query the shop redirects to a category page ("tv") is asked again with `enableRules:false` | the `brand` facet |
-| Elkjøp, page path | no brand filter found on the search page: the first two result pages are read and kept by the product data's brand (name prefix when it has none); the line says "brand matched by name" (`brandBy: "name"`), it is slower (about 14 s) and cannot list brands | none |
+| Elkjøp, page path | not used: a brand search needs Fast Elkjøp, and without it Elkjøp answers "needs Fast Elkjøp" (`fast_only`) without being asked. (The page code can still match brands by name, about 14 s, but the page no longer uses it.) | none |
 
 A selected brand that finds nothing at all in the search is unchecked and the search repeated once without it (with a
 note). The cache key and the event log (`brand`) include the brand selection.

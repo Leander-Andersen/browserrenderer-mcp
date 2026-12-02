@@ -205,11 +205,11 @@ export function createUi({ ui, upstream, log, elkDirect = false, events = null, 
     const brand = (v.value.brands || []).join(',');
     const bkey = brandCacheKey(v.value.brands);
     const keyOf = (site) => `search:${site}:${norm}:${offset}:${limit}:${category}:${sort}${outlet ? ':o' : ''}${bkey ? `:b=${bkey}` : ''}${site === 'elkjop' ? dkey(direct) : ''}`;
-    // A shop without a category of that kind is not asked at all; nor is one that has no outlet items (Komplett), or
-    // whose outlet records only the direct Elkjøp path can read.
+    // A shop without a category of that kind is not asked at all; nor is one that has no outlet items (Komplett), nor
+    // Elkjøp without its direct path when the search needs it (outlet records, a brand filter).
     const none = categories.length ? sites.filter((s) => !categorySpecs(categories, s).length) : [];
-    const skipOut = outlet ? sites.filter((s) => (s === 'komplett' || (s === 'elkjop' && !direct)) && !none.includes(s)) : [];
-    const skipStatus = (s) => (none.includes(s) ? 'no_category' : s === 'komplett' ? 'no_outlet' : 'fast_only');
+    const skipOut = sites.filter((s) => !none.includes(s) && ((outlet && s === 'komplett') || (s === 'elkjop' && !direct && (outlet || bkey))));
+    const skipStatus = (s) => (none.includes(s) ? 'no_category' : s === 'komplett' && outlet ? 'no_outlet' : 'fast_only');
     const hit = new Map(sites.map((s) => [s, none.includes(s) || skipOut.includes(s) ? { site: s, status: skipStatus(s) } : cacheGet(keyOf(s))]));
     const reqId = rid();
     if (events) for (const x of [...none, ...skipOut]) events.write({ endpoint: 'ui-search', rid: reqId, site: x, status: skipStatus(x), ms: 0, q: query.slice(0, 200), cat: category, ...(brand ? { brand } : {}), ...(outlet ? { out: true } : {}) });

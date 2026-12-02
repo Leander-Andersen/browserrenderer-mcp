@@ -134,7 +134,8 @@ test('Brand list: lists the brands of the results with counts; a check searches 
     await page.waitForFunction(() => document.querySelector('#brand-line') && !document.querySelector('#brand-line').hidden && document.querySelectorAll('#cands-list > li').length > 0 && document.querySelector('#more-label').textContent !== 'Searching');
     assert.equal(reqs[reqs.length - 1], 'Philips,Ninja');
     assert.equal(await page.$eval('#brand-line', (l) => l.textContent), 'Filtered: Philips, Ninja');
-    assert.deepEqual([...new Set(up.calls.slice(-4).map((c) => c.brands.join(',')))], ['Philips,Ninja']);
+    assert.deepEqual([...new Set(up.calls.slice(-3).map((c) => c.brands.join(',')))], ['Philips,Ninja'], 'three shops asked; Elkjøp needs Fast Elkjøp for a brand filter');
+    assert.match(await page.$eval('#cands', (c) => c.textContent), /needs Fast Elkjøp/);
     const meta = await page.$$eval('#cands-list .meta', (n) => n.map((x) => x.textContent));
     assert.ok(meta.length > 0 && meta.every((m) => /Philips|Ninja/.test(m)), `every row is one of the brands: ${meta}`);
     assert.deepEqual(await checked(page), ['Philips', 'Ninja']);

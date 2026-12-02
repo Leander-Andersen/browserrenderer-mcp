@@ -346,11 +346,11 @@ test('/ui/api/search brand=: validated, sent to every shop, cached per selection
     const r = await h.get('/ui/api/search?q=tv&sites=power,elkjop&brand=Samsung,LG%20Electronics');
     assert.equal(r.status, 200);
     const ls = await lines(r);
-    assert.deepEqual(up.calls.map((c) => c.brands), [['Samsung', 'LG'], ['Samsung', 'LG']]);
+    assert.deepEqual(up.calls.map((c) => c.brands), [['Samsung', 'LG']], 'Elkjøp is not asked: a brand search needs Fast Elkjøp');
     const power = ls.find((l) => l.site === 'power');
     assert.equal(power.items[0].brand, 'Samsung');
     assert.deepEqual(power.brands, [['Samsung', 3], ['LG', 2]]);
-    assert.equal(ls.find((l) => l.site === 'elkjop').brandBy, 'name');
+    assert.equal(ls.find((l) => l.site === 'elkjop').status, 'fast_only');
     assert.ok(ls.some((l) => l.done));
     assert.ok(evs.length === 0 || evs.every((e) => e.brand === 'Samsung,LG' || e.brand === undefined));
     // same selection, other order and spelling: cached (no new browser calls)
@@ -359,10 +359,10 @@ test('/ui/api/search brand=: validated, sent to every shop, cached per selection
     assert.equal(up.calls.length, n, 'cache hit');
     // other selection or none: a new run
     await lines(await h.get('/ui/api/search?q=tv&sites=power,elkjop&brand=Samsung'));
-    assert.equal(up.calls.length, n + 2);
+    assert.equal(up.calls.length, n + 1);
     await lines(await h.get('/ui/api/search?q=tv&sites=power,elkjop'));
-    assert.equal(up.calls.length, n + 4);
-    assert.equal(up.calls[n + 3].brands, undefined, 'no brand parameter without a selection');
+    assert.equal(up.calls.length, n + 3, 'without a brand Elkjøp is asked again');
+    assert.ok(up.calls.slice(n + 1).every((c) => c.brands === undefined), 'no brand parameter without a selection');
   } finally { h.close(); }
 });
 
