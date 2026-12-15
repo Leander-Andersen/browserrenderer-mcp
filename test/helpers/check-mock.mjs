@@ -31,6 +31,13 @@ export const CATALOGUE = [
 // model number (so a model search misses it) and carries no EAN in search, so only a second step by the EAN learned at Komplett reaches it.
 export const CHAIN_ITEM = { key: 'H', brand: 'Tefal', name: 'Tefal Easy Fry XXL airfryer', ean: withCheck('301528901001'), models: { all: 'EY801D15', proshop: 'EY801D' },
   sells: { power: 1699, komplett: 1599, proshop: 1549, elkjop: null }, listed: { power: 1 } };
+// Only with checkMock({ product: true }): not in any list. Proshop sells it but its page prints another GTIN, so an EAN lookup misses it there
+// and only the model number finds it; Elkjøp does not sell it at all.
+export const PROD_ITEM = { key: 'P', brand: 'Braun', name: 'Braun MultiQuick 9 stavmikser MQ9087X', ean: withCheck('402100001001'), models: { all: 'MQ9087X' },
+  num: 20, sells: { komplett: 899, power: 879, proshop: 849, elkjop: null }, listed: {}, noEan: { proshop: true } };
+// Only with checkMock({ many: n }): n products listed by Power alone, the other shops sell them (Komplett by EAN, Proshop by model).
+const manyItem = (i) => ({ key: `Z${i}`, num: 100 + i, brand: 'Zeta', name: `Zeta toaster ${i} airfryer`, ean: withCheck(`70000000${String(1000 + i).padStart(4, '0')}`), models: { all: `ZT${1000 + i}X` },
+  sells: { power: 500 + i, komplett: 450 + i, proshop: 480 + i, elkjop: null }, listed: { power: 1 } });
 const ALL = [...CATALOGUE, CHAIN_ITEM];
 // Decoys found by a model-number search: the model in the name only, or another model with the same name.
 const DECOYS = [
@@ -39,7 +46,7 @@ const DECOYS = [
 ];
 
 const money = (v) => (Array.isArray(v) ? v[0] : v);
-const idOf = (p, site) => String(200000 + ALL.indexOf(p) * 11 + Object.keys(DOM).indexOf(site));
+const idOf = (p, site) => String(200000 + (p.num ?? ALL.indexOf(p)) * 11 + Object.keys(DOM).indexOf(site));
 const mpnOf = (p, site) => p.models[site] || p.models.all;
 
 function listItem(site, p) {
@@ -67,9 +74,9 @@ function detail(site, p) {
   return { id, url, ld, dyn: null };
 }
 
-export function checkMock({ lag = 0, fail = {}, total = 1, chain = false } = {}) {
+export function checkMock({ lag = 0, fail = {}, total = 1, chain = false, product = false, many = 0 } = {}) {
   const calls = [];
-  const CAT = chain ? ALL : CATALOGUE;
+  const CAT = many ? Array.from({ length: many }, (_, i) => manyItem(i)) : product ? [...CATALOGUE, PROD_ITEM] : chain ? ALL : CATALOGUE;
   const mock = {
     calls, fail, lag, active: 0, maxActive: 0,
     lookups: () => calls.filter((c) => c.kind === 'ean' || (c.kind === 'query' && c.limit === 5)),
@@ -85,7 +92,7 @@ export function checkMock({ lag = 0, fail = {}, total = 1, chain = false } = {})
         if (mock.fail[site]) return text({ status: mock.fail[site], ms: 1 });
       }
       if (P.kind === 'ean') {
-        const p = CAT.find((x) => x.sells[site] && P.g14 === x.ean.padStart(14, '0'));
+        const p = CAT.find((x) => x.sells[site] && !(x.noEan && x.noEan[site]) && P.g14 === x.ean.padStart(14, '0'));
         return text(p ? { status: 'ok', ms: 1, detail: detail(site, p) } : { status: 'not_found', ms: 1 });
       }
       if (generic) {

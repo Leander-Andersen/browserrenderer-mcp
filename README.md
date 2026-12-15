@@ -144,33 +144,52 @@ Keys: Left/Right change size, Space opens or closes the sizes, all also buttons.
 off (remembered, `grp=0` in the list URL). Load more adds new sizes to the series already on the screen, and Back from
 a product keeps the chosen size and the open sizes.
 
-### Check other shops
+### Check other shops (automatic)
 
 A shop's search lists only its own top results, so a product it ranks lower has no chip on the merged row and its price
-looks missing. Every row that lacks at least one of the selected shops has a "Check other shops" button (key `s`, in the
-tooltip and in `?`); it is hidden when every shop is on the row, when the search is limited to one shop and on outlet
-rows. Nothing runs by itself. A click looks the product up at exactly the missing shops and nothing else:
+looks missing. The page looks those shops up by itself as soon as the results are in:
 
-- **EAN/GTIN known** (a shop that did list the row gave one; Komplett and Elkjøp do): `/ui/api/compare?code=<ean>&sites=<missing>`,
-  the same lookup as opening the product, including the UPC / EAN-8 spellings of the code.
-- **No EAN** (Power and Proshop searches carry none, so such a row was merged by model number): `/ui/api/search?q=<model>&sites=<missing>&limit=5`,
-  and a hit counts only when its own model number, normalised exactly as the merge normalises it (`PriceMerge.normModel`:
-  upper case, cut at "/" so a region suffix is ignored (`NA352/00` is `NA352`), letters and digits only, at least 4
-  characters), equals one of the model numbers the row's shops gave, and it does not carry an EAN that differs from the row's. A name that merely looks alike never counts; no match
-  is "not at <shop>". A row with neither EAN nor model number says so.
-- **Chain**: when a model-number hit (Komplett and Elkjøp hits carry an EAN) teaches the row a valid EAN and shops are still missing
-  afterwards (typically Power and Proshop), a second step `/ui/api/compare?code=<that ean>&sites=<still missing>` runs through the same
-  queue (so still one request at a time) and attaches what it finds. The learned EAN becomes the row's EAN (the product view and open use it). A hit whose EAN
-  conflicts with the row's is still refused, and there is no second step when nothing is missing or no EAN was learned.
+- **Search results**: after the first page (and after every Load more) every row that lacks one of the selected shops is queued,
+  top of the list first, up to 20 rows per search (the rest keep a "Check other shops" button). Up to two lookups run side by
+  side (the page API allows two requests at a time per client; a 429 is waited out and retried up to six times). A new search,
+  filter or brand change cancels the queue and the running lookups; Load more and opening a product drop the queue and let running
+  lookups finish, and Back resumes the queue. The server's 10-minute cache makes repeats instant.
+- **Product view** (opened by EAN): right after the EAN comparison the shops that answered "not found" are asked by the model
+  number the other shops print (exact match only), and an EAN a model hit teaches is used for the shops still missing. The rows
+  show "Checking by model number..." meanwhile; a "Check again" button under the table repeats it for every shop without a price.
+- Each row shows "Checking Elkjøp, Proshop..." while it is looked up, and afterwards a "Check again" button (key `s`, in the tooltip
+  and in `?`) as long as a selected shop is missing; the button is absent when every shop is on the row, when the search is limited
+  to one shop and on outlet rows. A click (or `s`) asks exactly the missing shops again.
+
+How one row is looked up, in this order, for the shops it lacks:
+
+1. **EAN/GTIN known** (a shop that did list the row gave one; Komplett and Elkjøp do): `/ui/api/compare?code=<ean>&sites=<missing>`.
+2. **Model number** (for shops that did not know the EAN, and for rows with no EAN, whose shops were merged by model number):
+   `/ui/api/search?q=<model>&sites=<missing>&limit=5`; a hit counts only when its own model number, normalised exactly as the
+   merge does (`PriceMerge.normModel`: upper case, cut at "/", a market suffix after a dot such as `.AEU` / `.AEUD` removed,
+   letters and digits only, at least 4 characters), equals one of the model numbers the row's shops gave, and it does not carry
+   an EAN that differs from the row's. A name that merely looks alike never counts.
+3. **Chain**: when a model hit teaches the row a valid EAN and shops are still missing (typically Power and Proshop), a last step
+   `/ui/api/compare?code=<that ean>&sites=<still missing>` attaches what it finds. No second step when nothing is missing or no EAN was learned.
 
 The answers stream into the row through `merger.attach(rowId, site, item)`: the chip appears (dashed, with a check mark,
-tooltip "looked up afterwards"), Lowest at, the price and the sort follow the new figures, and the shop's later pages of
-its own search do not list the same product a second time. Shops without the product, timeouts and errors show as one
-compact line ("not at Power · timed out at Proshop") with a Retry button for errors, timeouts and blocks. The button shows
-"Checking ...", is disabled while it runs, and clicks are queued: one check request at a time, so the per-client limit of
-two requests (the list's Load more or an open product may hold one) is never exceeded; a 429 is retried once after 1.5 s.
-A series row checks the selected size. The answers are kept in memory per row for the life of the list: Back from a product
-and Load more keep them, a new search drops them (the server's 10-minute cache makes a repeat cheap).
+tooltip "looked up afterwards"), Lowest at, the price and the sort follow, and the shop's later pages of its own search do not
+list the same product a second time. Shops without the product, timeouts and errors show as one compact line ("not at Power
+· timed out at Proshop"). A series row checks the selected size. The answers are kept in memory per row for the life of the list.
+Note for the server: a full automatic pass is up to 20 rows x 1-3 requests, against the page API's rate limit of 60 requests per minute.
+
+### One TV, several model codes
+
+Makers print variant codes for the same TV (LG `OLED48B6ELC`, `OLED48B68LA`, `OLED48B66LA`; Samsung `QE55S85FAE`, `TQ55S85FAE`,
+`QE55S85FAT`; LG `55QNED86B6B`, `55QNED86B6A`; `.AEU` / `.AEUD` market suffixes) and shops print bundle SKUs as the mpn. `PriceSeries.keyOf` reads
+`{ brand, series, size }` from a model code (per brand: LG `OLED<size><letter><digit>...` and `<size>QNED<2 chars>...`, Samsung
+`<TQ|QE|GQ|UE...><size><series letters+digits><one version letter>...`, Sony `K|KD|XR|XRM-<size><series>`, Philips `<size>OLED<3>|PUS<4>...`, TCL and
+Hisense `<size><series>`), ignores bundle SKUs, and when the mpn says nothing it reads the series code that stands alone in the name
+(`QNED86`, `B6E`/`C64` with OLED in the name, `S85F`, `XR80`) plus the size from the name, giving the same key. Rows of one brand,
+series and size with such a model-based key merge into one product row (never QNED86 with QNED82, B6 with C6, S85F with S90F; one
+row holds one entry per shop); each shop's own variant code is shown in small text when the codes differ. Searching a model code
+puts the row with that code first (any shop's code, region suffix ignored), then the same series in other sizes, but only while no
+price sort is chosen.
 
 ### Outlet and display models
 

@@ -65,7 +65,7 @@ const searchFor = async (page, text) => { await page.fill('#q', text); await pag
 const rowNames = (page) => page.$$eval('#cands-list > li .name', (n) => n.map((x) => x.textContent));
 const brandNames = (page) => page.$$eval('#brand-list .bname', (n) => n.map((x) => x.textContent));
 const checked = (page) => page.$$eval('#brand-list input:checked', (n) => n.map((x) => x.dataset.brand));
-const brandReqs = (page) => { const r = []; page.on('request', (q) => { if (q.url().includes('/ui/api/search')) r.push(new URL(q.url()).searchParams.get('brand')); }); return r; };
+const brandReqs = (page) => { const r = []; page.on('request', (q) => { if (q.url().includes('/ui/api/search') && new URL(q.url()).searchParams.get('limit') !== '5') r.push(new URL(q.url()).searchParams.get('brand')); }); return r; };
 const noHScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth && document.body.scrollWidth <= window.innerWidth);
 const MANY = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`Zebra${String.fromCharCode(97 + i)}`, 50 - i]));
 
@@ -134,7 +134,7 @@ test('Brand list: lists the brands of the results with counts; a check searches 
     await page.waitForFunction(() => document.querySelector('#brand-line') && !document.querySelector('#brand-line').hidden && document.querySelectorAll('#cands-list > li').length > 0 && document.querySelector('#more-label').textContent !== 'Searching');
     assert.equal(reqs[reqs.length - 1], 'Philips,Ninja');
     assert.equal(await page.$eval('#brand-line', (l) => l.textContent), 'Filtered: Philips, Ninja');
-    assert.deepEqual([...new Set(up.calls.slice(-3).map((c) => c.brands.join(',')))], ['Philips,Ninja'], 'three shops asked; Elkjøp needs Fast Elkjøp for a brand filter');
+    assert.deepEqual([...new Set(up.calls.filter((c) => c.limit !== 5 && c.kind === 'query').slice(-3).map((c) => c.brands.join(',')))], ['Philips,Ninja'], 'three shops asked; Elkjøp needs Fast Elkjøp for a brand filter');
     assert.match(await page.$eval('#cands', (c) => c.textContent), /needs Fast Elkjøp/);
     const meta = await page.$$eval('#cands-list .meta', (n) => n.map((x) => x.textContent));
     assert.ok(meta.length > 0 && meta.every((m) => /Philips|Ninja/.test(m)), `every row is one of the brands: ${meta}`);

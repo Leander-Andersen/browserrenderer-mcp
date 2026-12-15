@@ -31,6 +31,7 @@
     let t = s.trim().toUpperCase();
     const slash = t.indexOf('/');
     if (slash >= 4) t = t.slice(0, slash);
+    t = t.replace(/\.[A-Z]{2,5}$/, ''); // the maker's market suffix: OLED48B6ELC.AEU is OLED48B6ELC
     t = t.replace(/[^A-Z0-9]/g, '');
     return t.length >= 4 ? t : '';
   };
@@ -52,6 +53,14 @@
       if (keys.length >= 6) break;
     }
     return keys;
+  }
+
+  // "v:lg|QNED86|65": the same brand, series and size is the same TV in another variant (region letters, design character, a shop's own
+  // spelling). Only a model-based reading counts (PriceSeries is optional: without it rows merge by EAN and model only).
+  function seriesKey(item) {
+    const S = globalThis.PriceSeries;
+    const k = S && S.keyOf ? S.keyOf(item) : null;
+    return k && k.how === 'model' ? `v:${k.key}|${k.size}` : '';
   }
 
   // The keys a used item can be matched on: the strong ones only.
@@ -128,6 +137,8 @@
           continue;
         }
         const keys = matchKeys(entry);
+        const sk = seriesKey(entry);
+        if (sk) keys.push(sk);
         const cands = [];
         for (const k of keys) for (const g of byKey.get(k) || []) if (!cands.includes(g) && !hasSite(g, site)) cands.push(g);
         // the copy-only row of this product (a demo unit seen before its new product) joins by id too
@@ -163,6 +174,8 @@
       g.entries.push(entry);
       for (const k of matchKeys(entry)) index(g, k);
       index(g, `i:${site}:${entry.id}`);
+      const sk = seriesKey(entry);
+      if (sk) index(g, sk);
       return true;
     }
 
@@ -204,6 +217,8 @@
           mpn: (byRank.find((e) => e.mpn) || {}).mpn || '',
           ean,
           // the normalised model numbers the row's shops give (their mpn fields only, never words of a name): what a model-number check must match
+          // each shop's own variant code when the shops print different ones: [{ site, mpn }]
+          variants: new Set(g.entries.map((e) => normModel(e.mpn)).filter(Boolean)).size > 1 ? g.entries.filter((e) => e.mpn).map((e) => ({ site: e.site, mpn: e.mpn })) : [],
           models: [...new Set(g.entries.map((e) => normModel(e.mpn)).filter((m) => m && mpnOk(m)))],
           price: cheapest.price,
           before: cheapest.before,

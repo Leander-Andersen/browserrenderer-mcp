@@ -37,10 +37,10 @@ const TABLE = [
   // brand from the name when the shop gives none; model from a name token
   ['Samsung TQ65S95FATXXC 65" OLED TV', '', '', 'samsung|S95F|65'],
   // the name alone: same words once the size is taken out
-  ['Samsung 55" S95F OLED Smart TV', '', 'Samsung', 'samsung|~oled s95f|55'],
-  ['LG 65 tommer C5 OLED evo TV', '', 'LG', 'lg|~c5 evo oled|65'],
-  ['Sony 75-inch X90L TV (sort)', '', 'Sony', 'sony|~x90l|75'],
-  ['TCL 139 cm C69B QLED TV', '', 'TCL', 'tcl|~c69b qled|55'],
+  ['Samsung 55" S95F OLED Smart TV', '', 'Samsung', 'samsung|S95F|55'],
+  ['LG 65 tommer C5 OLED evo TV', '', 'LG', 'lg|C5|65'],
+  ['Sony 75-inch X90L TV (sort)', '', 'Sony', 'sony|X90L|75'],
+  ['TCL 139 cm C69B QLED TV', '', 'TCL', 'tcl|C69B|55'],
   // negatives
   ['Samsung HW-Q990F 11.1.4 soundbar', 'HW-Q990F', 'Samsung', null],
   ['Samsung Q-series soundbar 55"', 'HW-Q800D', 'Samsung', null],
@@ -73,7 +73,8 @@ test('series key: different series never share a key, the same series in two siz
   assert.notEqual(k('a', 'OLED55C54LA', 'LG'), k('b', 'OLED55B64LA', 'LG'));
   assert.notEqual(k('a', '55OLED809/12', 'Philips'), k('b', '55OLED819/12', 'Philips'));
   assert.notEqual(k('a', '55C8K', 'TCL'), k('b', '55C7K', 'TCL'));
-  assert.notEqual(S.keyOf({ name: 'Samsung 55" S95F OLED TV', brand: 'Samsung' }).key, S.keyOf({ name: 'Samsung 65" S95F TV', brand: 'Samsung' }).key);
+  assert.equal(S.keyOf({ name: 'Samsung 55" S95F OLED TV', brand: 'Samsung' }).key, S.keyOf({ name: 'Samsung 65" S95F TV', brand: 'Samsung' }).key, 'a series code in the name is the model key (changed: was a words key)');
+  assert.notEqual(S.keyOf({ name: 'Samsung 55" S95F OLED TV', brand: 'Samsung' }).key, S.keyOf({ name: 'Samsung 65" S90F TV', brand: 'Samsung' }).key);
 });
 
 test('series key: rows are read from their merged shop entries too', () => {

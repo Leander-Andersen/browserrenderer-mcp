@@ -80,19 +80,20 @@ test('Load more (button, L key) fetches the next window from every shop and appe
     await settled(page);
     const second = (await names(page)).length;
     assert.ok(second > first, `${second} > ${first}`);
-    assert.deepEqual([...new Set(up.calls.map((c) => c.offset))].sort((a, b) => a - b), [0, 10]);
-    assert.equal(up.calls.filter((c) => c.offset === 10).length, 4);
+    const lists = () => up.calls.filter((c) => c.kind === 'query' && c.limit !== 5); // the list requests; the automatic checks of the rows (EAN or limit 5) are not counted
+    assert.deepEqual([...new Set(lists().map((c) => c.offset))].sort((a, b) => a - b), [0, 10]);
+    assert.equal(lists().filter((c) => c.offset === 10).length, 4);
     // the button by keyboard: focus it and press Enter
     await page.focus('#more');
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => document.querySelector('#cands-foot').textContent.includes('No more'));
     const third = await page.$$eval('#cands-list > li', (l) => l.length);
     assert.ok(third > second, `${third} > ${second}`);
-    assert.equal(up.calls.filter((c) => c.offset === 20).length, 4);
+    assert.equal(lists().filter((c) => c.offset === 20).length, 4);
     assert.ok(await page.$eval('#more', (b) => b.hidden), 'no shop has more: the button is gone');
     await page.keyboard.press('l');
     await new Promise((r) => setTimeout(r, 100));
-    assert.equal(up.calls.length, 12, 'L with nothing more asks nobody');
+    assert.equal(lists().length, 12, 'L with nothing more asks nobody');
   });
 });
 
