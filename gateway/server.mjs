@@ -52,9 +52,11 @@ log(problem ? `alerts disabled: ${problem}` : 'alerts enabled');
 
 const UPSTREAM_URL = new URL(`http://127.0.0.1:${cfg.upstreamPort}/mcp`);
 
-// Price compare page: its own small pool of upstream sessions, separate from the public MCP sessions.
+// Retail worker pool (price compare page and the product_lookup / product_compare tools): upstream sessions owned by
+// the gateway, separate from the public MCP sessions, one retail run per worker at a time, FIFO queue in front.
 const uiUpstream = createUiUpstream({
   log,
+  workers: cfg.retailWorkers, queueMax: cfg.retailQueueMax, queueWaitMs: cfg.retailQueueWaitMs,
   connect: async () => {
     const client = new Client({ name: 'browserrenderer-gateway-ui', version: VERSION });
     await client.connect(new StreamableHTTPClientTransport(UPSTREAM_URL));
@@ -68,6 +70,7 @@ const uiUpstream = createUiUpstream({
 const events = createEventLog({ dir: cfg.eventsDir, onError: (e) => log(`events: ${String(e && e.code ? e.code : 'error')}`) });
 events.start();
 if (events.enabled) log('event log on');
+log(`retail pool workers=${cfg.retailWorkers} queue_max=${cfg.retailQueueMax} queue_wait_ms=${cfg.retailQueueWaitMs}`);
 const ui = createUi({ ui: cfg.ui, upstream: uiUpstream, log, elkDirect: cfg.elkjopDirect, events });
 if (!cfg.ui.enabled) log('ui disabled (BRMCP_ACCESS_TEAM/BRMCP_ACCESS_AUD not set)');
 else if (cfg.ui.authOff) log('WARNING: ui auth is OFF (BRMCP_UI_AUTH=off, loopback only)');
@@ -214,7 +217,9 @@ function createSession() {
   }
 
   const browser = createBrowserTools(cfg, callUpstream, log);
-  const retail = createRetailTools(callUpstream, log, { elkDirect: cfg.elkjopDirect, events });
+  // Retail runs use the shared worker pool, never this session's own browser.
+  const retailUpstream = (name, args, extra) => uiUpstream.call(null, name, args, { signal: extra?.signal });
+  const retail = createRetailTools(retailUpstream, log, { elkDirect: cfg.elkjopDirect, events });
 
   server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
     const { name: calledName, arguments: callArgs } = req.params;

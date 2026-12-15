@@ -87,14 +87,16 @@ test('runner writes one event per shop with the search text, and runner-level fa
   assert.equal(elk.kind, 'site');
   // runner-level failures
   lines.length = 0;
-  const bad = createRetailRunner(async () => ({ isError: true, content: [{ type: 'text', text: 'Error: browser closed' }] }), () => {}, events);
+  const bad = createRetailRunner(async () => ({ isError: true, content: [{ type: 'text', text: 'Error: browser closed' }] }), () => {}, events, { backoffMs: [1, 1] });
   await bad(searchParams('power', v), {}, { endpoint: 'mcp-lookup', rid: 'r1' });
   const junk = createRetailRunner(async () => ({ content: [{ type: 'text', text: 'not a result' }] }), () => {}, events);
   await junk(searchParams('power', v), {}, { endpoint: 'mcp-lookup', rid: 'r2' });
   const boom = createRetailRunner(async () => { throw new Error('socket hang up'); }, () => {}, events);
   await assert.rejects(boom(searchParams('power', v), {}, { endpoint: 'mcp-lookup', rid: 'r3' }));
-  assert.deepEqual(lines.map((l) => l.kind), ['backend', 'backend', 'parse', 'exception']);
-  assert.equal(lines[0].retry, true, 'the first backend error is retried once');
+  assert.deepEqual(lines.map((l) => l.kind), ['backend', 'backend', 'backend', 'parse', 'exception']);
+  assert.equal(lines[0].retry, true, 'the first backend error is retried');
+  assert.equal(lines[1].retry, true, 'and a second time');
+  assert.equal(lines[2].retry, undefined, 'the third attempt is final');
   assert.ok(lines.every((l) => l.status === 'error' && l.site === 'power'));
   // the file never holds anything the runner was not given: no code, no upstream arguments
   assert.ok(!JSON.stringify(lines).includes('browser_run_code'));

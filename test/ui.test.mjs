@@ -279,7 +279,7 @@ test('compare: a backend error becomes status error and is not cached', async ()
     const lines = await ndjson(await h.get(`/ui/api/compare?code=${EAN}&sites=power`));
     assert.deepEqual(lines, [{ site: 'power', status: 'error' }, { done: true }]);
     await (await h.get(`/ui/api/compare?code=${EAN}&sites=power`)).text();
-    assert.equal(n, 4, 'one retry per request, and errors are not cached');
+    assert.equal(n, 6, 'three attempts per request, and errors are not cached');
   } finally { h.close(); }
 });
 
@@ -464,21 +464,20 @@ test('log lines carry no arguments, codes, queries or tokens', async () => {
 
 // ---- upstream pool ----
 
-test('ui upstream pool: lazy connect, idle close, slot cap, reconnect after failure', async () => {
+test('ui upstream pool: lazy connect, idle close, reconnect after failure', async () => {
   let t = 0;
   let opened = 0;
   let closed = 0;
   const pool = createUiUpstream({
-    maxSlots: 2, idleMs: 1000, now: () => t,
+    workers: 2, idleMs: 1000, now: () => t,
     connect: async () => { opened++; return { callTool: async () => ({ content: [] }), close: async () => { closed++; } }; },
   });
   try {
     assert.equal(opened, 0);
+    await pool.call('a', 'x', {});
+    assert.equal(opened, 1);
     await Promise.all([pool.call('a', 'x', {}), pool.call('a', 'x', {})]);
-    assert.equal(opened, 1, 'one session shared by concurrent calls');
-    await pool.call('b', 'x', {});
-    const over = await pool.call('c', 'x', {});
-    assert.equal(over.isError, true, 'third slot refused');
+    assert.equal(opened, 2, 'concurrent calls get their own worker, never a shared session');
     assert.equal(pool.size(), 2);
     t += 1500;
     await pool.sweep();
@@ -491,6 +490,7 @@ test('ui upstream pool: lazy connect, idle close, slot cap, reconnect after fail
   let fail = true;
   let made = 0;
   const p2 = createUiUpstream({
+    workers: 1,
     connect: async () => { made++; return { callTool: async () => { if (fail) throw new Error('socket closed'); return { content: [] }; }, close: async () => {} }; },
   });
   try {

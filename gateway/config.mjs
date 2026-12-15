@@ -30,6 +30,14 @@ export function parseDirectTools(raw) {
   return new Set(names);
 }
 
+// Like int() but out-of-range values are clamped instead of rejected.
+function clampInt(name, def, min, max) {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === '') return def;
+  if (!/^\d+$/.test(raw.trim())) throw new Error(`${name} must be a non-negative integer`);
+  return Math.min(max, Math.max(min, Number(raw.trim())));
+}
+
 export function loadConfig() {
   const hostnames = str('BRMCP_HOSTNAME')
     .split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
@@ -78,6 +86,9 @@ export function loadConfig() {
   return {
     ui,
     elkjopDirect: elkDirect === 'on',
+    retailWorkers: clampInt('BRMCP_RETAIL_WORKERS', 3, 1, 16),
+    retailQueueMax: clampInt('BRMCP_RETAIL_QUEUE_MAX', 100, 0, 10000),
+    retailQueueWaitMs: clampInt('BRMCP_RETAIL_QUEUE_WAIT_MS', 90000, 1000, 3600000),
     eventsDir: eventsDir.toLowerCase() === 'off' ? '' : eventsDir,
     hostnames,
     bind,

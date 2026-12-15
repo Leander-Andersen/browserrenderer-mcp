@@ -45,6 +45,7 @@ export function resultText(result) {
 }
 
 export const textResult = (text, extra = {}) => ({ content: [{ type: 'text', text }], ...extra });
+export const BUSY_TEXT = 'The browser is busy; try again in a moment.';
 export const errorResult = (text) => ({ isError: true, content: [{ type: 'text', text }] });
 
 // Replace the text parts of a result by a single text part (keeps non-text parts).

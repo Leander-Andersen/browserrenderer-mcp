@@ -224,6 +224,23 @@ In the compare page the Fast Elkjøp box is **on by default** when the server al
 choice; turning it off (box or Alt+E) is remembered and respected. In list-search links `fast=1` and `fast=0` are written when
 the box is shown, and a link without `fast` follows the viewer's own setting (so an older shared link means "as you have it").
 
+### Retail worker pool
+
+Every retail run (the price page's lookups and the `product_lookup` / `product_compare` tools) runs on one of N
+browser sessions owned by the gateway, one run per worker at a time. Several runs on one browser session race each
+other's tab open/close and fail with "Target page, context or browser has been closed", so they are queued instead.
+Runs from the MCP tools no longer use the caller's own session (the caller's open tab is left alone); other
+`browser_*` tools are unchanged.
+
+- `BRMCP_RETAIL_WORKERS` (default 3, clamped to 1..16). Sizing: roughly 1 CPU core and ~300 MB RAM per busy worker,
+  plus ~1 GB base for the browser. Workers connect lazily, close after 10 minutes idle, and a worker whose browser
+  or connection was lost is dropped and reconnected on next use.
+- FIFO queue in front of the pool. `BRMCP_RETAIL_QUEUE_MAX` (default 100) runs may wait, each for at most
+  `BRMCP_RETAIL_QUEUE_WAIT_MS` (default 90000); beyond that the call returns "The browser is busy; try again in a
+  moment." A cancelled request leaves the queue at once. One page request may queue several runs (one per shop).
+- A run that fails on the browser side is retried up to twice (after 0.5 s and 1.5 s), never when cancelled or busy.
+- The journal gets `retail queue waited_ms=... depth=... workers=N` when a run waited a quarter second or more.
+
 ### Event log
 
 The gateway writes one JSON line per shop per call to `<BRMCP_GATEWAY_DATA_DIR>/events/retail-YYYY-MM-DD.jsonl`
