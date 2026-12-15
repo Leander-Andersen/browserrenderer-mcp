@@ -2128,6 +2128,9 @@
       const res = await fetch('/ui/api/config', { credentials: 'same-origin', headers: { accept: 'application/json' } });
       if (!res.ok) return;
       const cfg = await res.json();
+      const ver = typeof cfg.version === 'string' && /^[\w.+-]{1,24}$/.test(cfg.version) ? cfg.version : '';
+      $('appver').textContent = ver ? `v${ver.replace(/^v/i, '')}` : '';
+      $('appver').hidden = !ver;
       if (Array.isArray(cfg.categories) && cfg.categories.length) {
         S.groups = cfg.categories.map((g) => ({ id: String(g.id), name: String(g.name), name_no: String(g.name_no || ''), items: (Array.isArray(g.items) ? g.items : []).map((c) => ({ id: String(c.id), name: String(c.name), name_no: String(c.name_no || '') })) }));
         for (const g of S.groups) for (const c of g.items) S.cats.set(c.id, c.name);
