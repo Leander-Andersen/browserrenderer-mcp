@@ -232,8 +232,8 @@ other's tab open/close and fail with "Target page, context or browser has been c
 Runs from the MCP tools no longer use the caller's own session (the caller's open tab is left alone); other
 `browser_*` tools are unchanged.
 
-- `BRMCP_RETAIL_WORKERS` (default 3, clamped to 1..16). Sizing: roughly 1 CPU core and ~300 MB RAM per busy worker,
-  plus ~1 GB base for the browser. Workers connect lazily, close after 10 minutes idle, and a worker whose browser
+- `BRMCP_RETAIL_WORKERS` (default 5, clamped to 1..16). Sizing: CPU is the limit; measured 6 busy workers at ~5.3 cores
+  and under 1.4 GB RAM in total, so set it to about the number of cores. Workers connect lazily, close after 10 minutes idle, and a worker whose browser
   or connection was lost is dropped and reconnected on next use.
 - FIFO queue in front of the pool. `BRMCP_RETAIL_QUEUE_MAX` (default 100) runs may wait, each for at most
   `BRMCP_RETAIL_QUEUE_WAIT_MS` (default 90000); beyond that the call returns "The browser is busy; try again in a
