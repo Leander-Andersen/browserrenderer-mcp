@@ -86,7 +86,7 @@ export function loadConfig() {
   return {
     ui,
     elkjopDirect: elkDirect === 'on',
-    retailWorkers: clampInt('BRMCP_RETAIL_WORKERS', 3, 1, 16),
+    retailWorkers: clampInt('BRMCP_RETAIL_WORKERS', 5, 1, 16),
     retailQueueMax: clampInt('BRMCP_RETAIL_QUEUE_MAX', 100, 0, 10000),
     retailQueueWaitMs: clampInt('BRMCP_RETAIL_QUEUE_WAIT_MS', 90000, 1000, 3600000),
     eventsDir: eventsDir.toLowerCase() === 'off' ? '' : eventsDir,

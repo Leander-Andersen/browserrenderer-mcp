@@ -19,7 +19,7 @@ test('retail pool settings: defaults and clamping', () => {
     process.env.BRMCP_HOSTNAME = 'x.example';
     for (const k of keys.slice(0, 3)) delete process.env[k];
     let c = loadConfig();
-    assert.deepEqual([c.retailWorkers, c.retailQueueMax, c.retailQueueWaitMs], [3, 100, 90000]);
+    assert.deepEqual([c.retailWorkers, c.retailQueueMax, c.retailQueueWaitMs], [5, 100, 90000]);
     process.env.BRMCP_RETAIL_WORKERS = '0'; assert.equal(loadConfig().retailWorkers, 1);
     process.env.BRMCP_RETAIL_WORKERS = '99'; assert.equal(loadConfig().retailWorkers, 16);
     process.env.BRMCP_RETAIL_WORKERS = '5'; assert.equal(loadConfig().retailWorkers, 5);

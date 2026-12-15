@@ -10,7 +10,7 @@ const DEAD = /Target page, context or browser has been closed|Target closed|Brow
 
 // connect() -> Promise<{ callTool(name, args, { timeout, signal }) -> result, close() }>
 export function createUiUpstream({
-  connect, workers = 3, queueMax = 100, queueWaitMs = 90000, idleMs = 600000, timeoutMs = 120000, log = () => {}, now = Date.now,
+  connect, workers = 5, queueMax = 100, queueWaitMs = 90000, idleMs = 600000, timeoutMs = 120000, log = () => {}, now = Date.now,
 }) {
   const pool = Array.from({ length: Math.max(1, workers) }, () => ({ client: null, connecting: null, last: now(), busy: false }));
   const queue = []; // FIFO of waiters { grant(worker), cancel(result), enqueued }
