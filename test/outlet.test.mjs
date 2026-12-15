@@ -188,11 +188,11 @@ test('elkjop outlet only: stores are fetched once and cached (24 h); without the
   delete globalThis.__brmcpElk;
 });
 
-test('elkjop outlet only: a category filter is ANDed with the Outlet filter', { skip }, async () => {
+test('elkjop outlet only: the category filter is left out (outlet records carry no category, with it the shop returns 0 hits)', { skip }, async () => {
   delete globalThis.__brmcpElk;
   const t = await elkTab();
   await run(ctxOf(t.tab), P('elkjop', { outletOnly: true, elkDirect: true, cats: { elkjop: [{ names: ['TV', 'TV'] }] } }));
-  assert.deepEqual(t.bodies[0].requests[0].facetFilters, [['hierarchicalCategories.lvl1:Outlet'], ['hierarchicalCategories.lvl2:TV > TV']]);
+  assert.deepEqual(t.bodies[0].requests[0].facetFilters, [['hierarchicalCategories.lvl1:Outlet']]);
   await t.close();
   delete globalThis.__brmcpElk;
 });
@@ -359,17 +359,16 @@ test('proshop search: the DEMO card keeps id + "d", links to the new id, loses "
   await b.close();
 });
 
-test('proshop outlet only: only the DEMO cards of the window are kept; a page with none still says there may be more', { skip }, async () => {
+test('proshop outlet only: only the DEMO cards of the window are kept; limit and offset window the demo cards', { skip }, async () => {
   const b = await bridgeFor({ [`${PO}/?s=`]: fxText('proshop.search.demo.html') });
   const out = await run(ctxOf(pageTab(b.bridge).tab), P('proshop', { value: 'epilator', outletOnly: true }));
   assert.deepEqual(out.sites.proshop.items.map((i) => i.id), ['3323883d']);
   const r = searchResult('proshop', out);
   assert.equal(r.status, 'ok');
   assert.equal(r.items.length, 1);
-  // the window holds the new card only
-  const none = await run(ctxOf(pageTab(b.bridge).tab), P('proshop', { value: 'epilator', outletOnly: true, limit: 1 }));
-  assert.deepEqual(none.sites.proshop.items, []);
-  assert.equal(none.sites.proshop.status, 'ok');
+  // the window is over the demo cards, not the shop's raw order
+  const one = await run(ctxOf(pageTab(b.bridge).tab), P('proshop', { value: 'epilator', outletOnly: true, limit: 1 }));
+  assert.deepEqual(one.sites.proshop.items.map((i) => i.id), ['3323883d']);
   await b.close();
 });
 

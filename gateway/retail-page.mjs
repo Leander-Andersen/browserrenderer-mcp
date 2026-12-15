@@ -388,6 +388,21 @@ export function parseAlgolia(j) {
   return { total, page: n(r.page), pages: n(r.nbPages), redirect: rd, hits, ...(bf ? { brands: bf } : {}) };
 }
 
+// A model code with a distribution / region suffix ("OLED48B6ELC.AEU", "OLED48B68LA.AEUD", "55OLED809/12") -> the same query
+// with the suffix cut off, or '' when no word of the query has one. Only a word that has digits AND letters before the
+// suffix counts as a model code, so plain text ("kaffe.no", "tv 4k", "ps5") is never rewritten.
+export function modelBase(value) {
+  if (typeof value !== 'string') return '';
+  let changed = false;
+  const out = value.trim().split(/\s+/).map((w) => {
+    const m = /^(.*\d.*)(\.[A-Za-z]{2,5}|\/\d{2})$/.exec(w);
+    if (!m || m[1].length < 4 || !/[A-Za-z]/.test(m[1]) || (m[2][0] === '.' && m[2] !== m[2].toUpperCase())) return w;
+    changed = true;
+    return m[1];
+  }).join(' ');
+  return changed ? out : '';
+}
+
 // category page URLs of the other shops
 // Sort parameters the shops' own sort menus use (observed on the sites): komplett &sort=PriceAsc|PriceDesc, proshop &o=1028|2052,
 // power s=1|2 (5 = the normal order), elkjop &sortby=price-asc|price-desc (page) or the Algolia replica index _price-asc|_price-desc.
@@ -805,14 +820,16 @@ export async function retailMain(page, P) {
     const algolia = async (group, n) => {
       if (!q.direct || q.fast.aoff) return null;
       const once = async () => {
-        const body = algoliaBody(elkSortIndex(q.sort), q.value, n - 1, PS, group[0] ? group.map((s) => s.names) : null, q.outletOnly, q.brands, q.fast.norules === true);
+        // Outlet records carry no product category (only hierarchicalCategories.lvl1 = Outlet), so a category filter would
+        // match nothing: outlet-only asks without it and the query text narrows.
+        const body = algoliaBody(elkSortIndex(q.sort), q.value, n - 1, PS, group[0] && !q.outletOnly ? group.map((s) => s.names) : null, q.outletOnly, q.brands, q.fast.norules === true);
         const p = await algoliaRaw(body);
         return { total: p.total, brands: p.brands, links: p.hits.map((h) => ({ id: h.id, href: hostOk(h.url, 'www.elkjop.no') ? h.url : '/product/' + h.id, sp: h.sp || '', ...(h.bn ? { bn: h.bn } : {}), ...(h.ob ? { ob: h.ob } : {}), ...(h.cb ? { cb: h.cb } : {}) })) };
       };
       try { return await once(); } catch (e) {
-        // A brand filter on a query the shop redirects to a category page ("tv"): ask again without the shop's query rules,
+        // A brand or outlet filter on a query the shop redirects to a category page ("tv"): ask again without the shop's query rules,
         // the facet filters already narrow the result; the page path would have to read and match every product by name.
-        if (e && e.code === 'redirect' && q.brands.length && !q.fast.norules) {
+        if (e && e.code === 'redirect' && (q.brands.length || q.outletOnly) && !q.fast.norules) {
           q.fast.norules = true;
           try { return await once(); } catch (e2) { /* the page path below */ }
         }
@@ -1209,8 +1226,11 @@ export async function retailMain(page, P) {
     const combos = catids.flatMap((c) => (q.brands.length ? q.brands.slice(0, 10) : [null]).map((b) => ({ catid: c, brand: b }))).slice(0, 30);
     const filtered = combos[0].catid !== null || combos[0].brand !== null;
     const multi = combos.length > 1;
-    const firstPage = multi ? 1 : Math.floor(OFF / PPS) + 1;
-    const lastPage = multi ? Math.min(4, Math.floor((OFF + LIM - 1) / PPS) + 1) : Math.floor((OFF + LIM - 1) / PPS) + 1;
+    // Outlet only: the shop has no demo filter, so its own order is scanned from page 1 (up to 8 pages, 4 per series when
+    // there are several) and the demo cards kept; OFF / LIM then window the demo cards, not the raw order.
+    const OUTP = q.outletOnly === true;
+    const firstPage = multi || OUTP ? 1 : Math.floor(OFF / PPS) + 1;
+    const lastPage = OUTP ? (multi ? 4 : 8) : multi ? Math.min(4, Math.floor((OFF + LIM - 1) / PPS) + 1) : Math.floor((OFF + LIM - 1) / PPS) + 1;
     const sel = 'li.site-productlist-item, script[type="application/ld+json"]';
     const EMPTY = 'ingen (treff|produkter|resultater)|0 treff|fant ikke|no results|ingen varer';
     // A demo unit's id is the new product's id + "d" (".../Name-DEMO/3323883d"); its card is badged DEMO.
@@ -1291,7 +1311,7 @@ export async function retailMain(page, P) {
       let all1 = [];
       let last1 = 0;
       try {
-        for (let n = firstPage; n <= lastPage && n < firstPage + (multi ? 4 : 2); n++) {
+        for (let n = firstPage; n <= lastPage && (OUTP || n < firstPage + (multi ? 4 : 2)); n++) {
           let pg = await fastPage(n, catid, brand).catch(() => undefined);
           if (pg === undefined) pg = await navPage(n, catid, brand);
           if (pg.empty) {
@@ -1313,6 +1333,7 @@ export async function retailMain(page, P) {
           }
           last1 = pg.cards.length;
           all1 = all1.concat(brand ? pg.cards.map((c) => ({ ...c, br: brand })) : pg.cards);
+          if (OUTP && !multi && (pg.cards.length < PPS || all1.filter((c) => c.demo).length > OFF + LIM)) break;
         }
       } catch (e) { if (!multi) throw e; firstErr = firstErr || e; continue; }
       series.push({ all: all1, last: last1 });
@@ -1320,12 +1341,13 @@ export async function retailMain(page, P) {
     if (!series.length && firstErr) throw firstErr;
     const all = multi ? mergeLists(series.map((s) => s.all), (c) => c.id) : (series[0] ? series[0].all : []);
     const lastCount = multi ? (series.some((s) => s.last >= PPS || false) ? PPS : 0) : (series[0] ? series[0].last : 0);
-    const start = OFF - (firstPage - 1) * PPS;
-    const win = all.slice(start, start + LIM);
-    // Outlet only: the shop has no demo filter, so the window of its own order is read and the demo cards kept.
-    const cs = q.outletOnly ? win.filter((c) => c.demo) : win;
+    const start = OUTP ? 0 : OFF - (firstPage - 1) * PPS;
+    const demos = OUTP ? all.filter((c) => c.demo) : null;
+    const win = OUTP ? demos.slice(OFF, OFF + LIM) : all.slice(start, start + LIM);
+    const cs = win;
+    // Outlet only: more = further demo cards known, or the last scanned page was full (the shop may have more pages).
+    const moreOut = OUTP ? demos.length > OFF + LIM || (lastCount >= PPS && all.length >= lastPage * PPS) : false;
     if (!win.length) return OFF > 0 ? { status: 'ok', items: [], more: false } : { status: 'not_found' };
-    if (!cs.length) return { status: 'ok', items: [], more: lastCount >= PPS || (filtered && all.length > start + LIM) };
     if (q.kind === 'ean') {
       for (const c of cs.slice(0, 2)) {
         const d = await detailOf(c.url);
@@ -1337,7 +1359,7 @@ export async function retailMain(page, P) {
       const d = await detailOf(cs[0].url);
       return d ? { status: 'ok', detail: d } : { status: 'not_found' };
     }
-    if (LIST) return { status: 'ok', items: cs, more: lastCount >= PPS || (filtered && all.length > start + LIM) };
+    if (LIST) return { status: 'ok', items: cs, more: OUTP ? moreOut : lastCount >= PPS || (filtered && all.length > start + LIM) };
     return { status: 'ok', items: cs };
   };
 
@@ -1515,6 +1537,11 @@ export async function retailMain(page, P) {
             r = await SITES[site](tab, query(v));
           }
         }
+        // A model code with a region suffix the shop does not know (OLED48B6ELC.AEU): once more without the suffix.
+        if (P.kind === 'query' && site !== 'prisjakt' && r && r.status === 'not_found') {
+          const base = modelBase(P.value);
+          if (base) r = await SITES[site](tab, query(base));
+        }
         return r;
       })();
       work.catch(() => {});
@@ -1553,7 +1580,7 @@ export async function retailMain(page, P) {
   return res;
 }
 
-const EMBEDDED = [cleanText, gtin14, trimLd, ldFromHtml, trimElkDyn, trimPower, trimPowerOutlet, elkEan, parseKomplettMd, parsePrisjakt, mergeLists, brandKey, brandCanon, brandMatch, brandFacets, elkCatQuery, elkFacetFilter, algoliaBody, keyUntil, parseAlgolia, komplettCatUrl, komplettBrandQ, proshopUrl, powerUrl, powerBrandQ, elkSortIndex, elkSortParam, elkAlgolia, elkStores, pageGet, retailMain];
+const EMBEDDED = [cleanText, gtin14, trimLd, ldFromHtml, trimElkDyn, trimPower, trimPowerOutlet, elkEan, parseKomplettMd, parsePrisjakt, mergeLists, brandKey, brandCanon, brandMatch, brandFacets, elkCatQuery, elkFacetFilter, algoliaBody, keyUntil, parseAlgolia, modelBase, komplettCatUrl, komplettBrandQ, proshopUrl, powerUrl, powerBrandQ, elkSortIndex, elkSortParam, elkAlgolia, elkStores, pageGet, retailMain];
 
 // P: validated parameter object (see retail.mjs). Embedded values only ever go through JSON.stringify.
 export function buildRetailCode(P) {

@@ -71,7 +71,7 @@ const events = createEventLog({ dir: cfg.eventsDir, onError: (e) => log(`events:
 events.start();
 if (events.enabled) log('event log on');
 log(`retail pool workers=${cfg.retailWorkers} queue_max=${cfg.retailQueueMax} queue_wait_ms=${cfg.retailQueueWaitMs}`);
-const ui = createUi({ ui: cfg.ui, upstream: uiUpstream, log, elkDirect: cfg.elkjopDirect, events });
+const ui = createUi({ ui: cfg.ui, upstream: uiUpstream, log, elkDirect: cfg.elkjopDirect, version: VERSION, events });
 if (!cfg.ui.enabled) log('ui disabled (BRMCP_ACCESS_TEAM/BRMCP_ACCESS_AUD not set)');
 else if (cfg.ui.authOff) log('WARNING: ui auth is OFF (BRMCP_UI_AUTH=off, loopback only)');
 else log('ui enabled');
