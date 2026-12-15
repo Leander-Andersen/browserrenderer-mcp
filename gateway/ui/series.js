@@ -48,8 +48,13 @@
     let t = String(s || '').trim().toUpperCase().replace(/[“”"″']/g, '');
     const slash = t.indexOf('/');
     if (slash >= 4) t = t.slice(0, slash);
-    return t;
+    return t.replace(REGION, ''); // "OLED48B6ELC.AEU" -> "OLED48B6ELC"
   };
+  const REGION = /\.[A-Z]{2,5}$/; // the market suffix the maker adds after a dot: .AEU, .AEUD, .EEU ...
+  // The code as the page compares it (same rules as PriceMerge.normModel): upper case, no region, letters and digits only.
+  const normCode = (s) => { const t = tok(s).replace(/[^A-Z0-9]/g, ''); return t.length >= 4 ? t : ''; };
+  // an mpn that is a shop's bundle or internal SKU, not a maker's model code
+  const SKU = /(?:^|[-_ ])(?:BNDL|BUNDLE|KIT|SET)$|^[A-Z]\d{5,}[A-Z]\d*-/;
   const SIZE_FIRST = /^(\d{2,3})([A-Z]{1,2}\d{1,3}[A-Z]{0,3})$/; // TCL 55C8K, Hisense 55U7NQ, 65E7Q
 
   // One parser per maker: token -> { size, series } or null. Every parser is anchored on the whole token.
@@ -67,7 +72,9 @@
     lg(t) {
       let m = /^OLED(\d{2,3})([A-Z])(\d)/.exec(t);
       if (m) return { size: +m[1], series: m[2] + m[3] };
-      m = /^(\d{2,3})(QNED|NANO|UT|UR|UQ|UP|QNED)(\d{2})/.exec(t);
+      m = /^(\d{2,3})(QNED)(\d[0-9A-Z])/.exec(t); // 55QNED86B6B, 43QNED8EB3F: the two characters after QNED are the series, then the variant and the region
+      if (m) return { size: +m[1], series: m[2] + m[3] };
+      m = /^(\d{2,3})(NANO|UT|UR|UQ|UP)(\d{2})/.exec(t);
       if (m) return { size: +m[1], series: m[2] + m[3] };
       m = /^(\d{2})([A-Z]{2}\d{2,3}[A-Z]{0,2})(?:[-.][A-Z0-9]{1,4})*$/.exec(t); // monitors: 27GR95QE-B, 27GX704A-B.AEU
       return m ? { size: +m[1], series: m[2] } : null;
@@ -87,6 +94,42 @@
     sharp(t) { const m = /^(?:4T-C)?(\d{2,3})([A-Z]{2}\d{3,4}[A-Z]?)$/.exec(t); return m ? { size: +m[1], series: m[2] } : null; },
     panasonic(t) { const m = /^(?:TX|TH|TN|TV)-?(\d{2,3})([A-Z]{1,3}\d{2,4}[A-Z]?)/.exec(t); return m ? { size: +m[1], series: m[2] } : null; },
   };
+
+  // A series code as it stands in a name, without the size ("QNED86", "B6E", "S85F", "XR80"): token -> series or ''.
+  // Only the word shapes of each maker's own naming; ctx.oled lets the bare LG OLED letter+digit ("B6E", "C64") count.
+  const NOT_CODE = /^(?:HDR|IP|HDMI|WIFI|BT|USB|DVB|DTS|VESA|DDR|LAN|HLG|MHL|WI)\d/;
+  const BARE = {
+    samsung(t) {
+      const m = /^([A-Z]{1,4})(\d{1,4})([A-Z])?$/.exec(t);
+      return m && t.length >= 3 ? m[1] + m[2] + (m[2].length < 4 && m[3] ? m[3] : '') : '';
+    },
+    lg(t, ctx) {
+      if (/^(?:QNED\d[0-9A-Z]|(?:NANO|UT|UR|UQ|UP)\d{2})$/.test(t)) return t;
+      const m = ctx.oled ? /^([BCGMWZ]\d)[0-9A-Z]{0,2}$/.exec(t) : null; // B6E and B68 are B6, C64 is C6
+      return m ? m[1] : '';
+    },
+    sony(t) { return /^[A-Z]{1,2}\d{2}[A-Z]{0,2}$/.test(t) ? t : ''; },
+    tcl(t) { return /^[A-Z]{1,2}\d{1,3}[A-Z]{0,3}$/.test(t) && t.length >= 3 ? t : ''; },
+    hisense(t) { return /^[A-Z]{1,2}\d{1,3}[A-Z]{0,3}$/.test(t) && t.length >= 3 ? t : ''; },
+    philips(t) { return /^(?:OLED\d{3}|PUS\d{4}|PML\d{4}|PHS\d{4}|PFS\d{4}|PUT\d{4})$/.test(t) ? t : ''; },
+    panasonic(t) { return /^[A-Z]{1,3}\d{2,4}[A-Z]?$/.test(t) ? t : ''; },
+  };
+  // The one series code the words of the names hold, or '' (none, or two different ones: too unsure).
+  function bareSeries(brand, names) {
+    const f = BARE[brand];
+    if (!f) return '';
+    const ctx = { oled: names.some((n) => /\boled\b/i.test(n)) };
+    const found = new Set();
+    for (const n of names) {
+      for (const w of n.split(/[\s,;()[\]]+/)) {
+        const t = w.replace(/[“”"″'.+]+$/g, '').toUpperCase();
+        if (t.length < 2 || !/\d/.test(t) || !/[A-Z]/.test(t) || NOISE.has(t.toLowerCase()) || NOT_CODE.test(t)) continue;
+        const r = f(t, ctx);
+        if (r) found.add(r);
+      }
+    }
+    return found.size === 1 ? [...found][0] : '';
+  }
 
   // Size from the words of a name ("55\"", "55 tommer", "55-inch", "139 cm"): { size, rest } with the size words removed.
   function nameSize(name) {
@@ -108,10 +151,11 @@
     const p = PARSERS[brand];
     if (!p) return null;
     for (const raw of tokens) {
+      if (SKU.test(String(raw || '').trim().toUpperCase())) continue;
       const t = tok(raw);
       if (t.length < 5) continue;
       const r = p(t);
-      if (r && inRange(r.size)) return r;
+      if (r && inRange(r.size)) return { ...r, code: t.replace(/[^A-Z0-9]/g, '') };
     }
     return null;
   }
@@ -131,7 +175,15 @@
     const tokens = [...mpns.filter(Boolean)];
     for (const n of names) for (const w of n.split(/[\s,;()[\]]+/)) if (/\d/.test(w) && /[A-Za-z]/.test(w)) tokens.push(w);
     const hit = parseTokens(brand, tokens);
-    if (hit) return { key: `${brand}|${hit.series}`, brand, series: hit.series, size: hit.size, how: 'model' };
+    if (hit) return { key: `${brand}|${hit.series}`, brand, series: hit.series, size: hit.size, how: 'model', code: hit.code };
+    // a row whose mpn says nothing (a bundle SKU) but whose name holds the series code: the same key as its siblings that have a model code
+    const bare = bareSeries(brand, names);
+    if (bare) {
+      for (const n of names) {
+        const bs = nameSize(n);
+        if (bs) return { key: `${brand}|${bare}`, brand, series: bare, size: bs.size, how: 'model', code: '' };
+      }
+    }
     // the name: same words once the size, the year and the colour are taken out
     if (!SCREEN.test(names[0])) return null;
     const ns = nameSize(names[0]);
@@ -197,5 +249,45 @@
     return units;
   }
 
-  globalThis.PriceSeries = { keyOf, build, defaultSize, titleOf, nameSize };
+  // ---- a searched model code: which rows come first ----
+  // The model-like words of a search text -> { codes: Set of normalised codes, keys: [{ brand, series, size }] } or null.
+  function queryInfo(text) {
+    const codes = new Set(); const keys = [];
+    for (const raw of String(text || '').split(/[\s,;]+/)) {
+      const c = normCode(raw);
+      if (c.length < 5 || !/\d/.test(c) || !/[A-Z]/.test(c)) continue;
+      codes.add(c);
+      for (const [brand, p] of Object.entries(PARSERS)) {
+        const r = p(tok(raw));
+        if (r && inRange(r.size)) keys.push({ brand, series: r.series, size: r.size });
+      }
+    }
+    return codes.size ? { codes, keys } : null;
+  }
+  // 0 the model itself (any shop's code), 1 the same series and size (another variant code), 2 the same series in another size, 3 the rest.
+  function rankRow(row, qi) {
+    const mine = [row.mpn, ...(row.models || []), ...(row.shops || []).map((e) => e && e.mpn)];
+    for (const m of mine) if (m && qi.codes.has(normCode(m))) return 0;
+    const k = keyOf(row);
+    if (!k || k.how !== 'model') return 3;
+    let best = 3;
+    for (const q of qi.keys) if (q.brand === k.brand && q.series === k.series) best = Math.min(best, q.size === k.size ? 1 : 2);
+    return best;
+  }
+  // The rows with the searched model's row first, then the same series; the order inside each group is kept. text without a model code: unchanged.
+  function promote(rows, text) {
+    const qi = queryInfo(text);
+    if (!qi) return rows;
+    const rk = new Map(rows.map((r) => [r, rankRow(r, qi)]));
+    return rows.map((r, i) => [r, i]).sort((a, b) => rk.get(a[0]) - rk.get(b[0]) || a[1] - b[1]).map((x) => x[0]);
+  }
+  // The size of a series unit the search asks for (its series, a size it has), else 0.
+  function querySize(u, text) {
+    const qi = queryInfo(text);
+    if (!qi) return 0;
+    const q = qi.keys.find((k) => k.brand === u.brand && k.series === u.series && u.sizes.includes(k.size));
+    return q ? q.size : 0;
+  }
+
+  globalThis.PriceSeries = { keyOf, build, defaultSize, titleOf, nameSize, normCode, queryInfo, rankRow, promote, querySize };
 })();

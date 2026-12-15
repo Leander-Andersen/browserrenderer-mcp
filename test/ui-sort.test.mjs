@@ -176,14 +176,15 @@ test('Price sort picked before searching is asked of the shops (sort= on every r
   const up = shopMock({ total: 3 });
   await withPage(up, async (page) => {
     const reqs = [];
-    page.on('request', (r) => { if (r.url().includes('/ui/api/search')) reqs.push(new URL(r.url()).searchParams.get('sort')); });
+    page.on('request', (r) => { if (r.url().includes('/ui/api/search') && new URL(r.url()).searchParams.get('limit') !== '5') reqs.push(new URL(r.url()).searchParams.get('sort')); });
     assert.equal(await page.$eval('#sortbar', (b) => b.offsetParent === null), true, 'the sort bar is not shown before there are results');
     await pickSortBefore(page, 'price_asc');
     await page.fill('#q', 'airfryer');
     await page.press('#q', 'Enter');
     await settled(page);
     assert.deepEqual(reqs, ['price_asc']);
-    assert.ok(up.calls.length === 4 && up.calls.every((c) => c.sort === 'price_asc'));
+    const lists = () => up.calls.filter((c) => c.kind === 'query' && c.limit !== 5); // not the automatic checks of the rows
+    assert.ok(lists().length === 4 && lists().every((c) => c.sort === 'price_asc'));
     const rows = await rowsOf(page);
     const prices1 = rows.map((r) => r.price);
     assert.deepEqual(prices1, [...prices1].sort((a, b) => a - b));
@@ -192,12 +193,13 @@ test('Price sort picked before searching is asked of the shops (sort= on every r
     await page.keyboard.press('l');
     await page.waitForFunction((n) => document.querySelectorAll('#cands-list > li').length > n, n1);
     await settled(page);
-    assert.ok(up.calls.length === 8 && up.calls.every((c) => c.sort === 'price_asc'), 'Load more asks for the same order');
+    assert.ok(lists().length === 8 && lists().every((c) => c.sort === 'price_asc'), 'Load more asks for the same order');
     assert.ok(reqs.length >= 2 && reqs.every((s) => s === 'price_asc'));
     // another price direction after the search: sorted here, with a hint that a new search asks the shops
-    const calls = up.calls.length;
+    await new Promise((r) => setTimeout(r, 300)); // the automatic checks are done
+    const calls2 = up.calls.length;
     await pickSort(page, 'price_desc');
-    assert.equal(up.calls.length, calls);
+    assert.equal(up.calls.length, calls2);
     assert.match(await page.$eval('#sort-hint', (h) => h.textContent), /Search again to ask the shops for dearest first/);
     const prices = (await rowsOf(page)).map((r) => r.price);
     assert.deepEqual(prices, [...prices].sort((a, b) => b - a));

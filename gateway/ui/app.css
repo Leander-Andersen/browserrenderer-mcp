@@ -415,3 +415,12 @@ li[data-state="loading"] .status-text { border-style: dotted; }
 .shopchip.checked { border-style: dashed; }
 .chip-mark { padding: 2px 6px 2px 0; align-self: center; font: 800 12px var(--font); }
 @media (max-width: 720px) { .chkbtn, .chkretry { min-height: 36px; } }
+
+/* app version, bottom-left; the page keeps room under its content so it never covers a control */
+body { padding-bottom: 28px; }
+#appver { position: fixed; left: 6px; bottom: 4px; z-index: 1; font: 600 11px var(--mono); color: var(--muted); background: var(--bg); padding: 0 4px; pointer-events: none; user-select: text; }
+#appver[hidden] { display: none; }
+
+.cand .variants { grid-column: 1; font: 600 12px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+#prod-recheck { margin: 6px 0; }
+#prod-recheck[hidden] { display: none; }
