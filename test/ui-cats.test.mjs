@@ -6,10 +6,10 @@ import { once } from 'node:events';
 import { createUi } from '../gateway/ui.mjs';
 import { shopMock } from './helpers/shop-mock.mjs';
 
-async function host({ elkDirect = false, upstream = shopMock() } = {}) {
+async function host({ elkDirect = false, upstream = shopMock(), version } = {}) {
   const logs = [];
   const events = [];
-  const ui = createUi({ ui: { enabled: true, authOff: true }, upstream, log: (m) => logs.push(m), elkDirect, events: { write: (e) => events.push(e) } });
+  const ui = createUi({ ui: { enabled: true, authOff: true }, upstream, log: (m) => logs.push(m), elkDirect, version, events: { write: (e) => events.push(e) } });
   const srv = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
     if (ui.owns(url.pathname)) ui.handle(req, res, url).catch(() => res.end());
@@ -22,6 +22,16 @@ async function host({ elkDirect = false, upstream = shopMock() } = {}) {
   return { get, logs, events, upstream, close: () => { srv.closeAllConnections(); srv.close(); } };
 }
 const lines = async (r) => (await r.text()).split('\n').filter(Boolean).map((l) => JSON.parse(l));
+
+test('/ui/api/config: the package version (null when not given)', async () => {
+  for (const version of [undefined, '1.2.3']) {
+    const h = await host({ version });
+    try {
+      const c = await (await h.get('/ui/api/config')).json();
+      assert.equal(c.version, version === undefined ? null : version);
+    } finally { h.close(); }
+  }
+});
 
 test('/ui/api/config: the category tree and whether the direct Elkjøp path is allowed', async () => {
   for (const on of [false, true]) {
