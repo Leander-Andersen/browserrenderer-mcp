@@ -5,7 +5,7 @@
 // the browser code is in retail-page.mjs and runs in ONE upstream browser_run_code_unsafe call.
 // Only what the shops serve to any anonymous visitor is read: no logins, no cookies, no tricks.
 import { randomBytes } from 'node:crypto';
-import { errorResult, textResult, resultText, parseEvalResult } from './shape.mjs';
+import { errorResult, textResult, resultText, parseEvalResult, BUSY_TEXT } from './shape.mjs';
 import { buildRetailCode, cleanText, gtin14, brandKey, brandCanon, brandMatch, brandFacets } from './retail-page.mjs';
 import { validateCategories, categorySpecs } from './categories.mjs';
 import { siteEvent, sanitizeErr } from './events.mjs';
@@ -872,32 +872,32 @@ export function searchResult(site, raw, offset = 0, brands = null) {
 // callUpstream(name, args, extra) as in server.mjs; log(message) writes one gateway log line.
 // events (optional): the event log ({ write(obj) }); run's third argument is the context of the call:
 // { endpoint, rid, arg (what was asked for), cat, offset } and goes into every event line of that run.
-export function createRetailRunner(callUpstream, log = () => {}, events = null) {
+export function createRetailRunner(callUpstream, log = () => {}, events = null, opts = {}) {
+  const backoff = opts.backoffMs || [500, 1500]; // pause before retry 1 and retry 2 (up to 3 attempts in all)
+  const sleep = opts.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
   return async function run(params, extra, ctx = {}) {
     const emit = (ev) => { if (events) events.write({ endpoint: ctx.endpoint || null, rid: ctx.rid || null, ...ev, ...(ctx.arg ? { q: sanitizeErr(String(ctx.arg)).slice(0, 200) } : {}), ...(ctx.cat ? { cat: ctx.cat } : {}), ...(ctx.brand ? { brand: ctx.brand } : {}), ...(ctx.offset ? { offset: ctx.offset } : {}), ...(params.elkDirect ? { fast: true } : {}), ...(params.outletOnly ? { out: true } : {}), ...(params.outletOf ? { out: 'panel' } : {}) }); };
     const code = buildRetailCode(params);
     const names = [...(params.sites || []), ...(params.prisjakt ? ['prisjakt'] : [])].join(',');
     let res;
-    try { res = await callUpstream('browser_run_code_unsafe', { code }, extra); } catch (e) {
-      log(`ui retail error site=${names} kind=exception`);
-      emit({ site: names, status: 'error', kind: 'exception', err: sanitizeErr(e && e.message), ms: null });
-      throw e;
-    }
-    let text = resultText(res);
-    // Several page calls share one browser session; a call can occasionally be refused while another
-    // call's tab opens or closes. The lookup only reads public pages, so one retry is safe.
-    if (res.isError && !extra?.signal?.aborted) {
-      log(`ui retail error site=${names} kind=backend retry=1`);
-      emit({ site: names, status: 'error', kind: 'backend', err: sanitizeErr(text), ms: null, retry: true });
-      await new Promise((r) => setTimeout(r, 300));
+    let text = '';
+    for (let attempt = 0; ; attempt++) {
       try { res = await callUpstream('browser_run_code_unsafe', { code }, extra); } catch (e) {
         log(`ui retail error site=${names} kind=exception`);
         emit({ site: names, status: 'error', kind: 'exception', err: sanitizeErr(e && e.message), ms: null });
         throw e;
       }
       text = resultText(res);
+      // A call can occasionally fail on the browser side (a tab or the browser went away). The lookup only
+      // reads public pages, so a retry is safe. A busy queue is not retried (it already waited), nor is a cancel.
+      if (!res.isError || extra?.signal?.aborted || text === BUSY_TEXT || attempt >= backoff.length) break;
+      log(`ui retail error site=${names} kind=backend retry=${attempt + 1}`);
+      emit({ site: names, status: 'error', kind: 'backend', err: sanitizeErr(text), ms: null, retry: true });
+      await sleep(backoff[attempt]);
+      if (extra?.signal?.aborted) break;
     }
     if (res.isError) {
+      if (text === BUSY_TEXT) return { error: BUSY_TEXT, rawTextChars: text.length };
       log(`ui retail error site=${names} kind=backend`);
       emit({ site: names, status: 'error', kind: 'backend', err: sanitizeErr(text), ms: null });
       return { error: 'The browser could not run the lookup (backend error). Try again shortly.', rawTextChars: text.length };
@@ -918,7 +918,7 @@ export function createRetailRunner(callUpstream, log = () => {}, events = null) 
 
 // opts.elkDirect: the server setting BRMCP_ELKJOP_DIRECT; a request's fast=true only counts when it is on.
 export function createRetailTools(callUpstream, log = () => {}, opts = {}) {
-  const run = createRetailRunner(callUpstream, log, opts.events || null);
+  const run = createRetailRunner(callUpstream, log, opts.events || null, { backoffMs: opts.backoffMs, sleep: opts.sleep });
   const rid = () => randomBytes(4).toString('hex');
 
   async function lookup(args, extra) {
