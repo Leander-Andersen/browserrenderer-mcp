@@ -31,7 +31,7 @@ const STATIC = {
 };
 const UI_SLOT = 'ui';
 export const MAX_CONCURRENT = 2;
-export const MAX_PER_MINUTE = 60;
+export const MAX_PER_MINUTE = 240; // the page checks other shops by itself (up to ~60 requests per search)
 export const CACHE_MS = 600000;
 export const CACHE_MAX = 200;
 
