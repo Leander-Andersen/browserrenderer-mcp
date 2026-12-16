@@ -14,7 +14,7 @@ export function validTeamHost(t) {
   return typeof t === 'string' && t.length <= 253 && /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i.test(t);
 }
 
-// opts: { team, aud, fetchImpl?, now? (ms clock) }  -> { verify(token) -> Promise<boolean> }
+// opts: { team, aud, fetchImpl?, now? (ms clock) }  -> { verify(token) -> Promise<boolean>, claims(token) -> Promise<object|null> }
 export function createAccessVerifier({ team, aud, fetchImpl = globalThis.fetch, now = Date.now }) {
   const issuer = `https://${team}`;
   let keys = new Map(); // kid -> KeyObject
@@ -48,26 +48,28 @@ export function createAccessVerifier({ team, aud, fetchImpl = globalThis.fetch, 
     return keys.get(kid) || null;
   }
 
-  async function verify(token) {
+  // Verified claims of the token, or null.
+  async function claims(token) {
     try {
-      if (typeof token !== 'string' || token.length > MAX_TOKEN) return false;
+      if (typeof aud !== 'string' || !aud || typeof token !== 'string' || token.length > MAX_TOKEN) return null;
       const parts = token.split('.');
-      if (parts.length !== 3 || parts.some((p) => !/^[A-Za-z0-9_-]+$/.test(p))) return false;
+      if (parts.length !== 3 || parts.some((p) => !/^[A-Za-z0-9_-]+$/.test(p))) return null;
       const header = JSON.parse(b64u(parts[0]).toString('utf8'));
-      if (!header || header.alg !== 'RS256' || typeof header.kid !== 'string') return false;
+      if (!header || header.alg !== 'RS256' || typeof header.kid !== 'string') return null;
       const key = await keyFor(header.kid);
-      if (!key) return false;
-      if (!crypto.verify('RSA-SHA256', Buffer.from(`${parts[0]}.${parts[1]}`), key, b64u(parts[2]))) return false;
+      if (!key) return null;
+      if (!crypto.verify('RSA-SHA256', Buffer.from(`${parts[0]}.${parts[1]}`), key, b64u(parts[2]))) return null;
       const c = JSON.parse(b64u(parts[1]).toString('utf8'));
-      if (!c || typeof c !== 'object' || c.iss !== issuer) return false;
+      if (!c || typeof c !== 'object' || c.iss !== issuer) return null;
       const auds = Array.isArray(c.aud) ? c.aud : [c.aud];
-      if (!auds.includes(aud)) return false;
+      if (!auds.includes(aud)) return null;
       const nowS = Math.floor(now() / 1000);
-      if (typeof c.exp !== 'number' || nowS > c.exp + LEEWAY_S) return false;
-      if (c.nbf !== undefined && (typeof c.nbf !== 'number' || nowS < c.nbf - LEEWAY_S)) return false;
-      return true;
-    } catch { return false; }
+      if (typeof c.exp !== 'number' || nowS > c.exp + LEEWAY_S) return null;
+      if (c.nbf !== undefined && (typeof c.nbf !== 'number' || nowS < c.nbf - LEEWAY_S)) return null;
+      return c;
+    } catch { return null; }
   }
+  const verify = async (token) => (await claims(token)) !== null;
 
-  return { verify };
+  return { verify, claims };
 }

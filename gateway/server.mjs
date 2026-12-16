@@ -19,6 +19,7 @@ import {
 } from './shape.mjs';
 import { PAGE_TEXT_DEF, PAGE_TEXT_NAME, MORE_NAME, moreDef, createBrowserTools, listedTool } from './browser.mjs';
 import { createUi } from './ui.mjs';
+import { createAdmin } from './admin.mjs';
 import { createUiUpstream } from './ui-upstream.mjs';
 import { RETAIL_DEFS, RETAIL_NAMES, createRetailTools } from './retail.mjs';
 import { createEventLog } from './events.mjs';
@@ -71,7 +72,13 @@ const events = createEventLog({ dir: cfg.eventsDir, onError: (e) => log(`events:
 events.start();
 if (events.enabled) log('event log on');
 log(`retail pool workers=${cfg.retailWorkers} queue_max=${cfg.retailQueueMax} queue_wait_ms=${cfg.retailQueueWaitMs}`);
-const ui = createUi({ ui: cfg.ui, upstream: uiUpstream, log, elkDirect: cfg.elkjopDirect, version: VERSION, events });
+const ui = createUi({ ui: cfg.ui, upstream: uiUpstream, log, elkDirect: cfg.elkjopDirect, admin: cfg.admin.enabled, version: VERSION, events });
+// Admin page (/admin, its own Access application). Exit code 75 after "Apply and restart": systemd restarts on failure.
+const admin = createAdmin({
+  cfg, version: VERSION, log, exit: (code) => shutdown(code),
+  stats: () => ({ pool: uiUpstream.stats(), sessions: sessions.size }),
+});
+if (cfg.admin.enabled) log(cfg.admin.authOff ? 'WARNING: admin auth is OFF (BRMCP_ADMIN_AUTH=off, loopback only)' : 'admin enabled');
 if (!cfg.ui.enabled) log('ui disabled (BRMCP_ACCESS_TEAM/BRMCP_ACCESS_AUD not set)');
 else if (cfg.ui.authOff) log('WARNING: ui auth is OFF (BRMCP_UI_AUTH=off, loopback only)');
 else log('ui enabled');
@@ -296,6 +303,7 @@ const httpServer = http.createServer(async (req, res) => {
     if (!cfg.hostnames.includes(host)) return reply(res, 403, { error: 'forbidden host' });
 
     const url = new URL(req.url, 'http://x');
+    if (admin.owns(url.pathname)) return await admin.handle(req, res, url);
     if (ui.owns(url.pathname)) return await ui.handle(req, res, url);
     if (url.pathname !== '/mcp') return reply(res, 404, { error: 'not found' });
     if (!['POST', 'GET', 'DELETE'].includes(req.method)) {
@@ -370,12 +378,12 @@ reaper.unref();
 
 httpServer.listen(cfg.port, cfg.bind, () => log(`listening on ${cfg.bind}:${cfg.port}, upstream ${UPSTREAM_URL.origin}`));
 
-function shutdown() {
+function shutdown(code = 0) {
   log('shutting down');
   clearInterval(reaper);
   httpServer.close();
-  Promise.allSettled([...sessions.values()].map((s) => s.cleanup()).concat(uiUpstream.closeAll())).finally(() => process.exit(0));
-  setTimeout(() => process.exit(0), 5000).unref();
+  Promise.allSettled([...sessions.values()].map((s) => s.cleanup()).concat(uiUpstream.closeAll())).finally(() => process.exit(code));
+  setTimeout(() => process.exit(code), 5000).unref();
 }
-process.on('SIGTERM', shutdown);
-process.on('SIGINT', shutdown);
+process.on('SIGTERM', () => shutdown());
+process.on('SIGINT', () => shutdown());

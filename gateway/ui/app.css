@@ -420,6 +420,8 @@ li[data-state="loading"] .status-text { border-style: dotted; }
 body { padding-bottom: 28px; }
 #appver { position: fixed; left: 6px; bottom: 4px; z-index: 1; font: 600 11px var(--mono); color: var(--muted); background: var(--bg); padding: 0 4px; pointer-events: none; user-select: text; }
 #appver[hidden] { display: none; }
+#admin-link { position: fixed; left: 6px; bottom: 22px; z-index: 1; font: 700 11px var(--mono); color: var(--accent); background: var(--bg); padding: 0 4px; text-decoration: underline; }
+#admin-link[hidden] { display: none; }
 
 .cand .variants { grid-column: 1; font: 600 12px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
 #prod-recheck { margin: 6px 0; }
