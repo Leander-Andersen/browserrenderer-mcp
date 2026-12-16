@@ -313,6 +313,24 @@ from the MCP sessions. `BRMCP_UI_AUTH=off` exists for local testing only and is 
 unless the gateway listens on `127.0.0.1`. The page is served with a strict
 Content-Security-Policy (no inline script or style) and renders shop data as plain text only.
 
+Scanning (`gateway/ui/scan.js`, tests in `test/ui-scan.test.mjs`):
+
+- Camera: the "Scan barcode" button shows when the browser has `getUserMedia` and `enumerateDevices()` lists a `videoinput`
+  (re-checked on `devicechange`; no permission prompt). It reads EAN-13, EAN-8, UPC-A, UPC-E (expanded to UPC-A), ITF-14 and QR.
+  A QR code goes into the search box as text (a shop URL works), a numeric code as the code, and the search starts at once.
+  Browsers with `BarcodeDetector` use it. All others (iPhone Safari, Firefox) load the vendored pure-JS decoder
+  `/ui/zxing.min.js` the first time the button is pressed (no WASM, no CDN, the CSP is unchanged), at about 5 frames a second.
+  The camera is released on a hit, Cancel, Esc, a hidden page and every error.
+- Vendored: `@zxing/library` 0.23.0, `umd/index.min.js` copied unchanged to `gateway/ui/zxing.min.js`,
+  sha256 `3ede94153fb0c5b67a12d7adff6decd827c2b22714fdc6faecf27a8f20937ea6`, Apache-2.0 (`gateway/ui/zxing.LICENSE.txt`).
+  It is not an npm dependency. To update: `npm pack @zxing/library`, replace both files, update this line.
+- Hardware scanners (USB/Bluetooth keyboard wedge): digits less than 50 ms apart form a burst. A burst of 8, 12, 13 or 14 digits
+  ended by Enter/Tab (average under 100 ms a key), or a burst with a valid GS1 check digit followed by 100 ms of silence, is
+  searched wherever the focus is. In the search box the code replaces the box content and the form's own Enter does the one
+  search. In another text field (brand filter) the digits are taken back out and the code is searched, but only when the burst ended
+  with Enter/Tab; without it nothing is touched. Selects and contenteditable are ignored. On the page or a button the Enter is
+  swallowed so it does not click the button. Slower typing and keys with Ctrl/Alt/Meta never count.
+
 ## Token footprint
 
 The gateway trims what an LLM client has to read, without removing any upstream tool or

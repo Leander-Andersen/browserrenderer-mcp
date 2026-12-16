@@ -1,0 +1,435 @@
+// Scanning: the keyboard-wedge burst detector (pure, fake clock), the static files, the camera button, the lazy zxing fallback and
+// a camera decode end to end in a real browser (fake camera = a canvas stream showing a generated barcode).
+// The browser tests need playwright-core and a Chromium; skipped without.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import fs from 'node:fs';
+import { createHash } from 'node:crypto';
+import { once } from 'node:events';
+import { createRequire } from 'node:module';
+import { createUi, CSP } from '../gateway/ui.mjs';
+import { checkMock, CATALOGUE } from './helpers/check-mock.mjs';
+
+await import('../gateway/ui/barcode.js');
+await import('../gateway/ui/scan.js');
+const { Scan, Barcode } = globalThis;
+
+let chromium = null;
+let exe = process.env.BRMCP_TEST_CHROMIUM || '';
+try {
+  chromium = createRequire(import.meta.url)('playwright-core').chromium;
+  if (!exe) exe = chromium.executablePath();
+  if (!exe || !fs.existsSync(exe)) chromium = null;
+} catch { chromium = null; }
+const skip = chromium ? false : 'playwright-core or Chromium not available';
+
+const EAN = CATALOGUE[0].ean; // valid EAN-13
+const UPCA = '036000291452'; // valid UPC-A
+
+// ---- the burst detector, fake clock ----
+function rig(cfg) {
+  let t = 1000; const timers = []; const got = [];
+  const target = { value: 'old' };
+  const burst = Scan.createBurst({
+    cfg, now: () => t,
+    setTimer: (f, ms) => { const o = { f, at: t + ms }; timers.push(o); return o; },
+    clearTimer: (o) => { const i = timers.indexOf(o); if (i >= 0) timers.splice(i, 1); },
+    onScan: (s) => { got.push(s); return true; },
+  });
+  const advance = (ms) => { t += ms; for (const o of [...timers]) if (o.at <= t) { timers.splice(timers.indexOf(o), 1); o.f(); } };
+  const type = (str, gap, tg = target) => { let consumed = false; for (const ch of str) { consumed = burst.key({ key: ch, target: tg }); advance(gap); } return consumed; };
+  return { burst, got, advance, type, target, key: (k, tg = target) => burst.key({ key: k, target: tg }) };
+}
+
+test('Burst: fast digits + Enter is a scan and the Enter is taken over', () => {
+  const r = rig();
+  r.type(EAN, 5);
+  assert.equal(r.key('Enter'), true);
+  assert.equal(r.got.length, 1);
+  assert.equal(r.got[0].code, EAN);
+  assert.equal(r.got[0].via, 'enter');
+  assert.equal(r.got[0].before, 'old');
+});
+
+test('Burst: every length of 8, 12, 13, 14 counts with Enter, others do not', () => {
+  for (const [len, ok] of [[7, false], [8, true], [9, false], [11, false], [12, true], [13, true], [14, true], [15, false]]) {
+    const r = rig();
+    r.type('1234567890123456'.slice(0, len), 3);
+    r.key('Enter');
+    assert.equal(r.got.length, ok ? 1 : 0, `length ${len}`);
+  }
+});
+
+test('Burst: Tab ends a burst too', () => {
+  const r = rig();
+  r.type(EAN, 5);
+  assert.equal(r.key('Tab'), true);
+  assert.equal(r.got[0].via, 'tab');
+});
+
+test('Burst: human typing (80 ms between keys) is never a scan', () => {
+  const r = rig();
+  r.type(EAN, 80);
+  assert.equal(r.key('Enter'), false);
+  r.advance(500);
+  assert.equal(r.got.length, 0);
+});
+
+test('Burst: a pause over 50 ms starts a new burst', () => {
+  const r = rig();
+  r.type('4006381', 5); r.advance(70); r.type('333931', 5);
+  r.key('Enter');
+  assert.equal(r.got.length, 0, 'only 6 digits in the second burst');
+});
+
+test('Burst: average speed over 100 ms per key is refused even if no gap is over 50 ms', () => {
+  const r = rig({ GAP_MS: 200 });
+  r.type(EAN, 120);
+  assert.equal(r.key('Enter'), false);
+  assert.equal(r.got.length, 0);
+});
+
+test('Burst: valid check digit without Enter is a scan after 100 ms of silence', () => {
+  const r = rig();
+  r.type(EAN, 5);
+  assert.equal(r.got.length, 0, 'not yet');
+  r.advance(120);
+  assert.equal(r.got.length, 1);
+  assert.equal(r.got[0].via, 'quiet');
+  assert.equal(r.got[0].code, EAN);
+});
+
+test('Burst: UPC-A and GTIN-14 without Enter, valid check digit', () => {
+  for (const code of [UPCA, '0' + EAN]) {
+    const r = rig();
+    r.type(code, 4); r.advance(150);
+    assert.equal(r.got.length, 1, code);
+  }
+});
+
+test('Burst: invalid check digit without Enter is not a scan', () => {
+  const r = rig();
+  r.type(EAN.slice(0, 12) + String((Number(EAN[12]) + 1) % 10), 5);
+  r.advance(500);
+  assert.equal(r.got.length, 0);
+});
+
+test('Burst: a non-digit key, Ctrl/Alt or auto-repeat in the middle cancels the burst', () => {
+  for (const mid of [{ key: 'a' }, { key: '5', ctrlKey: true }, { key: '5', altKey: true }, { key: '5', repeat: true }]) {
+    const r = rig();
+    r.type(EAN.slice(0, 6), 4);
+    r.burst.key({ ...mid, target: r.target });
+    r.type(EAN.slice(6), 4);
+    r.key('Enter'); r.advance(300);
+    assert.equal(r.got.length, 0, JSON.stringify(mid));
+  }
+});
+
+test('Burst: Shift in the middle (some scanners send it) does not cancel', () => {
+  const r = rig();
+  r.type(EAN.slice(0, 6), 4); r.key('Shift'); r.type(EAN.slice(6), 4);
+  r.key('Enter');
+  assert.equal(r.got.length, 1);
+});
+
+test('Burst: Enter long after the digits (> 100 ms) is not part of the burst', () => {
+  const r = rig({ QUIET_MS: 100 });
+  r.type('12345678', 5); r.advance(400);
+  assert.equal(r.key('Enter'), false);
+});
+
+test('Burst: a second burst after the first works, and a burst never fires twice', () => {
+  const r = rig();
+  r.type(EAN, 4); r.key('Enter'); r.advance(500);
+  r.type(UPCA, 4); r.key('Enter'); r.advance(500);
+  assert.deepEqual(r.got.map((s) => s.code), [EAN, UPCA]);
+});
+
+test('Burst: more than 16 digits is not a code', () => {
+  const r = rig();
+  r.type('12345678901234567890', 3); r.key('Enter'); r.advance(300);
+  assert.equal(r.got.length, 0);
+});
+
+test('gs1Valid agrees with the codes used here', () => {
+  assert.equal(Scan.gs1Valid(EAN), true);
+  assert.equal(Scan.gs1Valid(UPCA), true);
+  assert.equal(Scan.gs1Valid('4006381333932'), false);
+});
+
+// ---- the page ----
+async function host(upstream) {
+  const ui = createUi({ ui: { enabled: true, authOff: true }, upstream, log: () => {} });
+  const stat = { urls: [] };
+  const srv = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://x');
+    if (!ui.owns(url.pathname)) { res.writeHead(404); res.end(); return; }
+    if (url.pathname.startsWith('/ui/api/') && url.pathname !== '/ui/api/config') stat.urls.push(url.pathname + url.search);
+    ui.handle(req, res, url).catch(() => res.end());
+  });
+  srv.listen(0, '127.0.0.1');
+  await once(srv, 'listening');
+  return { url: `http://127.0.0.1:${srv.address().port}/`, stat, close: () => { srv.closeAllConnections(); srv.close(); } };
+}
+async function withPage(fn, { init, viewport = { width: 1200, height: 900 } } = {}) {
+  const h = await host(checkMock());
+  const browser = await chromium.launch({ executablePath: exe, headless: true, args: ['--no-sandbox'] });
+  try {
+    const page = await (await browser.newContext({ viewport })).newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    if (init) await page.addInitScript(init);
+    await page.goto(h.url);
+    await fn(page, h, errors);
+    assert.deepEqual(errors, [], 'no page errors or console errors');
+  } finally { await browser.close(); h.close(); }
+}
+const devices = (kinds) => `(() => {
+  const kinds = ${JSON.stringify(kinds)};
+  const md = navigator.mediaDevices || {};
+  const stub = {
+    getUserMedia: async () => { throw new DOMException('no', 'NotFoundError'); },
+    enumerateDevices: async () => kinds.map((kind) => ({ kind, label: '', deviceId: '' })),
+    addEventListener: (t, f) => { window.__devchange = f; }, removeEventListener() {},
+  };
+  Object.defineProperty(navigator, 'mediaDevices', { value: stub, configurable: true });
+})()`;
+const searches = (h) => h.stat.urls.filter((u) => u.includes(EAN) || u.includes(UPCA));
+
+test('Static: scan.js and the vendored zxing are served as JavaScript, the licence as text, with the unchanged CSP', async () => {
+  const h = await host(checkMock());
+  try {
+    for (const [p, type] of [['ui/scan.js', 'text/javascript'], ['ui/zxing.min.js', 'text/javascript'], ['ui/zxing.LICENSE.txt', 'text/plain']]) {
+      const r = await fetch(h.url + p);
+      assert.equal(r.status, 200, p);
+      assert.ok(r.headers.get('content-type').startsWith(type), `${p}: ${r.headers.get('content-type')}`);
+      assert.equal(r.headers.get('content-security-policy'), CSP);
+    }
+    assert.equal(CSP, "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; " +
+      "media-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+    assert.ok(!/wasm|unsafe/.test(CSP));
+    const body = Buffer.from(await (await fetch(h.url + 'ui/zxing.min.js')).arrayBuffer());
+    assert.equal(createHash('sha256').update(body).digest('hex'), '3ede94153fb0c5b67a12d7adff6decd827c2b22714fdc6faecf27a8f20937ea6', 'vendored file is the published 0.23.0 build');
+    assert.ok(!/WebAssembly/.test(body.toString('latin1')), 'no WASM in the vendored decoder');
+    assert.match(await (await fetch(h.url + 'ui/zxing.LICENSE.txt')).text(), /Apache License/);
+    assert.match(await (await fetch(h.url)).text(), /<script src="\/ui\/scan\.js\?v=[0-9a-f]{12}" defer>/);
+  } finally { h.close(); }
+});
+
+test('Camera button: hidden with no videoinput, shown with one, follows devicechange', { skip }, async () => {
+  await withPage(async (page) => {
+    await page.waitForTimeout(150);
+    assert.equal(await page.$eval('#cam', (e) => e.hidden), true, 'microphone only: no button');
+  }, { init: devices(['audioinput']) });
+  await withPage(async (page) => {
+    await page.waitForFunction(() => !document.getElementById('cam').hidden);
+    assert.equal(await page.$eval('#cam', (e) => e.textContent.trim()), 'Scan barcode');
+    assert.equal(await page.$eval('#cam', (e) => getComputedStyle(e).display !== 'none'), true);
+  }, { init: devices(['audioinput', 'videoinput']) });
+  await withPage(async (page) => {
+    await page.waitForTimeout(150);
+    assert.equal(await page.$eval('#cam', (e) => e.hidden), true);
+    await page.evaluate(() => {
+      navigator.mediaDevices.enumerateDevices = async () => [{ kind: 'videoinput', label: '', deviceId: '' }];
+      window.__devchange();
+    });
+    await page.waitForFunction(() => !document.getElementById('cam').hidden);
+    await page.evaluate(() => { navigator.mediaDevices.enumerateDevices = async () => []; window.__devchange(); });
+    await page.waitForFunction(() => document.getElementById('cam').hidden);
+  }, { init: devices([]) });
+});
+
+test('Camera: the zxing fallback is only injected when the button is pressed without BarcodeDetector, and a refused camera gives a clear note', { skip }, async () => {
+  await withPage(async (page) => {
+    await page.waitForFunction(() => !document.getElementById('cam').hidden);
+    const zx = () => page.evaluate(() => [...document.scripts].filter((s) => s.src.includes('zxing')).length);
+    assert.equal(await zx(), 0, 'not loaded with the page');
+    await page.click('#cam');
+    await page.waitForSelector('#note:not([hidden])');
+    assert.equal(await zx(), 1, 'loaded on the press');
+    assert.equal(await page.evaluate(() => typeof window.ZXing.MultiFormatReader), 'function');
+    assert.match(await page.textContent('#note'), /No camera was found/);
+    assert.equal(await page.$eval('#scan', (e) => e.hidden), true);
+    await page.click('#cam');
+    await page.waitForTimeout(300);
+    assert.equal(await zx(), 1, 'not injected twice');
+  }, { init: `${devices(['videoinput'])}; delete window.BarcodeDetector;` });
+  await withPage(async (page) => {
+    await page.waitForFunction(() => !document.getElementById('cam').hidden);
+    await page.click('#cam');
+    await page.waitForSelector('#note:not([hidden])');
+    assert.equal(await page.evaluate(() => [...document.scripts].filter((s) => s.src.includes('zxing')).length), 0, 'native detector: no fallback');
+  }, { init: `${devices(['videoinput'])}; window.BarcodeDetector = class { static async getSupportedFormats() { return ['ean_13', 'qr_code']; } constructor() {} async detect() { return []; } };` });
+});
+
+// A fake camera: a canvas stream showing the modules as black bars on white (quiet zone 10 modules, 4 px per module).
+function fakeCamera(modules) {
+  return `(() => {
+    const m = ${JSON.stringify(modules)}; const mod = 4; const q = 10 * mod;
+    window.__tracks = [];
+    navigator.mediaDevices.getUserMedia = async () => {
+      const c = document.createElement('canvas'); c.width = m.length * mod + 2 * q; c.height = 240;
+      const x = c.getContext('2d');
+      const paint = () => { x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.fillStyle = '#000'; for (let i = 0; i < m.length; i++) if (m[i] === '1') x.fillRect(q + i * mod, 40, mod, 160); };
+      paint(); const s = c.captureStream(15); setInterval(paint, 60);
+      for (const t of s.getTracks()) { const stop = t.stop.bind(t); t.stop = () => { window.__tracks.push('stopped'); stop(); }; }
+      return s;
+    };
+  })()`;
+}
+
+test('Camera: the zxing fallback decodes a generated EAN-13 from a live video, searches it and releases the camera', { skip }, async () => {
+  const init = `${devices(['videoinput'])}; delete window.BarcodeDetector;`;
+  const modules = Barcode.encode(EAN, 'EAN-13').bits;
+  assert.equal(modules.length, 95);
+  await withPage(async (page, h) => {
+    await page.evaluate(fakeCamera(modules));
+    await page.waitForFunction(() => !document.getElementById('cam').hidden);
+    await page.click('#cam');
+    await page.waitForFunction((c) => document.getElementById('q').value === c, EAN, { timeout: 15000 });
+    await page.waitForSelector('#results:not([hidden]), #cands:not([hidden])');
+    assert.equal(await page.$eval('#scan', (e) => e.hidden), true, 'overlay closed');
+    assert.deepEqual(await page.evaluate(() => window.__tracks.length > 0), true, 'camera tracks stopped');
+    assert.ok(searches(h).length > 0, 'a search for the code ran');
+  }, { init });
+});
+
+test('Camera: Cancel and a hidden page release the camera tracks', { skip }, async () => {
+  const init = `${devices(['videoinput'])}; delete window.BarcodeDetector;`;
+  const blank = Array(120).fill('0').join(''); // a picture with no code in it
+  await withPage(async (page) => {
+    await page.evaluate(fakeCamera(blank));
+    await page.waitForFunction(() => !document.getElementById('cam').hidden);
+    await page.click('#cam');
+    await page.waitForSelector('#scan:not([hidden])');
+    await page.click('#scan-stop');
+    assert.equal(await page.$eval('#scan', (e) => e.hidden), true);
+    assert.ok(await page.evaluate(() => window.__tracks.length) >= 1, 'stopped on Cancel');
+    await page.evaluate(() => { window.__tracks.length = 0; });
+    await page.click('#cam');
+    await page.waitForSelector('#scan:not([hidden])');
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.waitForSelector('#scan', { state: 'hidden' });
+    assert.ok(await page.evaluate(() => window.__tracks.length) >= 1, 'stopped when the page is hidden');
+  }, { init });
+});
+
+test('Decoder: a QR code with a URL comes out of the vendored zxing as text and format', { skip }, async () => {
+  await withPage(async (page) => {
+    const r = await page.evaluate(async () => {
+      await Scan.loadZxing();
+      const Z = window.ZXing;
+      const reader = Scan.zxingReader(Z);
+      const enc = new Z.BrowserQRCodeSvgWriter();
+      // QR: draw through the library's own writer into an SVG, rasterise via canvas
+      const svg = enc.write('https://www.komplett.no/product/1234', 220, 220);
+      svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+      const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg));
+      const img = new Image(); img.src = url; await img.decode();
+      const c = document.createElement('canvas'); c.width = 260; c.height = 260;
+      const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 260, 260); x.drawImage(img, 20, 20);
+      return Scan.decodeImageData(Z, reader, x.getImageData(0, 0, 260, 260));
+    });
+    assert.deepEqual(r, { format: 'qr_code', value: 'https://www.komplett.no/product/1234' });
+  });
+});
+
+// ---- hardware scanner in the page ----
+const typeBurst = async (page, text, delay) => { await page.keyboard.type(text, { delay }); };
+const blurAll = (page) => page.evaluate(() => document.activeElement && document.activeElement.blur());
+
+test('Wedge: a scan with the focus on the page body searches the code, once', { skip }, async () => {
+  await withPage(async (page, h) => {
+    await blurAll(page);
+    await typeBurst(page, EAN, 0);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction((c) => document.getElementById('q').value === c, EAN);
+    await page.waitForSelector('#results:not([hidden]), #cands:not([hidden])');
+    await page.waitForTimeout(500);
+    const n1 = searches(h).length;
+    assert.ok(n1 > 0);
+    await page.waitForTimeout(500);
+    assert.equal(searches(h).length, n1, 'nothing more arrives');
+  });
+});
+
+test('Wedge: a scan in the search box makes exactly one search (the form), with a clean code', { skip }, async () => {
+  await withPage(async (page, h) => {
+    await page.fill('#q', 'x');
+    await page.focus('#q');
+    await page.evaluate(() => { document.getElementById('q').value = ''; });
+    let submits = 0;
+    await page.exposeFunction('__submit', () => { submits++; });
+    await page.evaluate(() => document.getElementById('search').addEventListener('submit', () => window.__submit()));
+    await typeBurst(page, EAN, 0);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#results:not([hidden]), #cands:not([hidden])');
+    await page.waitForTimeout(400);
+    assert.equal(submits, 1);
+    assert.equal(await page.inputValue('#q'), EAN);
+  });
+});
+
+test('Wedge: a scan without Enter (valid check digit) searches after 100 ms of silence', { skip }, async () => {
+  await withPage(async (page, h) => {
+    await blurAll(page);
+    await typeBurst(page, UPCA, 0);
+    await page.waitForFunction((c) => document.getElementById('q').value === c, UPCA);
+    await page.waitForFunction(() => !document.getElementById('results').hidden || !document.getElementById('cands').hidden || !document.getElementById('note').hidden);
+    assert.ok(h.stat.urls.length > 0);
+  });
+});
+
+test('Wedge: slow typing on the page, an invalid code and a short burst do nothing', { skip }, async () => {
+  await withPage(async (page, h) => {
+    await blurAll(page);
+    await typeBurst(page, EAN, 90);
+    await page.keyboard.press('Enter');
+    await typeBurst(page, EAN.slice(0, 12) + String((Number(EAN[12]) + 1) % 10), 0);
+    await page.waitForTimeout(400);
+    await typeBurst(page, '12345', 0);
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(400);
+    assert.equal(await page.inputValue('#q'), '');
+    assert.equal(h.stat.urls.length, 0);
+  });
+});
+
+test('Wedge: a scan ending in Enter inside another text field takes the digits back out and searches', { skip }, async () => {
+  await withPage(async (page, h) => {
+    await page.evaluate(() => { document.getElementById('brand-find').hidden = false; });
+    await page.fill('#brand-filter', 'ph');
+    await typeBurst(page, EAN, 0);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction((c) => document.getElementById('q').value === c, EAN);
+    assert.equal(await page.inputValue('#brand-filter'), 'ph', 'the field is back to what it was');
+    await page.waitForSelector('#results:not([hidden]), #cands:not([hidden])');
+  });
+});
+
+test('Wedge: digits in another text field without Enter are left alone (no search)', { skip }, async () => {
+  await withPage(async (page, h) => {
+    await page.evaluate(() => { document.getElementById('brand-find').hidden = false; });
+    await page.focus('#brand-filter');
+    await typeBurst(page, EAN, 0);
+    await page.waitForTimeout(500);
+    assert.equal(await page.inputValue('#q'), '', 'the code did not go to the search box');
+    assert.equal(h.stat.urls.length, 0);
+  });
+});
+
+test('Wedge: normal shortcuts still work (Alt+1, slash)', { skip }, async () => {
+  await withPage(async (page) => {
+    await blurAll(page);
+    await page.keyboard.press('/');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'q');
+    await blurAll(page);
+    await page.keyboard.press('Alt+1');
+    assert.equal(await page.inputValue('#q'), '');
+  });
+});
