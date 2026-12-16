@@ -331,6 +331,58 @@ Scanning (`gateway/ui/scan.js`, tests in `test/ui-scan.test.mjs`):
   with Enter/Tab; without it nothing is touched. Selects and contenteditable are ignored. On the page or a button the Enter is
   swallowed so it does not click the button. Slower typing and keys with Ctrl/Alt/Meta never count.
 
+## Admin page
+
+`https://<BRMCP_HOSTNAME>/admin` lets an admin view and change gateway settings without a shell (HTML page plus a JSON
+API under `/admin/api/`). The env file and the CLI keep working exactly as before. It shows:
+
+- Status: version, uptime, retail worker pool (workers, busy, queue length) and the number of MCP sessions.
+- Editable settings, each with a type-appropriate input, help text, a source badge (`default`, `env file`,
+  `admin override`), the default, the env file value and the running value, plus Save and "Reset to file value":
+  `BRMCP_RETAIL_WORKERS`, `BRMCP_RETAIL_QUEUE_MAX`, `BRMCP_RETAIL_QUEUE_WAIT_MS`, `BRMCP_ELKJOP_DIRECT`,
+  `BRMCP_MAX_SESSIONS`, `BRMCP_SESSION_EVICT_IDLE_MS`, `BRMCP_SESSION_IDLE_MS`, `BRMCP_SNAPSHOT_MODE`,
+  `BRMCP_SCREENSHOT_SCALE`, `BRMCP_MAX_RESULT_CHARS`, `BRMCP_PAGE_TEXT_CHARS`, `BRMCP_FIND_CHARS`. Ranges and
+  validation are the ones the env file uses (one table, `gateway/settings.mjs`). All of them need a gateway restart.
+- Read-only values (set them in `/etc/browserrenderer-mcp/browserrenderer-mcp.env`): hostname, bind, port, Access team,
+  AUD tags (truncated), auth state, profile mode, executable path, no-sandbox, identity file path, navigation timeout,
+  viewport, events dir. `notify.env` and every secret are never read or shown.
+- The last 50 changes.
+
+The price page shows a small "Admin" link next to its version label when the admin page is enabled.
+
+Access setup (security-critical): the admin page has its **own** Cloudflare Access application, so the price page's
+users do not get in.
+
+1. Zero Trust > Access > Applications > Add > Self-hosted: same hostname, path `admin*`, a policy that allows only the
+   admins. WAF: add the same Skip exception for the path `/admin` and `/admin/` prefix as for `/ui/`.
+2. Copy that application's **AUD tag** and add to the env file (the team domain is the existing `BRMCP_ACCESS_TEAM`):
+
+   ```
+   BRMCP_ADMIN_AUD=<the admin application's AUD tag>
+   ```
+
+   then `systemctl restart browserrenderer-mcp`. Without `BRMCP_ADMIN_AUD` everything under `/admin` answers 404, like
+   any unknown path.
+
+Every `/admin` request (page, static files, API) must carry a `Cf-Access-Jwt-Assertion` whose `aud` is
+`BRMCP_ADMIN_AUD`; a token for the price page's application is refused (403). There is no LAN bypass. Changes are POST
+only, JSON bodies up to 16 KB with `Content-Type: application/json`, same-origin (`Sec-Fetch-Site`, or `Origin` equal
+to `Host`), and the API is limited to 120 requests a minute. The page has the same strict Content-Security-Policy as the
+price page. `BRMCP_ADMIN_AUTH=off` exists for local testing only and is refused unless `BRMCP_BIND=127.0.0.1`.
+
+Storage: overrides are written atomically (temp file and rename, mode 0640) to
+`/var/lib/browserrenderer-gateway/admin-settings.json` (inside `BRMCP_GATEWAY_DATA_DIR`). At startup the gateway applies the
+env file first, then the overrides, validated with the same rules. An invalid, unknown or unreadable override is ignored
+with a log line and never stops the service (an invalid value in the env file still does, exit 78). Delete the file to
+drop every override. The change log is `admin-changes.log` in the same directory, append-only NDJSON with `time`,
+`email` (the Access identity, `local-test` when auth is off), `setting`, `old`, `new` and `action` (`set`, `reset`,
+`restart`).
+
+Restart: "Apply and restart gateway" (enabled only while a saved change is waiting) answers 202, then the gateway shuts
+down cleanly and exits with code 75, which is not in the unit's `RestartPreventExitStatus=78`, so systemd's
+`Restart=on-failure` starts it again after 5 seconds. The page polls `/admin/api/status` until the gateway is back. The
+MCP sessions and lookups in flight are dropped, as with any restart; the browser backend is not restarted.
+
 ## Token footprint
 
 The gateway trims what an LLM client has to read, without removing any upstream tool or
@@ -396,7 +448,7 @@ always listed.
 
 ## Version
 
-The package has its own version (`package.json`, currently 0.1.0), independent of the pinned
+The package has its own version (`package.json`, currently 0.8.0), independent of the pinned
 `@playwright/mcp` version in its dependencies. The gateway reports it as its MCP server version.
 
 ## Build

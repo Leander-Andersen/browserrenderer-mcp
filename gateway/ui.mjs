@@ -41,7 +41,7 @@ export const CACHE_MS = 600000;
 export const CACHE_MAX = 200;
 
 // opts: { ui: cfg.ui, upstream: { call(slot, name, args, extra) }, log, now?, fetchImpl?, dir? }
-export function createUi({ ui, upstream, log, elkDirect = false, version = null, events = null, now = Date.now, fetchImpl, dir = new URL('./ui/', import.meta.url) }) {
+export function createUi({ ui, upstream, log, elkDirect = false, admin = false, version = null, events = null, now = Date.now, fetchImpl, dir = new URL('./ui/', import.meta.url) }) {
   const verifier = ui.authOff ? null : createAccessVerifier({ team: ui.team, aud: ui.aud, fetchImpl, now });
   const files = new Map();
   const loadFile = (name) => {
@@ -378,7 +378,7 @@ export function createUi({ ui, upstream, log, elkDirect = false, version = null,
     const api = { '/ui/api/compare': 'compare', '/ui/api/lookup': 'lookup', '/ui/api/search': 'search', '/ui/api/outlet': 'outlet', '/ui/api/config': 'config' }[p];
     if (!api) return plain(res, 404, 'not found');
     if (!sameOrigin(req)) return plain(res, 403, 'forbidden');
-    if (api === 'config') return sendJson(res, 200, { elkDirect, outlet: true, version, categories: categoryTree() });
+    if (api === 'config') return sendJson(res, 200, { elkDirect, outlet: true, version, admin, categories: categoryTree() });
     const t = now();
     while (hits.length && t - hits[0] >= 60000) hits.shift();
     if (hits.length >= MAX_PER_MINUTE) return fail(res, api, started, 429, 'Rate limit reached, try again shortly');

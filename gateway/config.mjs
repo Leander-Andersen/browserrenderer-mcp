@@ -1,16 +1,19 @@
 // Gateway configuration, read once from the environment (systemd EnvironmentFile).
 import os from 'node:os';
+import path from 'node:path';
 import { validTeamHost } from './access.mjs';
+import { SETTINGS, parseIntText, readOverrides, resolveSettings } from './settings.mjs';
 
+export const OVERRIDES_FILE = 'admin-settings.json';
+
+// Reads the environment object handed to loadConfig (process.env by default).
+let env = process.env;
 function int(name, def, { min = 0, max = Number.MAX_SAFE_INTEGER } = {}) {
-  const raw = process.env[name];
+  const raw = env[name];
   if (raw === undefined || raw.trim() === '') return def;
-  if (!/^\d+$/.test(raw.trim())) throw new Error(`${name} must be a non-negative integer`);
-  const n = Number(raw.trim());
-  if (n < min || n > max) throw new Error(`${name} must be between ${min} and ${max}`);
-  return n;
+  return parseIntText(name, raw, { min, max });
 }
-const str = (name, def = '') => (process.env[name] ?? def).trim().replace(/^(["'])(.*)\1$/, '$2').trim();
+const str = (name, def = '') => (env[name] ?? def).trim().replace(/^(["'])(.*)\1$/, '$2').trim();
 
 // Upstream tools listed directly by default; the others are reached through browser_more.
 export const DEFAULT_DIRECT_TOOLS = [
@@ -30,15 +33,10 @@ export function parseDirectTools(raw) {
   return new Set(names);
 }
 
-// Like int() but out-of-range values are clamped instead of rejected.
-function clampInt(name, def, min, max) {
-  const raw = process.env[name];
-  if (raw === undefined || raw.trim() === '') return def;
-  if (!/^\d+$/.test(raw.trim())) throw new Error(`${name} must be a non-negative integer`);
-  return Math.min(max, Math.max(min, Number(raw.trim())));
-}
-
-export function loadConfig() {
+// opts: { env? (default process.env), log? } . Order: defaults, environment, then the admin overrides file
+// (<data dir>/admin-settings.json), which is validated with the same rules; a bad override is ignored.
+export function loadConfig({ env: envIn = process.env, log = (m) => console.error(`gateway: ${m}`) } = {}) {
+  env = envIn;
   const hostnames = str('BRMCP_HOSTNAME')
     .split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
   if (hostnames.length === 0) throw new Error('BRMCP_HOSTNAME is empty');
@@ -63,11 +61,6 @@ export function loadConfig() {
     });
   if (prefixes.length === 0) throw new Error('ALERT_LINK_PREFIXES is empty');
 
-  const snapshotMode = str('BRMCP_SNAPSHOT_MODE', 'outline').toLowerCase();
-  if (!['outline', 'interactive', 'full'].includes(snapshotMode)) {
-    throw new Error('BRMCP_SNAPSHOT_MODE must be outline, interactive or full');
-  }
-
   // Price compare page: needs the Access team + AUD, or BRMCP_UI_AUTH=off on a loopback bind (local testing).
   const accessTeam = str('BRMCP_ACCESS_TEAM').toLowerCase();
   const accessAud = str('BRMCP_ACCESS_AUD');
@@ -80,42 +73,45 @@ export function loadConfig() {
 
   const dataDirV = str('BRMCP_GATEWAY_DATA_DIR', '/var/lib/browserrenderer-gateway');
   const eventsDir = str('BRMCP_EVENTS_DIR', `${dataDirV}/events`);
-  const elkDirect = str('BRMCP_ELKJOP_DIRECT', 'off').toLowerCase();
-  if (elkDirect !== 'on' && elkDirect !== 'off') throw new Error('BRMCP_ELKJOP_DIRECT must be on or off');
+
+  // Admin page (/admin): its own Access application (own AUD, same team), or BRMCP_ADMIN_AUTH=off on loopback (local testing).
+  const adminAud = str('BRMCP_ADMIN_AUD');
+  if (adminAud && !/^[A-Za-z0-9._-]{8,128}$/.test(adminAud)) throw new Error('BRMCP_ADMIN_AUD must be the AUD tag of the admin Access application');
+  const adminAuth = str('BRMCP_ADMIN_AUTH', 'on').toLowerCase();
+  if (adminAuth !== 'on' && adminAuth !== 'off') throw new Error('BRMCP_ADMIN_AUTH must be on or off');
+  if (adminAuth === 'off' && bind !== '127.0.0.1') throw new Error('BRMCP_ADMIN_AUTH=off is only allowed with BRMCP_BIND=127.0.0.1 (loopback)');
+  const admin = { authOff: adminAuth === 'off', team: accessTeam, aud: adminAud, enabled: adminAuth === 'off' || Boolean(accessTeam && adminAud) };
+
+  // Editable settings: environment first, then the overrides file the admin page writes (never stops the service).
+  const overridesFile = path.join(dataDirV, OVERRIDES_FILE);
+  const settingSources = resolveSettings(env, readOverrides(overridesFile, log), log);
+  const editable = Object.fromEntries(SETTINGS.map((d) => [d.key, settingSources[d.env].value]));
 
   return {
     ui,
-    elkjopDirect: elkDirect === 'on',
-    retailWorkers: clampInt('BRMCP_RETAIL_WORKERS', 5, 1, 16),
-    retailQueueMax: clampInt('BRMCP_RETAIL_QUEUE_MAX', 100, 0, 10000),
-    retailQueueWaitMs: clampInt('BRMCP_RETAIL_QUEUE_WAIT_MS', 90000, 1000, 3600000),
+    admin,
+    settingSources,
+    overridesFile,
+    ...editable,
     eventsDir: eventsDir.toLowerCase() === 'off' ? '' : eventsDir,
     hostnames,
     bind,
     port: int('BRMCP_PORT', 8931, { min: 1, max: 65535 }),
     upstreamPort: int('BRMCP_UPSTREAM_PORT', 8932, { min: 1, max: 65535 }),
     dataDir: str('BRMCP_GATEWAY_DATA_DIR', '/var/lib/browserrenderer-gateway'),
-    sessionIdleMs: int('BRMCP_SESSION_IDLE_MS', 3600000, { min: 1000 }),
-    maxSessions: int('BRMCP_MAX_SESSIONS', 20, { min: 1 }),
-    sessionEvictIdleMs: int('BRMCP_SESSION_EVICT_IDLE_MS', 120000, { min: 0 }),
     upstreamCallTimeoutMs: int('BRMCP_UPSTREAM_TIMEOUT_MS', 120000, { min: 1000 }),
     smtp: {
       host: str('SMTP_HOST'),
       port: int('SMTP_PORT', 587, { min: 1, max: 65535 }),
       security: smtpSecurity,
       user: str('SMTP_USER'),
-      pass: process.env.SMTP_PASS ?? '',
+      pass: env.SMTP_PASS ?? '',
       from: str('MAIL_FROM'),
       to: str('MAIL_TO'),
     },
     alertPrefixes: prefixes,
     alertMaxPerDay: int('ALERT_MAX_PER_DAY', 20, { min: 1 }),
-    snapshotMode,
-    screenshotScalePct: int('BRMCP_SCREENSHOT_SCALE', 60, { min: 10, max: 100 }),
-    maxResultChars: int('BRMCP_MAX_RESULT_CHARS', 40000, { min: 1000 }),
-    pageTextChars: int('BRMCP_PAGE_TEXT_CHARS', 8000, { min: 1, max: 200000 }),
-    findChars: int('BRMCP_FIND_CHARS', 6000, { min: 1, max: 200000 }),
-    directTools: parseDirectTools(process.env.BRMCP_DIRECT_TOOLS),
+    directTools: parseDirectTools(env.BRMCP_DIRECT_TOOLS),
     hostname: os.hostname(),
   };
 }

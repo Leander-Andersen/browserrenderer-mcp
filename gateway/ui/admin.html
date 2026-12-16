@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>Gateway admin</title>
+<link rel="stylesheet" href="/admin/app.css">
+<link rel="stylesheet" href="/admin/admin.css">
+<script src="/admin/admin.js" defer></script>
+</head>
+<body>
+<main class="wrap">
+  <header class="top">
+    <h1>Gateway admin</h1>
+    <span class="top-links"><span id="adm-ver" class="ver" aria-label="Gateway version"></span> <a href="/" class="link-btn">Price page</a></span>
+  </header>
+
+  <div id="adm-note" class="note" role="status" aria-live="polite" hidden></div>
+
+  <section aria-labelledby="h-status">
+    <div class="sec-head"><h2 id="h-status">Status</h2><button type="button" id="adm-refresh" class="link-btn">Refresh</button></div>
+    <dl id="adm-status" class="kv"></dl>
+  </section>
+
+  <section id="adm-pending" class="pending" aria-labelledby="h-restart" hidden>
+    <h2 id="h-restart">Changes waiting for a restart</h2>
+    <p id="adm-pending-text" class="foot"></p>
+    <button type="button" id="adm-restart" class="primary" disabled>Apply and restart gateway</button>
+  </section>
+  <section id="adm-nopending" aria-label="Restart">
+    <button type="button" id="adm-restart-idle" class="secondary" disabled title="Enabled when a saved change needs a restart">Apply and restart gateway</button>
+    <span class="foot">Enabled when a saved change needs a restart. The gateway is back after about 10 seconds; this page waits for it.</span>
+  </section>
+
+  <div id="adm-settings"></div>
+
+  <section aria-labelledby="h-ro">
+    <div class="sec-head"><h2 id="h-ro">Read-only</h2></div>
+    <p class="foot">Set in <code id="adm-envfile">/etc/browserrenderer-mcp/browserrenderer-mcp.env</code>, then restart the service. Secrets are never shown.</p>
+    <dl id="adm-readonly" class="kv"></dl>
+  </section>
+
+  <section aria-labelledby="h-log">
+    <div class="sec-head"><h2 id="h-log">Last changes</h2></div>
+    <div class="tablewrap">
+      <table class="log">
+        <thead><tr><th>Time</th><th>Who</th><th>Action</th><th>Setting</th><th>Old</th><th>New</th></tr></thead>
+        <tbody id="adm-log"></tbody>
+      </table>
+    </div>
+    <p id="adm-log-empty" class="foot" hidden>No changes yet.</p>
+  </section>
+</main>
+</body>
+</html>
