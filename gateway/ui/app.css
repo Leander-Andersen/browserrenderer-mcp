@@ -413,6 +413,8 @@ li[data-state="loading"] .status-text { border-style: dotted; }
 .chkbtn:focus-visible, .chkretry:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
 .chknote { font: 700 13px var(--font); color: var(--muted); overflow-wrap: anywhere; }
 .shopchip.checked { border-style: dashed; }
+.shopchip .chip-variant { border-left: 2px solid var(--line); padding: 0 6px; font: 600 11px var(--mono); color: var(--muted); display: inline-flex; align-items: center; }
+.shopchip.variant { border-style: dotted; }
 .chip-mark { padding: 2px 6px 2px 0; align-self: center; font: 800 12px var(--font); }
 @media (max-width: 720px) { .chkbtn, .chkretry { min-height: 36px; } }
 

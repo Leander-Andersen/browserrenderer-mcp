@@ -289,5 +289,48 @@
     return q ? q.size : 0;
   }
 
-  globalThis.PriceSeries = { keyOf, build, defaultSize, titleOf, nameSize, normCode, queryInfo, rankRow, promote, querySize };
+  // ---- a searched model code or GTIN: only the requested product ----
+  // A code search is a query of one token that looks like a model code (letters and digits, 5+ characters, may hold . - /) or a GTIN
+  // (8, 12, 13 or 14 digits). -> { kind: 'gtin', code, g14 } | { kind: 'model', code } | null. Words, URLs and advanced syntax are not code searches.
+  const g14Of = (v) => { const d = typeof v === 'string' || typeof v === 'number' ? String(v).replace(/\D/g, '') : ''; return d.length >= 8 && d.length <= 14 ? d.padStart(14, '0') : ''; };
+  function codeQuery(text) {
+    const t = String(text || '').trim();
+    if (!t || /\s/.test(t)) return null;
+    if (/^(?:\d{8}|\d{12,14})$/.test(t)) return { kind: 'gtin', code: t, g14: t.padStart(14, '0') };
+    if (!/^[A-Za-z0-9][A-Za-z0-9./-]*$/.test(t) || /^www\./i.test(t) || /^[a-z0-9-]+\.[a-z]{2,}\//i.test(t)) return null;
+    const c = normCode(t);
+    if (c.length < 5 || !/\d/.test(c) || !/[A-Z]/.test(c)) return null;
+    return { kind: 'model', code: c };
+  }
+  // One shop's item (or a merged row's own fields) is the requested product: its mpn, a model word of its name, or its GTIN is the query.
+  function itemExact(item, cq) {
+    if (!item || !cq) return false;
+    if (cq.kind === 'gtin') return g14Of(item.ean) === cq.g14;
+    if (item.mpn && normCode(item.mpn) === cq.code) return true;
+    for (const w of String(item.name || '').split(/[\s,;()[\]]+/)) if (/\d/.test(w) && /[A-Za-z]/.test(w) && normCode(w) === cq.code) return true;
+    return false;
+  }
+  const rowExact = (row, cq) => (row.shops || []).some((e) => itemExact(e, cq)) || itemExact(row, cq)
+    || (cq.kind === 'gtin' ? g14Of(row.ean) === cq.g14 : (row.models || []).includes(cq.code));
+  // rows -> { cq, exact: [rows], variant: [rows], other: [rows] } (each in the order given), or null when text is no code search or no row matches.
+  // A variant row has the series and size of an exact row (same brand|series|size key) but another model code.
+  function classify(rows, text) {
+    const cq = codeQuery(text);
+    if (!cq) return null;
+    const exact = rows.filter((r) => rowExact(r, cq));
+    if (!exact.length) return null;
+    const keys = new Set();
+    for (const r of exact) { const k = keyOf(r); if (k && k.how === 'model') keys.add(`${k.key}|${k.size}`); }
+    const variant = []; const other = [];
+    for (const r of rows) {
+      if (exact.includes(r)) continue;
+      const k = keys.size ? keyOf(r) : null;
+      (k && k.how === 'model' && keys.has(`${k.key}|${k.size}`) ? variant : other).push(r);
+    }
+    return { cq, exact, variant, other };
+  }
+  // The shop chips of a shown row that carry another model code than the one searched: [{ site, mpn }] by shop.
+  const variantChips = (row, cq, isVariantRow) => (row.shops || []).filter((e) => (isVariantRow || !itemExact(e, cq)) && (e.mpn || isVariantRow));
+
+  globalThis.PriceSeries = { codeQuery, itemExact, classify, variantChips, keyOf, build, defaultSize, titleOf, nameSize, normCode, queryInfo, rankRow, promote, querySize };
 })();

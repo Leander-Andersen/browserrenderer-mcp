@@ -77,6 +77,7 @@
     const groups = new Set();
     const byKey = new Map(); // key -> Set of groups
     const seen = new Set(); // "site:id"
+    const seenUrl = new Set(); // "site:url" of the new items a shop listed (a shop may list one product twice)
     let seq = 0;
 
     const index = (g, key) => {
@@ -112,8 +113,18 @@
     // Returns true when anything was added.
     function add(site, items) {
       let changed = false;
+      const sigs = new Set();
       for (const it of Array.isArray(items) ? items : []) {
         if (!it || typeof it.price !== 'number' || !it.id || seen.has(`${site}:${it.id}`)) continue;
+        if (it.used !== true) {
+          // the same listing twice (same url, else the same model, name and price): the first one stands
+          const u = typeof it.url === 'string' && it.url ? `${site}:${it.url}` : '';
+          const m = normModel(it.mpn);
+          const sig = m ? `${m}|${String(it.name || '').toLowerCase()}|${it.price}` : '';
+          if ((u && seenUrl.has(u)) || (sig && sigs.has(sig))) { seen.add(`${site}:${it.id}`); continue; }
+          if (u) seenUrl.add(u);
+          if (sig) sigs.add(sig);
+        }
         seen.add(`${site}:${it.id}`);
         const entry = {
           site, id: String(it.id), name: String(it.name || ''), price: it.price, before: typeof it.before === 'number' ? it.before : null,
