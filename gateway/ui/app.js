@@ -2210,7 +2210,15 @@
   });
 
   // ---- start ----
-  Scan.watchCamera((ok) => { $('cam').hidden = !ok; });
+  let camWarm = false;
+  const warmCam = () => { if (!camWarm) { camWarm = true; Scan.preload(); } };
+  Scan.watchCamera((ok) => {
+    $('cam').hidden = !ok;
+    // Without a usable BarcodeDetector the self-hosted decoder is fetched while the browser is idle (or on the first touch of the button).
+    if (ok && !camWarm) { if (window.requestIdleCallback) requestIdleCallback(warmCam, { timeout: 4000 }); else setTimeout(warmCam, 2000); }
+  });
+  $('cam').addEventListener('pointerdown', warmCam);
+  $('cam').addEventListener('touchstart', warmCam, { passive: true });
   $('cam').addEventListener('click', startScan);
   Scan.wedge({ q, search: () => search(), enabled: () => $('help').hidden && $('outlet').hidden });
   // What the server offers: the category list and whether the direct Elkjøp path is enabled.

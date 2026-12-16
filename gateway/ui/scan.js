@@ -185,6 +185,37 @@
     };
   }
 
+  // The decoder for one camera session: the native BarcodeDetector, falling back to zxing for good on the first detect() error.
+  async function makeDecoder() {
+    let native = null;
+    try { native = await nativeDecoder(); } catch { native = null; }
+    if (!native) return zxingDecoder();
+    let fallback = null;
+    return async (video) => {
+      if (!fallback) {
+        try { return await native(video); } catch { fallback = zxingDecoder(); }
+      }
+      return (await fallback)(video);
+    };
+  }
+
+  // iOS reports videoWidth 0 until loadedmetadata.
+  function waitMeta(video, ms = 5000) {
+    if (video.readyState >= 1 && video.videoWidth) return Promise.resolve();
+    return new Promise((resolve) => {
+      const done = () => { clearTimeout(t); video.removeEventListener('loadedmetadata', done); resolve(); };
+      const t = setTimeout(done, ms);
+      video.addEventListener('loadedmetadata', done);
+    });
+  }
+
+  // Warms up the self-hosted decoder when the browser has no usable BarcodeDetector, so the first decode is not delayed.
+  async function preload() {
+    let native = null;
+    try { native = await nativeDecoder(); } catch { native = null; }
+    if (!native) loadZxing().catch(() => {});
+  }
+
   // opts: { video, expandUpcE(d8) -> d12, onOpen(), onClose(), onCode(value, format), onFail(message) }
   // onClose runs whenever the camera has been released, by stop() or by itself (page hidden, error, a code found).
   function camera(opts) {
@@ -205,16 +236,24 @@
       const alive = () => my === gen;
       try {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw Object.assign(new Error('no camera api'), { name: 'NotFoundError' });
-        let decode = null;
-        try { decode = await nativeDecoder(); } catch { decode = null; }
-        if (!decode) decode = await zxingDecoder();
-        if (!alive()) return;
-        const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+        // getUserMedia must run inside the user gesture (iOS Safari refuses it after a long await), so it is called first, with no await
+        // before it. The decoder (maybe a 360 KB script) loads meanwhile.
+        let streamP;
+        try { streamP = Promise.resolve(navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false })); } catch (e) { streamP = Promise.reject(e); }
+        const decodeP = makeDecoder();
+        decodeP.catch(() => {}); streamP.catch(() => {});
+        const s = await streamP.catch((e) => { decodeP.catch(() => {}); throw e; });
         if (!alive()) { release(s); return; }
         stream = s; wasOpen = true;
         opts.video.srcObject = s;
         if (opts.onOpen) opts.onOpen();
-        await opts.video.play();
+        const v = opts.video;
+        v.setAttribute('playsinline', ''); v.playsInline = true; v.muted = true;
+        await v.play();
+        if (!alive()) return;
+        await waitMeta(v);
+        if (!alive()) return;
+        const decode = await decodeP;
         if (!alive()) return;
         busy = false;
         const tick = async () => {
@@ -248,5 +287,5 @@
     return { start, stop, active: () => !!stream || busy };
   }
 
-  globalThis.Scan = { CFG, gs1Valid, createBurst, wedge, hasCamera, watchCamera, camera, loadZxing, zxingReader, decodeImageData };
+  globalThis.Scan = { CFG, gs1Valid, createBurst, wedge, hasCamera, watchCamera, camera, preload, loadZxing, zxingReader, decodeImageData };
 })();
