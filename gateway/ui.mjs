@@ -26,6 +26,9 @@ const STATIC = {
   '/ui/value.js': ['value.js', 'text/javascript; charset=utf-8'],
   '/ui/barcode.js': ['barcode.js', 'text/javascript; charset=utf-8'],
   '/ui/series.js': ['series.js', 'text/javascript; charset=utf-8'],
+  '/ui/scan.js': ['scan.js', 'text/javascript; charset=utf-8'],
+  '/ui/zxing.min.js': ['zxing.min.js', 'text/javascript; charset=utf-8'], // @zxing/library 0.23.0, pure JS, loaded lazily by scan.js
+  '/ui/zxing.LICENSE.txt': ['zxing.LICENSE.txt', 'text/plain; charset=utf-8'],
   '/ui/app.css': ['app.css', 'text/css; charset=utf-8'],
   '/ui/icon.svg': ['icon.svg', 'image/svg+xml'],
 };

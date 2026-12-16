@@ -1519,46 +1519,17 @@
   }
 
   // ---- camera ----
-  let stream = null; let scanTimer = 0;
-  function stopScan() {
-    clearTimeout(scanTimer);
-    if (stream) { for (const t of stream.getTracks()) t.stop(); stream = null; }
-    const v = $('video'); v.srcObject = null;
-    $('scan').hidden = true;
-  }
-  async function startScan() {
-    if (stream) return;
-    try {
-      const want = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
-      const supported = BarcodeDetector.getSupportedFormats ? await BarcodeDetector.getSupportedFormats() : want;
-      const formats = want.filter((f) => supported.includes(f));
-      const det = new BarcodeDetector({ formats });
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
-      const v = $('video');
-      v.srcObject = stream;
-      $('scan').hidden = false;
-      await v.play();
-      const tick = async () => {
-        if (!stream) return;
-        try {
-          const found = await det.detect(v);
-          if (found.length) {
-            let val = String(found[0].rawValue || '');
-            if (found[0].format === 'upc_e' && /^\d{8}$/.test(val)) val = expandUpcE(val);
-            stopScan();
-            q.value = val;
-            search();
-            return;
-          }
-        } catch { /* try again */ }
-        scanTimer = setTimeout(tick, 200);
-      };
-      tick();
-    } catch {
-      stopScan();
-      note('Could not open the camera.', true);
-    }
-  }
+  // The decoding lives in scan.js (native BarcodeDetector, or the self-hosted zxing fallback loaded on the first press).
+  const cam = Scan.camera({
+    video: $('video'),
+    expandUpcE,
+    onOpen: () => { $('scan').hidden = false; },
+    onClose: () => { $('scan').hidden = true; },
+    onCode: (val) => { q.value = val; search(); },
+    onFail: (msg) => note(msg, true),
+  });
+  const stopScan = () => cam.stop();
+  const startScan = () => cam.start();
 
   // ---- help overlay ----
   let helpFrom = null;
@@ -2156,7 +2127,7 @@
     if (e.key === 'Escape') {
       if (help) { e.preventDefault(); toggleHelp(false); return; }
       if (!$('outlet').hidden) { e.preventDefault(); closeOutlet(true); return; }
-      if (stream) { e.preventDefault(); stopScan(); q.focus(); return; }
+      if (cam.active()) { e.preventDefault(); stopScan(); q.focus(); return; }
       if (t === q) {
         e.preventDefault();
         if (q.value) { q.value = ''; S.histIdx = -1; } else if (!$('results').hidden || !$('cands').hidden || !$('note').hidden) resetView();
@@ -2237,12 +2208,9 @@
   });
 
   // ---- start ----
-  if ('BarcodeDetector' in window && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-    const want = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
-    const check = BarcodeDetector.getSupportedFormats ? BarcodeDetector.getSupportedFormats() : Promise.resolve(want);
-    check.then((sup) => { if (want.some((f) => sup.includes(f))) $('cam').hidden = false; }).catch(() => {});
-    $('cam').addEventListener('click', startScan);
-  }
+  Scan.watchCamera((ok) => { $('cam').hidden = !ok; });
+  $('cam').addEventListener('click', startScan);
+  Scan.wedge({ q, search: () => search(), enabled: () => $('help').hidden && $('outlet').hidden });
   // What the server offers: the category list and whether the direct Elkjøp path is enabled.
   async function loadConfig() {
     try {
