@@ -245,7 +245,7 @@ test('Camera: the zxing fallback is only injected when the button is pressed wit
   await withPage(async (page) => {
     await page.waitForFunction(() => !document.getElementById('cam').hidden);
     const zx = () => page.evaluate(() => [...document.scripts].filter((s) => s.src.includes('zxing')).length);
-    assert.equal(await zx(), 0, 'not loaded with the page');
+    assert.ok(await zx() <= 1, 'at most the idle preload before the press');
     await page.click('#cam');
     await page.waitForSelector('#note:not([hidden])');
     assert.equal(await zx(), 1, 'loaded on the press');
@@ -293,6 +293,59 @@ test('Camera: the zxing fallback decodes a generated EAN-13 from a live video, s
     assert.equal(await page.$eval('#scan', (e) => e.hidden), true, 'overlay closed');
     assert.deepEqual(await page.evaluate(() => window.__tracks.length > 0), true, 'camera tracks stopped');
     assert.ok(searches(h).length > 0, 'a search for the code ran');
+  }, { init });
+});
+
+test('Camera: getUserMedia is called before the decoder script is injected (iOS needs it inside the gesture)', { skip }, async () => {
+  const init = `${devices(['videoinput'])}; delete window.BarcodeDetector; window.requestIdleCallback = () => 0;`;
+  const blank = Array(120).fill('0').join('');
+  await withPage(async (page) => {
+    await page.evaluate(fakeCamera(blank));
+    await page.evaluate(() => {
+      window.__order = [];
+      const real = navigator.mediaDevices.getUserMedia;
+      navigator.mediaDevices.getUserMedia = (...a) => { window.__order.push('gum'); return real(...a); };
+      new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.tagName === 'SCRIPT' && n.src.includes('zxing')) window.__order.push('script'); }).observe(document.head, { childList: true });
+    });
+    await page.waitForFunction(() => !document.getElementById('cam').hidden);
+    assert.deepEqual(await page.evaluate(() => window.__order), [], 'nothing before the press');
+    await page.dispatchEvent('#cam', 'click'); // no pointerdown, so no preload
+    await page.waitForSelector('#scan:not([hidden])');
+    await page.waitForFunction(() => window.ZXing && window.__order.includes('script'));
+    assert.deepEqual(await page.evaluate(() => window.__order), ['gum', 'script']);
+    assert.equal(await page.$eval('#video', (v) => v.playsInline && v.muted && v.hasAttribute('playsinline')), true);
+  }, { init });
+});
+
+test('Camera: pressing the button (pointerdown) preloads the decoder when there is no BarcodeDetector', { skip }, async () => {
+  await withPage(async (page) => {
+    await page.waitForFunction(() => !document.getElementById('cam').hidden);
+    await page.dispatchEvent('#cam', 'pointerdown');
+    await page.waitForFunction(() => window.ZXing);
+  }, { init: `${devices(['videoinput'])}; delete window.BarcodeDetector; window.requestIdleCallback = () => 0;` });
+});
+
+test('Camera: a BarcodeDetector whose detect() throws falls back to zxing and still decodes', { skip }, async () => {
+  const modules = Barcode.encode(EAN, 'EAN-13').bits;
+  const init = `${devices(['videoinput'])}; window.__detects = 0; window.BarcodeDetector = class { static async getSupportedFormats() { return ['ean_13', 'qr_code']; } constructor() {} async detect() { window.__detects++; throw new DOMException('not supported', 'NotSupportedError'); } };`;
+  await withPage(async (page) => {
+    await page.evaluate(fakeCamera(modules));
+    await page.waitForFunction(() => !document.getElementById('cam').hidden);
+    await page.click('#cam');
+    await page.waitForFunction((c) => document.getElementById('q').value === c, EAN, { timeout: 15000 });
+    assert.equal(await page.evaluate(() => window.__detects), 1, 'native tried once, then dropped');
+    assert.equal(await page.evaluate(() => typeof window.ZXing.MultiFormatReader), 'function');
+  }, { init });
+});
+
+test('Camera: getSupportedFormats() throwing means the zxing fallback', { skip }, async () => {
+  const modules = Barcode.encode(EAN, 'EAN-13').bits;
+  const init = `${devices(['videoinput'])}; window.BarcodeDetector = class { static async getSupportedFormats() { throw new Error('nope'); } };`;
+  await withPage(async (page) => {
+    await page.evaluate(fakeCamera(modules));
+    await page.waitForFunction(() => !document.getElementById('cam').hidden);
+    await page.click('#cam');
+    await page.waitForFunction((c) => document.getElementById('q').value === c, EAN, { timeout: 15000 });
   }, { init });
 });
 

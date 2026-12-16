@@ -584,16 +584,16 @@
   function renderMore() {
     const btn = $('more');
     const canMore = S.sites.some((s) => S.shopState.get(s) && S.shopState.get(s).more);
-    btn.hidden = !S.merger || (!canMore && !S.loading);
+    btn.hidden = !S.merger || (!canMore && !S.loading) || !!(S.exact && S.exact.other.length && !S.showOthers);
     btn.setAttribute('aria-disabled', S.loading || !canMore ? 'true' : 'false');
     btn.classList.toggle('busy', S.loading);
     $('more-label').textContent = S.loading ? 'Searching' : 'Load more';
-    const none = S.merger && S.merger.size() > 0 && !canMore && !S.loading;
+    const none = S.merger && S.merger.size() > 0 && !canMore && !S.loading && !(S.exact && S.exact.other.length && !S.showOthers);
     $('cands-foot').textContent = none ? 'No more results.' : '';
   }
 
   function candSig(g, an, open) {
-    return JSON.stringify([g.name, g.mpn, g.brand, g.price, g.before, g.shops.map((e) => [e.site, e.price, e.before, e.clearance, e.checked === true, e.mpn]), chkSig(g), an && [an.specs, an.text, an.score], open, g.outlet, g.outletOnly, g.clearance]);
+    return JSON.stringify([g.name, g.mpn, g.brand, g.price, g.before, g.shops.map((e) => [e.site, e.price, e.before, e.clearance, e.checked === true, e.mpn, e.variant === true]), chkSig(g), an && [an.specs, an.text, an.score], open, g.outlet, g.outletOnly, g.clearance]);
   }
   // "Resolution 2560×1440 +18.6": why the row got its value, with the same arithmetic value.js did.
   function breakdown(an, g) {
@@ -607,6 +607,12 @@
   function shopChip(e) {
     const c = el('span', e.checked ? 'shopchip checked' : 'shopchip');
     c.append(el('span', `chip-name s-${e.site}`, SHOP_NAME[e.site]), el('span', 'chip-price', money(e.price)));
+    if (e.variant) {
+      c.classList.add('variant');
+      const v = el('span', 'chip-variant', e.mpn ? `variant code ${e.mpn}` : 'variant code');
+      v.title = 'Same series and size, different model code (can differ in stand, colour or market)';
+      c.append(v); c.title = v.title;
+    }
     if (e.checked) { c.append(el('span', 'chip-mark', '\u2713')); c.title = `Looked up at ${SHOP_NAME[e.site]} afterwards: it was not in the shop's own search results`; }
     return c;
   }
@@ -1141,6 +1147,22 @@
     say(S.openV.has(id) ? 'Score breakdown shown' : 'Score breakdown hidden');
   }
 
+  // The line above an exact-code result and the button for what the shops returned besides.
+  function renderExact(cl) {
+    const line = $('exact-line'); const btn = $('others');
+    const n = cl ? cl.other.length : 0;
+    line.hidden = !cl;
+    if (cl) line.textContent = S.showOthers ? `Showing the exact match for ${S.q.trim()}, then the other products the shops returned.` : `Showing the exact match for ${S.q.trim()}.`;
+    btn.hidden = !cl || S.showOthers || n === 0;
+    btn.textContent = `Show ${n} other product${n === 1 ? '' : 's'} the shops returned`;
+  }
+  function showOthers() {
+    if (!S.exact || S.showOthers) return;
+    S.showOthers = true;
+    renderCands(); renderMore(); autoCheck();
+    say('Other products shown');
+  }
+
   function renderCands() {
     const ul = $('cands-list');
     const base = S.merger.view();
@@ -1148,8 +1170,30 @@
     S.vm = PriceValue.valueMode(hintIds(), base.map((r) => S.analysed.get(r.id)));
     updateSortUi();
     const eff = effSort();
-    let rows = PriceValue.sortRows(seriesRows(base), eff, { analysed: S.analysed, kind: S.vm.kind });
-    if (eff === 'best' && S.q) rows = PriceSeries.promote(rows, S.q); // a searched model code: its row first, then its series
+    const sortOpts = { analysed: S.analysed, kind: S.vm.kind };
+    // A model-code or EAN search that some shop answered with the product itself: only that product (and its variant codes) is shown,
+    // the rest of what the shops returned waits behind a button.
+    const cl = S.qout ? null : PriceSeries.classify(base, S.q);
+    S.exact = cl;
+    let rows;
+    if (cl) {
+      const sorted = PriceValue.sortRows(base, eff, sortOpts);
+      const ex = new Set(cl.exact); const va = new Set(cl.variant);
+      const mark = (g, isVar) => {
+        const lab = new Set(PriceSeries.variantChips(g, cl.cq, isVar));
+        return lab.size ? { ...g, shops: g.shops.map((e) => (lab.has(e) ? { ...e, variant: true } : e)) } : g;
+      };
+      rows = [...sorted.filter((g) => ex.has(g)).map((g) => mark(g, false)), ...sorted.filter((g) => va.has(g)).map((g) => mark(g, true))];
+      if (S.showOthers) {
+        let rest = PriceValue.sortRows(seriesRows(sorted.filter((g) => !ex.has(g) && !va.has(g))), eff, sortOpts);
+        if (eff === 'best') rest = PriceSeries.promote(rest, S.q);
+        rows = rows.concat(rest);
+      }
+    } else {
+      rows = PriceValue.sortRows(seriesRows(base), eff, sortOpts);
+      if (eff === 'best' && S.q) rows = PriceSeries.promote(rows, S.q); // a searched model code: its row first, then its series
+    }
+    renderExact(cl);
     S.dispRows = rows;
     renderHint(rows, eff);
     const act = document.activeElement;
@@ -1242,7 +1286,7 @@
     S.sites = S.shop === 'all' ? SHOP_IDS : [S.shop];
     S.merger = PriceMerge.createMerger();
     S.shopState = new Map(S.sites.map((s) => [s, { state: 'wait', more: false, n: 0 }]));
-    S.candLi = new Map(); S.offset = 0; S.navigated = false;
+    S.candLi = new Map(); S.offset = 0; S.navigated = false; S.exact = null; S.showOthers = false;
     resetChecks();
     $('cands-list').replaceChildren();
     $('results').hidden = true; $('recent').hidden = true; $('cands').hidden = false;
@@ -2104,6 +2148,7 @@
   });
   $('grp').addEventListener('click', () => setGrp(!S.grp));
   $('more').addEventListener('click', () => loadMore());
+  $('others').addEventListener('click', () => showOthers());
   $('rows').addEventListener('focusin', (e) => {
     const li = e.target.closest && e.target.closest('#rows > li');
     if (li) setCur([...$('rows').children].indexOf(li), false);
@@ -2210,7 +2255,15 @@
   });
 
   // ---- start ----
-  Scan.watchCamera((ok) => { $('cam').hidden = !ok; });
+  let camWarm = false;
+  const warmCam = () => { if (!camWarm) { camWarm = true; Scan.preload(); } };
+  Scan.watchCamera((ok) => {
+    $('cam').hidden = !ok;
+    // Without a usable BarcodeDetector the self-hosted decoder is fetched while the browser is idle (or on the first touch of the button).
+    if (ok && !camWarm) { if (window.requestIdleCallback) requestIdleCallback(warmCam, { timeout: 4000 }); else setTimeout(warmCam, 2000); }
+  });
+  $('cam').addEventListener('pointerdown', warmCam);
+  $('cam').addEventListener('touchstart', warmCam, { passive: true });
   $('cam').addEventListener('click', startScan);
   Scan.wedge({ q, search: () => search(), enabled: () => $('help').hidden && $('outlet').hidden });
   // What the server offers: the category list and whether the direct Elkjøp path is enabled.
