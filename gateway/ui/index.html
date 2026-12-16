@@ -12,6 +12,7 @@
 <script src="/ui/value.js" defer></script>
 <script src="/ui/series.js" defer></script>
 <script src="/ui/barcode.js" defer></script>
+<script src="/ui/query.js" defer></script>
 <script src="/ui/app.js" defer></script>
 </head>
 <body>
@@ -27,9 +28,25 @@
       <div class="line">
         <input id="q" name="q" type="text" inputmode="search" enterkeyhint="search" spellcheck="false" autocapitalize="off" autocorrect="off" maxlength="300" placeholder="Product code, article number, shop URL or text">
         <button type="button" id="hist-btn" class="secondary" aria-haspopup="true" aria-expanded="false" aria-controls="hist-pop" title="Recent searches (or press the up arrow in the box)" disabled>History <span aria-hidden="true">&#9662;</span></button>
+        <button type="button" id="adv-btn" class="secondary" aria-expanded="false" aria-controls="adv-panel" title="Build a search with all / any / none of these words or an exact phrase">Advanced</button>
         <button type="submit" class="primary" title="Search (Enter)">Search</button>
       </div>
       <ul id="hist-pop" class="pop" aria-label="Recent searches" hidden></ul>
+    </div>
+    <div id="adv-panel" class="catpanel advpanel" role="group" aria-label="Advanced search" hidden>
+      <div class="cat-bar">
+        <span class="cat-hint">Fills the search box as you type. In the box: <code>oled 55 (c4 | c5) -refurb "evo"</code></span>
+        <span class="brand-tools">
+          <button type="button" id="adv-clear" class="link-btn">Clear</button>
+          <button type="button" id="adv-close" class="link-btn">Close <kbd>Esc</kbd></button>
+        </span>
+      </div>
+      <div class="adv-grid">
+        <label class="field"><span class="cap">All of these words</span><input id="adv-all" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="oled 55"></label>
+        <label class="field"><span class="cap">Any of these words</span><input id="adv-any" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="c4 c5"></label>
+        <label class="field"><span class="cap">None of these words</span><input id="adv-none" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="refurb"></label>
+        <label class="field"><span class="cap">Exact phrase</span><input id="adv-phrase" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="evo"></label>
+      </div>
     </div>
     <div class="opts">
       <label class="field">
@@ -114,6 +131,7 @@
     <ul id="cands-status" class="shopstates" aria-label="Shops"></ul>
     <p id="cat-line" class="foot" hidden></p>
     <p id="brand-line" class="foot" hidden></p>
+    <p id="adv-line" class="foot" hidden></p>
     <div class="sortbar field" id="sortbar">
       <span class="cap" id="sort-cap">Sort</span>
       <div id="sort" class="seg" role="radiogroup" aria-labelledby="sort-cap" title="Sort the results (Alt+S cycles)">
@@ -191,6 +209,7 @@
     <dl class="keys">
       <dt><kbd>/</kbd> <kbd>Ctrl</kbd>+<kbd>K</kbd></dt><dd>Focus the search box</dd>
       <dt><kbd>Enter</kbd></dt><dd>Search</dd>
+      <dt>Advanced search</dt><dd>In the box: <code>oled 55 (c4 | c5) -refurb "evo"</code>. Words = all of them; <code>a | b</code> or <code>a OR b</code> or (...) = any of; <code>-word</code> or <code>NOT word</code> = leave out; "quotes" = exact phrase. The Advanced button next to the box builds this from four fields. The shops get the plain words, the page then filters what they return</dd>
       <dt><kbd>Esc</kbd></dt><dd>Clear the box, or go back from the results to the box</dd>
       <dt><kbd>↑</kbd> <kbd>↓</kbd> in the box</dt><dd>Earlier searches, like shell history (or the History button)</dd>
       <dt><kbd>Alt</kbd>+<kbd>0</kbd></dt><dd>Search in all shops</dd>

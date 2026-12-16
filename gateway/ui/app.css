@@ -424,3 +424,11 @@ body { padding-bottom: 28px; }
 .cand .variants { grid-column: 1; font: 600 12px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
 #prod-recheck { margin: 6px 0; }
 #prod-recheck[hidden] { display: none; }
+
+/* advanced search builder */
+.advpanel { margin-top: 8px; padding-top: 8px; }
+.advpanel code { font-family: var(--mono); font-weight: 700; }
+.adv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 10px 12px; padding: 0 12px 12px; }
+.adv-grid input[type="text"] { width: 100%; font-size: 16px; }
+.line #adv-btn { border-left: 0; white-space: nowrap; }
+@media (max-width: 720px) { .line #adv-btn { flex: 1 1 0; border-left: 2px solid var(--line); border-top: 0; } }
