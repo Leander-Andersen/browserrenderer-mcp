@@ -856,7 +856,7 @@
     if (left.length && canModel) {
       let learned = '';
       const got = new Map();
-      const res = await chkFetch('/ui/api/search', { q: g.mpn, sites: left.join(','), limit: '5' }, ctl);
+      const res = await chkFetch('/ui/api/search', { q: g.mpn, sites: left.join(','), limit: '5', raw: '1' }, ctl);
       await readNdjson(res, (o) => {
         if (!o.site || !left.includes(o.site) || got.has(o.site)) return;
         const hit = o.status === 'ok' ? (Array.isArray(o.items) ? o.items : []).find((it) => modelHit(g, it)) : null;
@@ -1185,6 +1185,7 @@
   }
 
   function handleSearchLine(o) {
+    if (o.advanced === true) QueryAdv.show(o);
     if (o.site && S.shopState.has(o.site)) {
       const st = S.shopState.get(o.site);
       if (o.status === 'ok') {
@@ -1250,6 +1251,7 @@
     $('cat-line').hidden = !S.qcat.length;
     $('brand-line').textContent = S.qbrand.length ? `Filtered: ${S.qbrand.join(', ')}` : '';
     $('brand-line').hidden = !S.qbrand.length;
+    QueryAdv.reset();
     // The brand list belongs to one query + categories: another query starts a new list (a checked brand stays checked).
     const ctx = [S.q.toLowerCase(), S.qcat.join(','), S.shop, S.qout ? 1 : 0].join('|');
     if (ctx !== S.bctx) { S.bctx = ctx; S.pool = new Map(); }

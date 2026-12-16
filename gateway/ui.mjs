@@ -9,6 +9,7 @@ import {
   validateOutlet, outletParams, outletResult, OUTLET_SITES, validateBrands, brandCacheKey,
 } from './retail.mjs';
 import { randomBytes } from 'node:crypto';
+import { parseQuery, searchTexts, mergeLines } from './query.mjs';
 import { categorySpecs, categoryTree, validateCategories } from './categories.mjs';
 
 export const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; " +
@@ -29,6 +30,7 @@ const STATIC = {
   '/ui/scan.js': ['scan.js', 'text/javascript; charset=utf-8'],
   '/ui/zxing.min.js': ['zxing.min.js', 'text/javascript; charset=utf-8'], // @zxing/library 0.23.0, pure JS, loaded lazily by scan.js
   '/ui/zxing.LICENSE.txt': ['zxing.LICENSE.txt', 'text/plain; charset=utf-8'],
+  '/ui/query.js': ['query.js', 'text/javascript; charset=utf-8'],
   '/ui/app.css': ['app.css', 'text/css; charset=utf-8'],
   '/ui/icon.svg': ['icon.svg', 'image/svg+xml'],
 };
@@ -174,7 +176,7 @@ export function createUi({ ui, upstream, log, elkDirect = false, version = null,
   // ---- search (text query over several shops; one NDJSON line per shop as it answers) ----
   const intParam = (v) => (v === null ? undefined : /^\d{1,4}$/.test(v) ? Number(v) : NaN);
   async function search(req, res, params, started) {
-    const allowed = new Set(['q', 'sites', 'offset', 'limit', 'cat', 'sort', 'fast', 'out', 'brand']);
+    const allowed = new Set(['q', 'sites', 'offset', 'limit', 'cat', 'sort', 'fast', 'out', 'brand', 'raw']);
     for (const k of params.keys()) if (!allowed.has(k)) return fail(res, 'search', started, 400, `Unknown parameter: ${k.slice(0, 20)}`);
     const fa = fastOf(params);
     if (fa.bad) return fail(res, 'search', started, 400, fa.bad);
@@ -202,6 +204,12 @@ export function createUi({ ui, upstream, log, elkDirect = false, version = null,
     });
     if (v.error) return fail(res, 'search', started, 400, v.error);
     const { query, sites, offset, limit } = v.value;
+    // Advanced syntax (AND / OR / NOT / "phrase"): the shops get plain words, the answers are filtered here. raw=1 (the page's
+    // automatic checks by model number) never parses. Plain text, codes, URLs and unparsable input stay exactly as they were.
+    const adv = params.get('raw') === '1' ? { advanced: false } : parseQuery(query);
+    const alt = adv.advanced ? searchTexts(adv) : null;
+    if (adv.advanced && !alt.texts.length) return fail(res, 'search', started, 400, 'Add at least one word to search for, not only words to leave out.');
+    const advInfo = adv.advanced ? { advanced: true, queries: alt.texts, ...(alt.capped ? { capped: true } : {}) } : null;
     const norm = query.toLowerCase().replace(/\s+/g, ' ');
     const categories = v.value.categories || [];
     const category = [...categories].sort().join(',');
@@ -231,8 +239,20 @@ export function createUi({ ui, upstream, log, elkDirect = false, version = null,
       try {
         const run = runnerFor(ac);
         await Promise.all(todo.map(async (site) => {
-          const r = await run(searchParams(site, v.value, opts), { slot: UI_SLOT }, { endpoint: 'ui-search', rid: reqId, arg: query, cat: category, brand, offset }).catch(() => ({ error: 1 }));
-          const line = r.error ? { site, status: 'error' } : searchResult(site, r.raw, offset);
+          let line;
+          if (advInfo) {
+            // one search per OR alternative, one after the other (the worker pool still bounds the shops)
+            const got = [];
+            for (const text of alt.texts) {
+              if (ac.signal.aborted) break;
+              const r = await run(searchParams(site, { ...v.value, query: text }, opts), { slot: UI_SLOT }, { endpoint: 'ui-search', rid: reqId, arg: text, cat: category, brand, offset }).catch(() => ({ error: 1 }));
+              got.push(r.error ? { site, status: 'error' } : searchResult(site, r.raw, offset));
+            }
+            line = { ...mergeLines(site, got.length ? got : [{ site, status: 'error' }], adv, offset), ...advInfo };
+          } else {
+            const r = await run(searchParams(site, v.value, opts), { slot: UI_SLOT }, { endpoint: 'ui-search', rid: reqId, arg: query, cat: category, brand, offset }).catch(() => ({ error: 1 }));
+            line = r.error ? { site, status: 'error' } : searchResult(site, r.raw, offset);
+          }
           if ((line.status === 'ok' || line.status === 'not_found') && !ac.signal.aborted) cachePut(keyOf(site), line);
           emit(line);
         }));
@@ -240,7 +260,7 @@ export function createUi({ ui, upstream, log, elkDirect = false, version = null,
         active--;
       }
     }
-    out({ done: true });
+    out({ done: true, ...(advInfo || {}) });
     res.end();
     apiLog('search', 200, started, ` shops_ok=${lines.filter((l) => l.status === 'ok').length}${todo.length ? '' : ' cache=1'}`);
   }

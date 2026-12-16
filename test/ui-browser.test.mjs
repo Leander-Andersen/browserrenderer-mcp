@@ -178,3 +178,38 @@ test('phone width: no horizontal scroll, rows stack', { skip }, async () => {
     assert.ok(over <= 0, `overflow ${over}`);
   }, { width: 390, height: 800 });
 });
+
+test('advanced builder: four fields write the syntax into the box and read it back; an advanced search filters and explains itself', { skip }, async () => {
+  const up = shopMock();
+  await withPage(up, async (page) => {
+    assert.equal(await page.$eval('#adv-panel', (p) => p.hidden), true);
+    await page.click('#adv-btn');
+    assert.equal(await page.$eval('#adv-panel', (p) => p.hidden), false);
+    assert.equal(await page.$eval('#adv-btn', (b) => b.getAttribute('aria-expanded')), 'true');
+    await page.fill('#adv-all', 'oled 55');
+    await page.fill('#adv-any', 'c4 c5');
+    await page.fill('#adv-none', 'refurb');
+    await page.fill('#adv-phrase', 'evo');
+    assert.equal(await page.$eval('#q', (i) => i.value), 'oled 55 (c4 | c5) -refurb "evo"');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.$eval('#adv-panel', (p) => p.hidden), true);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'adv-btn');
+    await page.fill('#q', 'tv (a | b) -x "y z"');
+    await page.click('#adv-btn');
+    assert.deepEqual(await page.$$eval('#adv-panel input', (is) => is.map((i) => i.value)), ['tv', 'a b', 'x', 'y z']);
+    await page.fill('#adv-all', 'airfryer');
+    await page.fill('#adv-any', '');
+    await page.fill('#adv-phrase', '');
+    await page.fill('#adv-none', 'bosch');
+    assert.equal(await page.$eval('#q', (i) => i.value), 'airfryer -bosch');
+    await page.press('#adv-all', 'Enter');
+    await settled(page);
+    const list = await names(page);
+    assert.ok(list.length > 0);
+    assert.ok(list.every((n) => !/bosch/i.test(n)), 'no Bosch rows');
+    const line = await page.$eval('#adv-line', (e) => ({ hidden: e.hidden, text: e.textContent }));
+    assert.equal(line.hidden, false);
+    assert.ok(line.text.includes('Advanced search: shops were searched for "airfryer"; results filtered on your words.'));
+    assert.ok(up.calls.filter((c) => c.limit === 10).every((c) => c.value === 'airfryer'), 'the shops got the plain words');
+  });
+});
