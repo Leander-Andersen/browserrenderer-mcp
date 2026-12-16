@@ -38,9 +38,9 @@ async function withPage(version, opts, fn) {
 }
 const label = (page) => page.$eval('#appver', (e) => ({ hidden: e.hidden || getComputedStyle(e).display === 'none', text: e.textContent, box: e.getBoundingClientRect().toJSON(), fg: getComputedStyle(e).color, bg: getComputedStyle(e).backgroundColor }));
 
-test('version: shown bottom-left from the config, light and dark, phone width', { skip }, async () => {
+test('version: shown bottom-left from the config, light and dark, desktop width', { skip }, async () => {
   for (const scheme of ['light', 'dark']) {
-    await withPage('0.6.4', { viewport: { width: 360, height: 700 }, scheme }, async (page) => {
+    await withPage('0.6.4', { viewport: { width: 800, height: 700 }, scheme }, async (page) => {
       const l = await label(page);
       assert.equal(l.hidden, false);
       assert.equal(l.text, 'v0.6.4');
@@ -53,4 +53,21 @@ test('version: a "v" prefix is not doubled; a missing or odd version shows nothi
   await withPage('v1.2.3', { viewport: { width: 800, height: 600 } }, async (page) => assert.equal((await label(page)).text, 'v1.2.3'));
   await withPage(undefined, { viewport: { width: 800, height: 600 } }, async (page) => assert.equal((await label(page)).hidden, true));
   await withPage('<b>x</b>', { viewport: { width: 800, height: 600 } }, async (page) => assert.equal((await label(page)).hidden, true));
+});
+test('version: on a phone the label and the admin link are not fixed and stay above the title', { skip }, async () => {
+  await withPage('0.6.4', { viewport: { width: 360, height: 700 } }, async (page) => {
+    await page.evaluate(() => { document.getElementById('admin-link').hidden = false; });
+    const r = await page.evaluate(() => {
+      const g = (id) => { const e = document.getElementById(id); const cs = getComputedStyle(e); return { pos: cs.position, bg: cs.backgroundColor, box: e.getBoundingClientRect().toJSON() }; };
+      return { ver: g('appver'), admin: g('admin-link'), h1: document.querySelector('h1').getBoundingClientRect().toJSON() };
+    });
+    for (const k of ['ver', 'admin']) {
+      assert.equal(r[k].pos, 'absolute');
+      assert.equal(r[k].bg, 'rgba(0, 0, 0, 0)');
+      assert.ok(r[k].box.top < 10 && r[k].box.bottom <= r.h1.top + 1, JSON.stringify(r));
+    }
+  });
+  await withPage('0.6.4', { viewport: { width: 1000, height: 700 } }, async (page) => {
+    assert.equal(await page.$eval('#appver', (e) => getComputedStyle(e).position), 'fixed');
+  });
 });

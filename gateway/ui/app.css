@@ -418,10 +418,17 @@ li[data-state="loading"] .status-text { border-style: dotted; }
 
 /* app version, bottom-left; the page keeps room under its content so it never covers a control */
 body { padding-bottom: 28px; }
-#appver { position: fixed; left: 6px; bottom: 4px; z-index: 1; font: 600 11px var(--mono); color: var(--muted); background: var(--bg); padding: 0 4px; pointer-events: none; user-select: text; }
+#appver { position: fixed; left: 6px; bottom: 4px; z-index: 1; font: 600 11px var(--mono); color: var(--muted); background: transparent; padding: 0 4px; pointer-events: none; user-select: text; }
 #appver[hidden] { display: none; }
-#admin-link { position: fixed; left: 6px; bottom: 22px; z-index: 1; font: 700 11px var(--mono); color: var(--accent); background: var(--bg); padding: 0 4px; text-decoration: underline; }
+#admin-link { position: fixed; left: 6px; bottom: 22px; z-index: 1; font: 700 11px var(--mono); color: var(--accent); background: transparent; padding: 0 4px; text-decoration: underline; }
 #admin-link[hidden] { display: none; }
+/* Phones: the labels would sit on top of the result cards, so they leave the fixed corner and scroll away with the page top. */
+@media (max-width: 720px) {
+  #appver, #admin-link { position: absolute; top: 2px; bottom: auto; line-height: 14px; }
+  #admin-link { left: auto; right: 6px; }
+  .wrap { padding-top: 22px; }
+  body { padding-bottom: 0; }
+}
 
 .cand .variants { grid-column: 1; font: 600 12px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
 #prod-recheck { margin: 6px 0; }
