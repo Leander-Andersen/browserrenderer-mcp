@@ -435,6 +435,12 @@ export function elkSortParam(sort) {
 }
 
 // Runs INSIDE the browser on a tab sitting on www.elkjop.no: the two requests the shop's own search page makes.
+// A redirect answer from the shop's search ("tv" -> its TV category page) is asked again without the shop's query rules when a
+// brand, outlet or category filter narrows the result anyway (the facet filters do the job the rule's category page would).
+export function norulesRetry(err, brands, outletOnly, hasCategory, alreadyNoRules) {
+  return !!(err && err.code === 'redirect' && !alreadyNoRules && ((brands && brands.length) || outletOnly || hasCategory));
+}
+
 // 1. GET /api/algolia/signed-api-key (same origin; skipped when a still valid key is passed in)
 // 2. POST the Algolia multi-query (a.body) with that key
 // Returns { s: status, key, j } with j = the first result cut down to the fields we read, or null when a request
@@ -843,9 +849,9 @@ export async function retailMain(page, P) {
         return { total: p.total, brands: p.brands, links: p.hits.map((h) => ({ id: h.id, href: hostOk(h.url, 'www.elkjop.no') ? h.url : '/product/' + h.id, sp: h.sp || '', ...(h.bn ? { bn: h.bn } : {}), ...(h.ob ? { ob: h.ob } : {}), ...(h.cb ? { cb: h.cb } : {}) })) };
       };
       try { return await once(); } catch (e) {
-        // A brand or outlet filter on a query the shop redirects to a category page ("tv"): ask again without the shop's query rules,
+        // A brand, outlet or category filter on a query the shop redirects to a category page ("tv"): ask again without the shop's query rules,
         // the facet filters already narrow the result; the page path would have to read and match every product by name.
-        if (e && e.code === 'redirect' && (q.brands.length || q.outletOnly) && !q.fast.norules) {
+        if (norulesRetry(e, q.brands, q.outletOnly, !!group[0], q.fast.norules)) {
           q.fast.norules = true;
           try { return await once(); } catch (e2) { /* the page path below */ }
         }
@@ -921,6 +927,17 @@ export async function retailMain(page, P) {
           answered = tab.waitForResponse((r) => /algolia\.net\/1\/indexes/.test(r.url()) && r.request().method() === 'POST' && /facetFilters/.test(r.request().postData() || ''), { timeout: 12000 }).catch(() => null);
         }
         await open(tab, base + (n > 1 ? '/search/page-' + n : '/search') + '?q=' + ENC(q.value) + (spec ? elkCatQuery(spec.names) : '') + elkSortParam(q.sort));
+        // A query the shop sends to its own category page ("tv"): the filtered answer never comes. With a category filter that
+        // is an empty series, said at once, not a 15 s wait.
+        if (spec) {
+          const gone = () => { try { return !/^\/search/.test(new URL(tab.url()).pathname); } catch (e) { return false; } };
+          let away = gone();
+          if (!away && answered && typeof tab.waitForURL === 'function') {
+            const moved = tab.waitForURL((u) => !/^\/search/.test(u.pathname), { timeout: 12000, waitUntil: 'commit' }).then(() => true, () => false);
+            away = await Promise.race([answered.then(() => false), moved.then((m) => (m ? true : new Promise(() => {})))]);
+          }
+          if (away) { if (n > first) break; return { empty: true, total: 0, redirected: true }; }
+        }
         if (answered) {
           const ar = await answered;
           let x = null;
@@ -1009,7 +1026,7 @@ export async function retailMain(page, P) {
       approxMore = keep.length > OFF + LIM || links.length >= 96;
       total = null;
     }
-    if (!found.length) return OFF > 0 ? { status: 'ok', items: [], more: false } : { status: 'not_found' };
+    if (!found.length) return OFF > 0 ? { status: 'ok', items: [], more: false } : { status: 'not_found', ...(lists.length && lists.every((l) => l.redirected) ? { redirected: true } : {}) };
     if (q.outletOnly) {
       const names = await storeNames();
       const oi = found.filter((f) => f.ob).map((f) => ({ id: f.id, url: new URL(f.href, base).href, ob: { ...f.ob, st: f.ob.sw.map((id) => [id, names[id] || '']) } }));
@@ -1596,7 +1613,7 @@ export async function retailMain(page, P) {
   return res;
 }
 
-const EMBEDDED = [cleanText, gtin14, trimLd, ldFromHtml, trimElkDyn, trimPower, trimPowerOutlet, elkEan, parseKomplettMd, parsePrisjakt, mergeLists, brandKey, brandCanon, brandMatch, brandFacets, elkCatQuery, elkFacetFilter, algoliaBody, keyUntil, parseAlgolia, modelBase, komplettCatUrl, komplettBrandQ, proshopUrl, powerUrl, powerBrandQ, elkSortIndex, elkSortParam, elkAlgolia, elkStores, pageGet, retailMain];
+const EMBEDDED = [cleanText, gtin14, trimLd, ldFromHtml, trimElkDyn, trimPower, trimPowerOutlet, elkEan, parseKomplettMd, parsePrisjakt, mergeLists, brandKey, brandCanon, brandMatch, brandFacets, elkCatQuery, elkFacetFilter, algoliaBody, keyUntil, parseAlgolia, modelBase, komplettCatUrl, komplettBrandQ, proshopUrl, powerUrl, powerBrandQ, elkSortIndex, elkSortParam, elkAlgolia, elkStores, pageGet, norulesRetry, retailMain];
 
 // P: validated parameter object (see retail.mjs). Embedded values only ever go through JSON.stringify.
 export function buildRetailCode(P) {

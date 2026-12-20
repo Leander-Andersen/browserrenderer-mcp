@@ -853,7 +853,7 @@ const shopUrl = (site, u) => {
 // counted across pages), so priced-only filtering never shifts it. Unpriced candidates are left out.
 export function searchResult(site, raw, offset = 0, brands = null) {
   const s = raw && raw.sites ? raw.sites[site] : null;
-  if (!s || s.status !== 'ok') return { site, status: s && UI_STATUSES.has(s.status) ? s.status : 'error', ...pauseFields(s) };
+  if (!s || s.status !== 'ok') return { site, status: s && UI_STATUSES.has(s.status) ? s.status : 'error', ...pauseFields(s), ...(s && s.status === 'not_found' && s.redirected === true ? { redirected: true } : {}) };
   const all = (Array.isArray(s.items) ? s.items : []).map((i, idx) => ({ n: normalizeItem(site, i), rank: offset + idx + 1 })).filter((x) => x.n);
   const items = all
     .filter(({ n }) => typeof n.price === 'number' && n.id && n.name)
