@@ -380,7 +380,7 @@ drop every override. The change log is `admin-changes.log` in the same directory
 `email` (the Access identity, `local-test` when auth is off), `setting`, `old`, `new` and `action` (`set`, `reset`,
 `restart`).
 
-Restart: "Apply and restart gateway" (enabled only while a saved change is waiting) answers 202, then the gateway shuts
+Restart: "Apply and restart gateway" (while a saved change is waiting) or plain "Restart gateway" (nothing pending, for example after editing the env file; logged as `restart` too) answers 202, then the gateway shuts
 down cleanly and exits with code 75, which is not in the unit's `RestartPreventExitStatus=78`, so systemd's
 `Restart=on-failure` starts it again after 5 seconds. The page polls `/admin/api/status` until the gateway is back. The
 MCP sessions and lookups in flight are dropped, as with any restart; the browser backend is not restarted.

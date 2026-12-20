@@ -280,11 +280,22 @@ test('status reports version, uptime, pool and sessions', async () => {
   } finally { h.close(); }
 });
 
-test('restart: refused when nothing is pending, else 202 and the injected exit gets code 75 (not 78)', async () => {
+test('restart: with nothing pending it is a plain restart (202, logged as restart, no setting)', async () => {
+  const h = await host();
+  try {
+    const r = await h.post('/admin/api/restart', {});
+    assert.equal(r.status, 202);
+    assert.equal((await r.json()).restarting, true);
+    await new Promise((res) => setTimeout(res, 700));
+    assert.deepEqual(h.exits, [75]);
+    assert.deepEqual(changes(h).map((l) => [l.action, l.setting]), [['restart', null]]);
+  } finally { h.close(); }
+});
+
+test('restart: with a pending change the injected exit gets code 75 (not 78)', async () => {
   const h = await host();
   try {
     assert.equal(RESTART_CODE, 75);
-    assert.equal((await h.post('/admin/api/restart', {})).status, 409);
     await h.post('/admin/api/set', { setting: 'BRMCP_MAX_SESSIONS', value: 6 });
     const r = await h.post('/admin/api/restart', {});
     assert.equal(r.status, 202);

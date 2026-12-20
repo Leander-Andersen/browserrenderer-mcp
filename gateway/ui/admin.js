@@ -62,7 +62,6 @@
     $('adm-pending').hidden = !pend.length;
     $('adm-nopending').hidden = pend.length > 0;
     $('adm-restart').disabled = !pend.length;
-    $('adm-restart-idle').disabled = true;
     $('adm-pending-text').textContent = pend.length ? `Saved but not running yet: ${pend.map((s) => s.label).join(', ')}.` : '';
   }
 
@@ -191,20 +190,20 @@
     } catch (ex) { note(ex.message, true); }
   }
 
-  // After "Apply and restart": wait until the gateway answers again with a new start time.
-  async function restart() {
+  // After "Apply and restart" or "Restart gateway": wait until the gateway answers again with a new start time.
+  async function restart(btn) {
     if (!window.confirm('Restart the gateway now? Open MCP sessions and running lookups are dropped.')) return;
     let before = null;
     try { before = (await api('/admin/api/status')).startedAt; } catch { /* keep going */ }
-    $('adm-restart').disabled = true;
-    try { await api('/admin/api/restart', {}); } catch (ex) { note(ex.message, true); $('adm-restart').disabled = false; return; }
+    btn.disabled = true;
+    try { await api('/admin/api/restart', {}); } catch (ex) { note(ex.message, true); btn.disabled = false; return; }
     note('Restarting the gateway. This page reloads the settings when it is back.');
     const t0 = Date.now();
     const tick = async () => {
       if (Date.now() - t0 > 120000) { note('The gateway has not come back after 2 minutes. Check "systemctl status browserrenderer-gateway".', true); return; }
       try {
         const st = await api('/admin/api/status');
-        if (before === null || st.startedAt !== before) { await refresh(true); note(`The gateway is back (v${String(st.version || '').replace(/^v/i, '')}).`); return; }
+        if (before === null || st.startedAt !== before) { btn.disabled = false; await refresh(true); note(`The gateway is back (v${String(st.version || '').replace(/^v/i, '')}).`); return; }
       } catch { /* still down */ }
       setTimeout(tick, 2000);
     };
@@ -212,6 +211,7 @@
   }
 
   $('adm-refresh').addEventListener('click', () => refresh(true));
-  $('adm-restart').addEventListener('click', restart);
+  $('adm-restart').addEventListener('click', () => restart($('adm-restart')));
+  $('adm-restart-idle').addEventListener('click', () => restart($('adm-restart-idle')));
   refresh(true);
 })();

@@ -215,7 +215,7 @@ export function createAdmin({ cfg, version = null, stats = () => ({}), exit = (c
   function restart(body, res, who) {
     if (!onlyKeys(body, [])) return bad(res, 'Unexpected field in request');
     if (restarting) return sendJson(res, 202, { ok: true, restarting: true });
-    if (!pendingRestart()) return bad(res, 'No changes are waiting for a restart', 409);
+    // With nothing pending this is a plain restart (the env file or the host changed); it is logged the same way.
     try { appendChange({ email: who, setting: null, old: null, new: null, action: 'restart' }); } catch (e) { return fail500(res, e); }
     restarting = true;
     log(`admin restart requested exit=${RESTART_CODE}`);
