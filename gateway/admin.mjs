@@ -190,6 +190,20 @@ export function createAdmin({ cfg, version = null, stats = () => ({}), exit = (c
     const overrides = readOverrides(overridesFile);
     const prev = savedOf(d, overrides);
     if (prev.override === r.value) return sendJson(res, 200, { ok: true, unchanged: true, ...settingsView() });
+    // A value equal to what the setting would be without an override (env file value, else the built-in default) is not stored:
+    // an existing override is removed (logged as a reset), and with no override there is nothing to do.
+    const fileValue = cfg.settingSources[d.env].envValue ?? d.def;
+    if (r.value === fileValue) {
+      if (!Object.hasOwn(overrides, d.env)) return sendJson(res, 200, { ok: true, unchanged: true, ...settingsView() });
+      const next = { ...overrides };
+      delete next[d.env];
+      try {
+        appendChange({ email: who, setting: d.env, old: prev.saved, new: fileValue, action: 'reset' });
+        writeOverrides(next);
+      } catch (e) { return fail500(res, e); }
+      log(`admin reset ${d.env}`);
+      return sendJson(res, 200, { ok: true, ...settingsView() });
+    }
     try {
       appendChange({ email: who, setting: d.env, old: prev.saved, new: r.value, action: 'set' });
       writeOverrides({ ...overrides, [d.env]: toText(d, r.value) });

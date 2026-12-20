@@ -177,6 +177,37 @@ test('set a valid value: stored file, change log with the email, source reportin
   } finally { h.close(); }
 });
 
+test('setting a value equal to the file value or default stores nothing; an existing override is removed (logged as reset)', async () => {
+  const h = await host({ env: { BRMCP_RETAIL_WORKERS: '5' } });
+  try {
+    // no override, same as the env file value: unchanged, no file, no log line
+    let v = await (await h.post('/admin/api/set', { setting: 'BRMCP_RETAIL_WORKERS', value: 5 })).json();
+    assert.equal(v.unchanged, true);
+    assert.equal(fs.existsSync(file(h)), false);
+    assert.equal(changes(h).length, 0);
+    // override to 6, then "set 5" removes it
+    await h.post('/admin/api/set', { setting: 'BRMCP_RETAIL_WORKERS', value: 6 });
+    v = await (await h.post('/admin/api/set', { setting: 'BRMCP_RETAIL_WORKERS', value: 5 })).json();
+    assert.notEqual(v.unchanged, true);
+    const s = v.settings.find((x) => x.env === 'BRMCP_RETAIL_WORKERS');
+    assert.equal(s.source, 'env');
+    assert.equal(s.override, null);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file(h), 'utf8')), {});
+    assert.deepEqual(changes(h).map((l) => [l.action, l.old, l.new]), [['set', 5, 6], ['reset', 6, 5]]);
+    // reset followed by the same value again: still nothing
+    assert.equal((await (await h.post('/admin/api/set', { setting: 'BRMCP_RETAIL_WORKERS', value: 5 })).json()).unchanged, true);
+    assert.equal(changes(h).length, 2);
+  } finally { h.close(); }
+  // the built-in default counts too when the env file does not set the value
+  const d = await host();
+  try {
+    const def = (await (await d.get('/admin/api/settings')).json()).settings.find((x) => x.env === 'BRMCP_FIND_CHARS').default;
+    assert.equal((await (await d.post('/admin/api/set', { setting: 'BRMCP_FIND_CHARS', value: def })).json()).unchanged, true);
+    assert.equal(fs.existsSync(file(d)), false);
+    assert.equal(changes(d).length, 0);
+  } finally { d.close(); }
+});
+
 test('invalid values are refused with 400 and the file is untouched', async () => {
   const h = await host();
   try {

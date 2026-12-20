@@ -148,6 +148,7 @@
         if (!/^\d{1,16}$/.test(value.trim())) { err.textContent = `${s.label} must be a whole number between ${s.min} and ${s.max}.`; err.hidden = false; return; }
         value = Number(value.trim());
       } else if (s.type === 'bool') value = value === 'on';
+      if (value === s.saved) { note(`${s.label}: no change.`); return; } // nothing to send
       save.disabled = true;
       try {
         const data = await api('/admin/api/set', { setting: s.env, value });

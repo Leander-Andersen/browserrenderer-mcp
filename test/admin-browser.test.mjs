@@ -81,6 +81,13 @@ test('admin page: renders, saves, resets, logs, restart button', { skip }, async
     await page.waitForFunction(() => !document.querySelector('[data-env="BRMCP_RETAIL_WORKERS"] .badge.admin'));
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'admin-settings.json'), 'utf8')), { BRMCP_SNAPSHOT_MODE: 'full' });
 
+    // Reset sends exactly one request: no set follows it
+    assert.deepEqual(fs.readFileSync(path.join(dir, 'admin-changes.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l).action), ['set', 'set', 'reset']);
+    // Save with the value already shown is not sent at all
+    await page.locator('[data-env="BRMCP_SNAPSHOT_MODE"]').getByRole('button', { name: 'Save' }).click();
+    await page.waitForFunction(() => /no change/.test(document.getElementById('adm-note').textContent));
+    assert.equal(fs.readFileSync(path.join(dir, 'admin-changes.log'), 'utf8').trim().split('\n').length, 3);
+
     await page.click('#adm-restart');
     await page.waitForFunction(() => /Restarting/.test(document.getElementById('adm-note').textContent));
     await page.waitForTimeout(600);
