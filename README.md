@@ -319,7 +319,9 @@ Scanning (`gateway/ui/scan.js`, tests in `test/ui-scan.test.mjs`):
   (re-checked on `devicechange`; no permission prompt). It reads EAN-13, EAN-8, UPC-A, UPC-E (expanded to UPC-A), ITF-14 and QR.
   A QR code goes into the search box as text (a shop URL works), a numeric code as the code, and the search starts at once.
   Browsers with `BarcodeDetector` use it. All others (iPhone Safari, Firefox) load the vendored pure-JS decoder
-  `/ui/zxing.min.js` the first time the button is pressed (no WASM, no CDN, the CSP is unchanged), at about 5 frames a second.
+  `/ui/zxing.min.js` in a dedicated Web Worker (`/ui/scan-worker.js`, CSP `worker-src 'self'`; main-thread decoding if the Worker
+  cannot start; no WASM, no CDN). Only the middle 40% of the picture (the aim box) is decoded: 1D codes every frame, TRY_HARDER every
+  2nd frame, QR every 3rd, 70 ms between attempts, never two decodes at once; the camera is asked for 1280x720 and continuous focus.
   The camera is released on a hit, Cancel, Esc, a hidden page and every error.
 - Vendored: `@zxing/library` 0.23.0, `umd/index.min.js` copied unchanged to `gateway/ui/zxing.min.js`,
   sha256 `3ede94153fb0c5b67a12d7adff6decd827c2b22714fdc6faecf27a8f20937ea6`, Apache-2.0 (`gateway/ui/zxing.LICENSE.txt`).

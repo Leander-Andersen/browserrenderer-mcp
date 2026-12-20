@@ -198,18 +198,19 @@ const devices = (kinds) => `(() => {
 })()`;
 const searches = (h) => h.stat.urls.filter((u) => u.includes(EAN) || u.includes(UPCA));
 
-test('Static: scan.js and the vendored zxing are served as JavaScript, the licence as text, with the unchanged CSP', async () => {
+test('Static: scan.js and the vendored zxing are served as JavaScript, the licence as text, with the CSP (worker-src self)', async () => {
   const h = await host(checkMock());
   try {
-    for (const [p, type] of [['ui/scan.js', 'text/javascript'], ['ui/zxing.min.js', 'text/javascript'], ['ui/zxing.LICENSE.txt', 'text/plain']]) {
+    for (const [p, type] of [['ui/scan.js', 'text/javascript'], ['ui/scan-worker.js', 'text/javascript'], ['ui/zxing.min.js', 'text/javascript'], ['ui/zxing.LICENSE.txt', 'text/plain']]) {
       const r = await fetch(h.url + p);
       assert.equal(r.status, 200, p);
       assert.ok(r.headers.get('content-type').startsWith(type), `${p}: ${r.headers.get('content-type')}`);
       assert.equal(r.headers.get('content-security-policy'), CSP);
     }
     assert.equal(CSP, "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; " +
-      "media-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+      "media-src 'self' blob:; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
     assert.ok(!/wasm|unsafe/.test(CSP));
+    assert.match(CSP, /worker-src 'self'/);
     const body = Buffer.from(await (await fetch(h.url + 'ui/zxing.min.js')).arrayBuffer());
     assert.equal(createHash('sha256').update(body).digest('hex'), '3ede94153fb0c5b67a12d7adff6decd827c2b22714fdc6faecf27a8f20937ea6', 'vendored file is the published 0.23.0 build');
     assert.ok(!/WebAssembly/.test(body.toString('latin1')), 'no WASM in the vendored decoder');
@@ -255,7 +256,7 @@ test('Camera: the zxing fallback is only injected when the button is pressed wit
     await page.click('#cam');
     await page.waitForTimeout(300);
     assert.equal(await zx(), 1, 'not injected twice');
-  }, { init: `${devices(['videoinput'])}; delete window.BarcodeDetector;` });
+  }, { init: `${devices(['videoinput'])}; delete window.BarcodeDetector; delete window.Worker;` });
   await withPage(async (page) => {
     await page.waitForFunction(() => !document.getElementById('cam').hidden);
     await page.click('#cam');
@@ -281,7 +282,7 @@ function fakeCamera(modules) {
 }
 
 test('Camera: the zxing fallback decodes a generated EAN-13 from a live video, searches it and releases the camera', { skip }, async () => {
-  const init = `${devices(['videoinput'])}; delete window.BarcodeDetector;`;
+  const init = `${devices(['videoinput'])}; delete window.BarcodeDetector; delete window.Worker;`;
   const modules = Barcode.encode(EAN, 'EAN-13').bits;
   assert.equal(modules.length, 95);
   await withPage(async (page, h) => {
@@ -297,7 +298,7 @@ test('Camera: the zxing fallback decodes a generated EAN-13 from a live video, s
 });
 
 test('Camera: getUserMedia is called before the decoder script is injected (iOS needs it inside the gesture)', { skip }, async () => {
-  const init = `${devices(['videoinput'])}; delete window.BarcodeDetector; window.requestIdleCallback = () => 0;`;
+  const init = `${devices(['videoinput'])}; delete window.BarcodeDetector; delete window.Worker; window.requestIdleCallback = () => 0;`;
   const blank = Array(120).fill('0').join('');
   await withPage(async (page) => {
     await page.evaluate(fakeCamera(blank));
@@ -322,12 +323,12 @@ test('Camera: pressing the button (pointerdown) preloads the decoder when there 
     await page.waitForFunction(() => !document.getElementById('cam').hidden);
     await page.dispatchEvent('#cam', 'pointerdown');
     await page.waitForFunction(() => window.ZXing);
-  }, { init: `${devices(['videoinput'])}; delete window.BarcodeDetector; window.requestIdleCallback = () => 0;` });
+  }, { init: `${devices(['videoinput'])}; delete window.BarcodeDetector; delete window.Worker; window.requestIdleCallback = () => 0;` });
 });
 
 test('Camera: a BarcodeDetector whose detect() throws falls back to zxing and still decodes', { skip }, async () => {
   const modules = Barcode.encode(EAN, 'EAN-13').bits;
-  const init = `${devices(['videoinput'])}; window.__detects = 0; window.BarcodeDetector = class { static async getSupportedFormats() { return ['ean_13', 'qr_code']; } constructor() {} async detect() { window.__detects++; throw new DOMException('not supported', 'NotSupportedError'); } };`;
+  const init = `${devices(['videoinput'])}; delete window.Worker; window.__detects = 0; window.BarcodeDetector = class { static async getSupportedFormats() { return ['ean_13', 'qr_code']; } constructor() {} async detect() { window.__detects++; throw new DOMException('not supported', 'NotSupportedError'); } };`;
   await withPage(async (page) => {
     await page.evaluate(fakeCamera(modules));
     await page.waitForFunction(() => !document.getElementById('cam').hidden);
@@ -340,7 +341,7 @@ test('Camera: a BarcodeDetector whose detect() throws falls back to zxing and st
 
 test('Camera: getSupportedFormats() throwing means the zxing fallback', { skip }, async () => {
   const modules = Barcode.encode(EAN, 'EAN-13').bits;
-  const init = `${devices(['videoinput'])}; window.BarcodeDetector = class { static async getSupportedFormats() { throw new Error('nope'); } };`;
+  const init = `${devices(['videoinput'])}; delete window.Worker; window.BarcodeDetector = class { static async getSupportedFormats() { throw new Error('nope'); } };`;
   await withPage(async (page) => {
     await page.evaluate(fakeCamera(modules));
     await page.waitForFunction(() => !document.getElementById('cam').hidden);
@@ -350,7 +351,7 @@ test('Camera: getSupportedFormats() throwing means the zxing fallback', { skip }
 });
 
 test('Camera: Cancel and a hidden page release the camera tracks', { skip }, async () => {
-  const init = `${devices(['videoinput'])}; delete window.BarcodeDetector;`;
+  const init = `${devices(['videoinput'])}; delete window.BarcodeDetector; delete window.Worker;`;
   const blank = Array(120).fill('0').join(''); // a picture with no code in it
   await withPage(async (page) => {
     await page.evaluate(fakeCamera(blank));
@@ -485,4 +486,87 @@ test('Wedge: normal shortcuts still work (Alt+1, slash)', { skip }, async () => 
     await page.keyboard.press('Alt+1');
     assert.equal(await page.inputValue('#q'), '');
   });
+});
+
+// ---- the faster camera loop ----
+test('passesFor: 1D every frame, TRY_HARDER every 2nd, QR every 3rd', () => {
+  const rows = Array.from({ length: 12 }, (_, n) => Scan.passesFor(n));
+  assert.ok(rows.every((r) => r.oneD));
+  assert.deepEqual(rows.map((r) => r.tryHarder), [false, true, false, true, false, true, false, true, false, true, false, true]);
+  assert.deepEqual(rows.map((r) => r.qr), [false, false, true, false, false, true, false, false, true, false, false, true]);
+  assert.equal(rows.filter((r) => r.qr).length, 4);
+});
+
+test('cropRect: centre band of the visible picture (object-fit: cover)', () => {
+  // view with the same shape as the frame: the whole width, 40% of the height, centred
+  assert.deepEqual(Scan.cropRect(1280, 720, 640, 360), { x: 0, y: 216, w: 1280, h: 288 });
+  // a wide view of a tall frame: cover crops the frame top and bottom; the band is 40% of what is visible
+  assert.deepEqual(Scan.cropRect(720, 1280, 400, 200), { x: 0, y: 568, w: 720, h: 144 });
+  // a tall view of a wide frame: cover crops left and right
+  assert.deepEqual(Scan.cropRect(1280, 720, 200, 400), { x: 460, y: 216, w: 360, h: 288 });
+  // no view size yet: the whole frame width
+  assert.deepEqual(Scan.cropRect(640, 480, 0, 0), { x: 0, y: 144, w: 640, h: 192 });
+  for (const [vw, vh, w, h] of [[1280, 720, 333, 217], [3, 3, 100, 100], [1, 1, 1, 1], [640, 480, 640, 100]]) {
+    const c = Scan.cropRect(vw, vh, w, h);
+    assert.ok(c.x >= 0 && c.y >= 0 && c.w >= 1 && c.h >= 1 && c.x + c.w <= vw && c.y + c.h <= vh, JSON.stringify([vw, vh, w, h, c]));
+  }
+});
+
+test('decodeFrame: the 1D pass reads an EAN-13 on every frame type, the QR pass only when asked', { skip }, async () => {
+  const bits = Barcode.encode(EAN, 'EAN-13').bits;
+  await withPage(async (page) => {
+    const r = await page.evaluate(async (m) => {
+      await Scan.loadZxing();
+      const Z = window.ZXing; const readers = Scan.makeReaders(Z);
+      const draw = async (paint, w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); await paint(x); return x.getImageData(0, 0, w, h); };
+      const ean = await draw((x) => { x.fillStyle = '#000'; for (let i = 0; i < m.length; i++) if (m[i] === '1') x.fillRect(40 + i * 4, 20, 4, 80); }, 460, 120);
+      const svg = new Z.BrowserQRCodeSvgWriter().write('https://example.test/p/1', 220, 220);
+      svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+      const im = new Image(); im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg)); await im.decode();
+      const qr = await draw((x) => x.drawImage(im, 20, 20), 260, 260);
+      const P = (n) => Scan.passesFor(n);
+      return { ean: [0, 1].map((n) => Scan.decodeFrame(Z, readers, ean, P(n))), qrOff: Scan.decodeFrame(Z, readers, qr, P(0)), qrOn: Scan.decodeFrame(Z, readers, qr, P(2)) };
+    }, bits);
+    for (const h of r.ean) assert.deepEqual(h, { format: 'ean_13', value: EAN });
+    assert.equal(r.qrOff, null);
+    assert.deepEqual(r.qrOn, { format: 'qr_code', value: 'https://example.test/p/1' });
+  });
+});
+
+test('Camera: the worker decodes a generated EAN-13 off the main thread (no zxing on the page), asks for 1280x720, and the camera stops', { skip }, async () => {
+  const modules = Barcode.encode(EAN, 'EAN-13').bits;
+  const init = `${devices(['videoinput'])}; delete window.BarcodeDetector; window.__workers = [];
+    const W = window.Worker; window.Worker = class extends W { constructor(u, o) { super(u, o); window.__workers.push(String(u)); } };`;
+  await withPage(async (page, h) => {
+    await page.evaluate(fakeCamera(modules));
+    await page.evaluate(() => {
+      const real = navigator.mediaDevices.getUserMedia; window.__constraints = null;
+      navigator.mediaDevices.getUserMedia = (c) => { window.__constraints = c; return real(c); };
+    });
+    await page.waitForFunction(() => !document.getElementById('cam').hidden);
+    await page.click('#cam');
+    await page.waitForFunction((c) => document.getElementById('q').value === c, EAN, { timeout: 15000 });
+    assert.ok((await page.evaluate(() => window.__workers)).some((u) => u.includes('/ui/scan-worker.js')), 'a worker was used');
+    assert.equal(await page.evaluate(() => typeof window.ZXing), 'undefined', 'zxing runs in the worker, not on the page');
+    const c = await page.evaluate(() => window.__constraints);
+    assert.deepEqual(c.video.width, { ideal: 1280 });
+    assert.deepEqual(c.video.height, { ideal: 720 });
+    assert.equal(await page.$eval('#scan', (e) => e.hidden), true);
+    assert.ok(await page.evaluate(() => window.__tracks.length) > 0, 'tracks stopped');
+    assert.ok(searches(h).length > 0);
+  }, { init });
+});
+
+test('Camera: the aim box is shown while scanning and the worker file is reachable under the page CSP', { skip }, async () => {
+  const init = `${devices(['videoinput'])}; delete window.BarcodeDetector;`;
+  await withPage(async (page) => {
+    await page.evaluate(fakeCamera(Array(120).fill('0').join('')));
+    await page.waitForFunction(() => !document.getElementById('cam').hidden);
+    await page.click('#cam');
+    await page.waitForSelector('#scan:not([hidden])');
+    const r = await page.evaluate(() => { const a = document.querySelector('.scan-aim').getBoundingClientRect(); const v = document.getElementById('video').getBoundingClientRect(); return { a: a.height / v.height, top: (a.top - v.top) / v.height }; });
+    assert.ok(Math.abs(r.a - 0.4) < 0.05 && Math.abs(r.top - 0.3) < 0.05, JSON.stringify(r));
+    await page.click('#scan-stop');
+    assert.ok(await page.evaluate(() => window.__tracks.length) >= 1);
+  }, { init });
 });

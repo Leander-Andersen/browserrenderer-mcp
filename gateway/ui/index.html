@@ -109,9 +109,12 @@
   </details>
 
   <div id="scan" class="scan" hidden>
-    <video id="video" playsinline muted></video>
+    <div class="scan-view">
+      <video id="video" playsinline muted></video>
+      <div class="scan-aim" aria-hidden="true"></div>
+    </div>
     <div class="scan-bar">
-      <span>Point the camera at a barcode.</span>
+      <span>Line the barcode up inside the box.</span>
       <button type="button" id="scan-stop" class="secondary">Cancel</button>
     </div>
   </div>
