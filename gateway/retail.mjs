@@ -581,7 +581,10 @@ export function formatProduct(p, mode) {
 const STATUS_TEXT = {
   not_found: 'not found', no_category: 'not sold in this category', no_outlet: 'has no outlet or demo items', fast_only: 'needs Fast Elkjøp', blocked: 'blocked by the site', timeout: 'timed out', error: 'error',
 };
-const statusText = (s) => STATUS_TEXT[s.status] || s.status || 'error';
+const retryText = (s) => (s.retry_in_s ? `${Math.max(1, Math.ceil(s.retry_in_s / 60))} min` : '');
+const statusText = (s) => (s.status === 'blocked' && s.paused ? `blocked by the site; paused, not asked again for ${retryText(s) || 'a while'}` : STATUS_TEXT[s.status] || s.status || 'error');
+// What the page API serves for a shop that is not ok: the status, plus the pause when the shop is paused after a bot block.
+const pauseFields = (s) => (s && s.status === 'blocked' && s.paused && s.retry_in_s ? { paused_until: String(s.paused_until || ''), retry_in_s: s.retry_in_s } : {});
 
 // Lookup of one site -> result text.
 export function formatLookup(site, raw, mode, limit = 5) {
@@ -687,7 +690,7 @@ export function uiProduct(p) {
 // Raw per-site result (from the browser run) -> { site, status, product? }.
 export function siteResult(site, s) {
   if (!s || typeof s !== 'object') return { site, status: 'error' };
-  if (s.status !== 'ok') return { site, status: UI_STATUSES.has(s.status) ? s.status : 'error' };
+  if (s.status !== 'ok') return { site, status: UI_STATUSES.has(s.status) ? s.status : 'error', ...pauseFields(s) };
   const p = s.detail ? normalizeDetail(site, s.detail) : null;
   return p ? { site, status: 'ok', product: uiProduct(p) } : { site, status: 'not_found' };
 }
@@ -702,7 +705,7 @@ export function prisjaktResult(pj) {
 // Raw lookup of one site -> { product } | { candidates } | { status }.
 export function lookupResult(site, raw) {
   const s = raw && raw.sites ? raw.sites[site] : null;
-  if (!s || s.status !== 'ok') return { status: s && UI_STATUSES.has(s.status) ? s.status : 'error' };
+  if (!s || s.status !== 'ok') return { status: s && UI_STATUSES.has(s.status) ? s.status : 'error', ...pauseFields(s) };
   if (s.detail) {
     const p = normalizeDetail(site, s.detail);
     return p ? { product: uiProduct(p) } : { status: 'error' };
@@ -834,7 +837,7 @@ export function outletParams(site, v, opts) {
 // Raw run of one shop's outlet copies -> { site, status, copies? }, cheapest first.
 export function outletResult(site, raw) {
   const s = raw && raw.sites ? raw.sites[site] : null;
-  if (!s || s.status !== 'ok') return { site, status: s && UI_STATUSES.has(s.status) ? s.status : 'error' };
+  if (!s || s.status !== 'ok') return { site, status: s && UI_STATUSES.has(s.status) ? s.status : 'error', ...pauseFields(s) };
   const copies = (Array.isArray(s.items) ? s.items : []).flatMap((i) => normalizeCopies(site, i)).sort((x, y) => x.price - y.price).slice(0, 100);
   return { site, status: 'ok', copies };
 }
@@ -850,7 +853,7 @@ const shopUrl = (site, u) => {
 // counted across pages), so priced-only filtering never shifts it. Unpriced candidates are left out.
 export function searchResult(site, raw, offset = 0, brands = null) {
   const s = raw && raw.sites ? raw.sites[site] : null;
-  if (!s || s.status !== 'ok') return { site, status: s && UI_STATUSES.has(s.status) ? s.status : 'error' };
+  if (!s || s.status !== 'ok') return { site, status: s && UI_STATUSES.has(s.status) ? s.status : 'error', ...pauseFields(s), ...(s && s.status === 'not_found' && s.redirected === true ? { redirected: true } : {}) };
   const all = (Array.isArray(s.items) ? s.items : []).map((i, idx) => ({ n: normalizeItem(site, i), rank: offset + idx + 1 })).filter((x) => x.n);
   const items = all
     .filter(({ n }) => typeof n.price === 'number' && n.id && n.name)
@@ -873,9 +876,10 @@ export function searchResult(site, raw, offset = 0, brands = null) {
 // events (optional): the event log ({ write(obj) }); run's third argument is the context of the call:
 // { endpoint, rid, arg (what was asked for), cat, offset } and goes into every event line of that run.
 export function createRetailRunner(callUpstream, log = () => {}, events = null, opts = {}) {
+  const guard = opts.guard || null; // shop guard (shopguard.mjs): per-shop gate and pause after a bot block
   const backoff = opts.backoffMs || [500, 1500]; // pause before retry 1 and retry 2 (up to 3 attempts in all)
   const sleep = opts.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
-  return async function run(params, extra, ctx = {}) {
+  async function run(params, extra, ctx = {}) {
     const emit = (ev) => { if (events) events.write({ endpoint: ctx.endpoint || null, rid: ctx.rid || null, ...ev, ...(ctx.arg ? { q: sanitizeErr(String(ctx.arg)).slice(0, 200) } : {}), ...(ctx.cat ? { cat: ctx.cat } : {}), ...(ctx.brand ? { brand: ctx.brand } : {}), ...(ctx.offset ? { offset: ctx.offset } : {}), ...(params.elkDirect ? { fast: true } : {}), ...(params.outletOnly ? { out: true } : {}), ...(params.outletOf ? { out: 'panel' } : {}) }); };
     const code = buildRetailCode(params);
     const names = [...(params.sites || []), ...(params.prisjakt ? ['prisjakt'] : [])].join(',');
@@ -913,12 +917,13 @@ export function createRetailRunner(callUpstream, log = () => {}, events = null, 
     for (const [site, st] of Object.entries(obj.sites)) emit(siteEvent(site, st));
     if (obj.prisjakt) emit(siteEvent('prisjakt', obj.prisjakt));
     return { raw: obj, rawTextChars: text.length };
-  };
+  }
+  return guard ? (params, extra, ctx) => guard.run(params, extra?.signal, (p) => run(p, extra, ctx)) : run;
 }
 
 // opts.elkDirect: the server setting BRMCP_ELKJOP_DIRECT; a request's fast=true only counts when it is on.
 export function createRetailTools(callUpstream, log = () => {}, opts = {}) {
-  const run = createRetailRunner(callUpstream, log, opts.events || null, { backoffMs: opts.backoffMs, sleep: opts.sleep });
+  const run = createRetailRunner(callUpstream, log, opts.events || null, { backoffMs: opts.backoffMs, sleep: opts.sleep, guard: opts.guard });
   const rid = () => randomBytes(4).toString('hex');
 
   async function lookup(args, extra) {

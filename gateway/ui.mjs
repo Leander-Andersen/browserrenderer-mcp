@@ -39,9 +39,10 @@ export const MAX_CONCURRENT = 2;
 export const MAX_PER_MINUTE = 240; // the page checks other shops by itself (up to ~60 requests per search)
 export const CACHE_MS = 600000;
 export const CACHE_MAX = 200;
+export const NOT_FOUND_MS = 1800000; // a shop's "not found" for one product code is remembered this long
 
 // opts: { ui: cfg.ui, upstream: { call(slot, name, args, extra) }, log, now?, fetchImpl?, dir? }
-export function createUi({ ui, upstream, log, elkDirect = false, admin = false, version = null, events = null, now = Date.now, fetchImpl, dir = new URL('./ui/', import.meta.url) }) {
+export function createUi({ ui, upstream, log, elkDirect = false, admin = false, version = null, events = null, guard = null, now = Date.now, fetchImpl, dir = new URL('./ui/', import.meta.url) }) {
   const verifier = ui.authOff ? null : createAccessVerifier({ team: ui.team, aud: ui.aud, fetchImpl, now });
   const files = new Map();
   const loadFile = (name) => {
@@ -70,12 +71,12 @@ export function createUi({ ui, upstream, log, elkDirect = false, admin = false, 
   const cacheGet = (k) => {
     const e = cache.get(k);
     if (!e) return null;
-    if (now() - e.at > CACHE_MS) { cache.delete(k); return null; }
+    if (now() - e.at > (e.ttl || CACHE_MS)) { cache.delete(k); return null; }
     cache.delete(k); cache.set(k, e); // most recently used last
     return e.value;
   };
-  const cachePut = (k, value) => {
-    cache.set(k, { at: now(), value });
+  const cachePut = (k, value, ttl = 0) => {
+    cache.set(k, { at: now(), value, ttl });
     while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
   };
 
@@ -105,7 +106,10 @@ export function createUi({ ui, upstream, log, elkDirect = false, admin = false, 
   };
   const dkey = (direct) => (direct ? ':d' : '');
   const opts = { elkDirect };
-  const runnerFor = (ac) => createRetailRunner((name, a, extra) => upstream.call(extra.slot, name, a, { signal: ac.signal }), log, events);
+  const runnerFor = (ac) => {
+    const run = createRetailRunner((name, a, extra) => upstream.call(extra.slot, name, a, { signal: ac.signal }), log, events, { guard });
+    return (params, extra, ctx) => run(params, { ...extra, signal: ac.signal }, ctx);
+  };
   const rid = () => randomBytes(4).toString('hex');
 
   // ---- compare ----
@@ -154,6 +158,7 @@ export function createUi({ ui, upstream, log, elkDirect = false, admin = false, 
         const r = await run(compareParams({ ean, sites: [site], mode: 'normal', prisjakt: false, fast: direct }, opts), { slot: UI_SLOT }, { endpoint: 'ui-compare', rid: reqId, arg: ean }).catch(() => ({ error: 1 }));
         const line = r.error ? { site, status: 'error' } : siteResult(site, r.raw.sites[site]);
         if (line.status === 'ok') cachePut(shopKey, line);
+        else if (line.status === 'not_found' && !ac.signal.aborted) cachePut(shopKey, line, NOT_FOUND_MS); // never blocked / timeout / error
         emit(line);
       });
       if (prisjakt) {
