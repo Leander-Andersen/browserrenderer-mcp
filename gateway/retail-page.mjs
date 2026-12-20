@@ -919,6 +919,13 @@ export async function retailMain(page, P) {
         }
         if (q.outletOnly) throw fail('shape'); // outlet records only exist in the search index
         if (group.length > 1) throw fail('paged');
+        // The shop sends this query to its own category page whatever the category (a query rule): every further series, and
+        // the same query again within a day in this server process, is answered as redirected without loading the page.
+        const redirKey = String(q.value || '').trim().toLowerCase();
+        if (spec) {
+          const rm = elkStore().redir;
+          if (q.fast.redir || (rm && rm[redirKey] && Date.now() - rm[redirKey] < 86400000)) { if (n > first) break; return { empty: true, total: 0, redirected: true }; }
+        }
         if (q.brands.length && !approx) throw fail('approx');
         // A filtered page first renders the UNFILTERED hits and replaces them when its filtered query answers: wait for
         // that answer (it also tells at once when nothing matches) and for its first hit to be on the page.
@@ -936,7 +943,12 @@ export async function retailMain(page, P) {
             const moved = tab.waitForURL((u) => !/^\/search/.test(u.pathname), { timeout: 12000, waitUntil: 'commit' }).then(() => true, () => false);
             away = await Promise.race([answered.then(() => false), moved.then((m) => (m ? true : new Promise(() => {})))]);
           }
-          if (away) { if (n > first) break; return { empty: true, total: 0, redirected: true }; }
+          if (away) {
+            q.fast.redir = true;
+            try { const st = elkStore(); st.redir = st.redir || {}; st.redir[redirKey] = Date.now(); const ks = Object.keys(st.redir); if (ks.length > 200) delete st.redir[ks[0]]; } catch (e) { /* memo is optional */ }
+            if (n > first) break;
+            return { empty: true, total: 0, redirected: true };
+          }
         }
         if (answered) {
           const ar = await answered;
