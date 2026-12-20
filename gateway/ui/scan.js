@@ -44,6 +44,30 @@
     return { x, y: Math.max(0, Math.min(vh - h, y)), w, h };
   }
 
+  // Pure: where a tap on the video (px, py in CSS pixels from the video element's top-left, view size viewW x viewH) lands in the camera
+  // picture, as 0..1 of the full frame. The video is object-fit: cover, so only part of the frame is visible.
+  function tapPoint(vw, vh, viewW, viewH, px, py) {
+    let visW = vw; let visH = vh;
+    if (vw > 0 && vh > 0 && viewW > 0 && viewH > 0) {
+      const scale = Math.max(viewW / vw, viewH / vh);
+      visW = Math.min(vw, viewW / scale); visH = Math.min(vh, viewH / scale);
+    }
+    const fx = viewW > 0 ? px / viewW : 0.5; const fy = viewH > 0 ? py / viewH : 0.5;
+    const clamp = (n) => Math.max(0, Math.min(1, n));
+    const x = vw > 0 ? ((vw - visW) / 2 + clamp(fx) * visW) / vw : 0.5;
+    const y = vh > 0 ? ((vh - visH) / 2 + clamp(fy) * visH) / vh : 0.5;
+    return { x: clamp(x), y: clamp(y) };
+  }
+
+  // Pure: what the camera track can do, from its getCapabilities() / getSettings() (either may be missing).
+  function capsOf(caps, settings) {
+    const c = caps || {}; const st = settings || {};
+    const modes = Array.isArray(c.focusMode) ? c.focusMode : [];
+    const points = 'pointsOfInterest' in c || 'pointsOfInterest' in st;
+    const singleShot = modes.includes('single-shot');
+    return { torch: c.torch === true, points, singleShot, continuous: modes.includes('continuous'), focus: points || singleShot };
+  }
+
   // Pure: which passes run on frame n (counting from 0). The 1D barcode pass runs every frame.
   function passesFor(n) {
     return { oneD: true, tryHarder: n % CFG.TRY_HARDER_EVERY === CFG.TRY_HARDER_EVERY - 1, qr: n % CFG.QR_EVERY === CFG.QR_EVERY - 1 };
@@ -338,12 +362,17 @@
   // onClose runs whenever the camera has been released, by stop() or by itself (page hidden, error, a code found).
   function camera(opts) {
     let stream = null; let timer = 0; let busy = false; let gen = 0; let wasOpen = false; let dec = null;
+    let track = null; let caps = capsOf(null, null); let torchOn = false; let focusTimer = 0;
+    const apply = (c) => { try { return Promise.resolve(track.applyConstraints(c)); } catch (e) { return Promise.reject(e); } };
     const release = (s) => { if (s) for (const t of s.getTracks()) t.stop(); };
     function stop() {
       gen++; busy = false;
-      clearTimeout(timer);
+      clearTimeout(timer); clearTimeout(focusTimer);
+      if (torchOn && track) apply({ advanced: [{ torch: false }] }).catch(() => {}); // off before the track is released
+      torchOn = false; caps = capsOf(null, null);
       const s = stream; stream = null;
       release(s);
+      track = null;
       const d = dec; dec = null; if (d) d.close();
       opts.video.srcObject = null;
       if (wasOpen) { wasOpen = false; if (opts.onClose) opts.onClose(); }
@@ -366,7 +395,7 @@
         stream = s; wasOpen = true;
         opts.video.srcObject = s;
         try { // continuous autofocus where the camera has it
-          const track = s.getVideoTracks()[0];
+          track = s.getVideoTracks()[0] || null;
           if (track && track.applyConstraints) Promise.resolve(track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] })).catch(() => {});
         } catch { /* not supported */ }
         if (opts.onOpen) opts.onOpen();
@@ -376,6 +405,11 @@
         if (!alive()) return;
         await waitMeta(v);
         if (!alive()) return;
+        try {
+          const st = track && track.getSettings ? track.getSettings() : null;
+          caps = capsOf(track && track.getCapabilities ? track.getCapabilities() : null, st);
+        } catch { caps = capsOf(null, null); }
+        if (opts.onCaps) opts.onCaps({ ...caps });
         const decoder = await decodeP;
         if (!alive()) return;
         dec = decoder;
@@ -408,9 +442,30 @@
         fail(msg);
       }
     }
+    // Light on/off; resolves to the new state, or rejects (the page then hides the button).
+    async function torch(on) {
+      if (!track || !caps.torch) throw new Error('no light');
+      await apply({ advanced: [{ torch: !!on }] });
+      torchOn = !!on;
+      return torchOn;
+    }
+    // Focus where the picture was tapped (clientX/clientY). Returns true when the camera was asked, false when it cannot focus.
+    function focusAt(clientX, clientY) {
+      if (!track || !caps.focus) return false;
+      const v = opts.video; const r = v.getBoundingClientRect();
+      const vw = v.videoWidth || v.width; const vh = v.videoHeight || v.height;
+      const adv = { focusMode: 'single-shot' };
+      if (caps.points) adv.pointsOfInterest = [tapPoint(vw, vh, r.width, r.height, clientX - r.left, clientY - r.top)];
+      const mine = track;
+      apply({ advanced: [adv] }).then(() => {
+        clearTimeout(focusTimer);
+        if (caps.continuous) focusTimer = setTimeout(() => { if (track === mine) apply({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {}); }, 2000);
+      }, () => {});
+      return true;
+    }
     document.addEventListener('visibilitychange', () => { if (document.hidden && (stream || busy)) stop(); });
-    return { start, stop, active: () => !!stream || busy };
+    return { start, stop, torch, focusAt, caps: () => ({ ...caps }), active: () => !!stream || busy };
   }
 
-  globalThis.Scan = { CFG, gs1Valid, createBurst, wedge, hasCamera, watchCamera, camera, preload, loadZxing, zxingReader, decodeImageData, cropRect, passesFor, makeReaders, decodeFrame };
+  globalThis.Scan = { CFG, gs1Valid, createBurst, wedge, hasCamera, watchCamera, camera, preload, loadZxing, zxingReader, decodeImageData, cropRect, tapPoint, capsOf, passesFor, makeReaders, decodeFrame };
 })();

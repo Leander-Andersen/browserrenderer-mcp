@@ -570,3 +570,149 @@ test('Camera: the aim box is shown while scanning and the worker file is reachab
     assert.ok(await page.evaluate(() => window.__tracks.length) >= 1);
   }, { init });
 });
+
+// ---- 0.8.5: aim line, light, tap to focus, capability line ----
+// Wraps the fake camera's track so it reports `caps` and records every applyConstraints call in window.__applied.
+const trackCaps = (caps, settings = {}) => `(() => {
+  window.__applied = [];
+  const gum = navigator.mediaDevices.getUserMedia;
+  navigator.mediaDevices.getUserMedia = async (c) => {
+    const s = await gum(c);
+    for (const t of s.getTracks()) {
+      t.getCapabilities = () => (${JSON.stringify(caps)});
+      t.getSettings = () => (${JSON.stringify(settings)});
+      t.applyConstraints = async (k) => { window.__applied.push(JSON.parse(JSON.stringify(k))); };
+    }
+    return s;
+  };
+})()`;
+const openCam = async (page, caps, settings) => {
+  await page.evaluate(fakeCamera(Array(120).fill('0').join('')));
+  await page.evaluate(trackCaps(caps, settings));
+  await page.waitForFunction(() => !document.getElementById('cam').hidden);
+  await page.click('#cam');
+  await page.waitForSelector('#scan:not([hidden])');
+  await page.waitForFunction(() => document.getElementById('scan-caps').textContent !== '');
+};
+const camInit = `${devices(['videoinput'])}; delete window.BarcodeDetector; delete window.Worker;`;
+
+test('tapPoint: tap maps to 0..1 of the full frame, accounting for object-fit: cover', () => {
+  const near = (a, b) => Math.abs(a - b) < 1e-9;
+  let p = Scan.tapPoint(1280, 720, 640, 360, 320, 180); // same shape, centre
+  assert.ok(near(p.x, 0.5) && near(p.y, 0.5));
+  p = Scan.tapPoint(1280, 720, 640, 360, 0, 0);
+  assert.ok(near(p.x, 0) && near(p.y, 0));
+  // wide frame in a tall view: cover crops left/right; visible width = 720*200/400 = 360 of 1280, centred at 460..820
+  p = Scan.tapPoint(1280, 720, 200, 400, 0, 0);
+  assert.ok(near(p.x, 460 / 1280) && near(p.y, 0));
+  p = Scan.tapPoint(1280, 720, 200, 400, 200, 400);
+  assert.ok(near(p.x, 820 / 1280) && near(p.y, 1));
+  // tall frame in a wide view: cover crops top/bottom; visible height = 720*200/400 = 360 of 1280 -> 460..820
+  p = Scan.tapPoint(720, 1280, 400, 200, 100, 0);
+  assert.ok(near(p.x, 0.25) && near(p.y, 460 / 1280));
+  p = Scan.tapPoint(720, 1280, 400, 200, 400, 200);
+  assert.ok(near(p.x, 1) && near(p.y, 820 / 1280));
+  // out of range clamps
+  p = Scan.tapPoint(640, 480, 100, 100, -50, 500);
+  assert.ok(p.x >= 0 && p.y <= 1);
+});
+
+test('capsOf: reads torch, points of interest and focus modes', () => {
+  assert.deepEqual(Scan.capsOf(null, null), { torch: false, points: false, singleShot: false, continuous: false, focus: false });
+  assert.equal(Scan.capsOf({ torch: true }, {}).torch, true);
+  assert.equal(Scan.capsOf({ torch: 'yes' }, {}).torch, false);
+  const c = Scan.capsOf({ focusMode: ['manual', 'single-shot', 'continuous'] }, {});
+  assert.equal(c.focus, true); assert.equal(c.points, false); assert.equal(c.continuous, true);
+  assert.equal(Scan.capsOf({}, { pointsOfInterest: [] }).points, true);
+});
+
+test('Camera: the aim box shows one red line across the middle and no white stripes', { skip }, async () => {
+  await withPage(async (page) => {
+    await openCam(page, {});
+    const r = await page.evaluate(() => {
+      const a = document.querySelector('.scan-aim'); const cs = getComputedStyle(a); const ln = getComputedStyle(a, '::after');
+      return { border: ['Top', 'Bottom', 'Left', 'Right'].map((k) => cs[`border${k}Width`]), lineBg: ln.backgroundColor, lineH: ln.height, lineTop: ln.top, boxH: cs.height, content: ln.content };
+    });
+    assert.deepEqual(r.border, ['0px', '0px', '0px', '0px'], 'no stripes');
+    assert.match(r.lineBg, /^rgba\(255, 0, 0, 0\.\d+\)$/);
+    assert.equal(r.lineH, '2px');
+    assert.notEqual(r.content, 'none');
+    assert.equal(parseFloat(r.lineTop), parseFloat(r.boxH) / 2, 'in the middle of the box');
+    await page.click('#scan-stop');
+  }, { init: camInit });
+});
+
+test('Camera: Light button is hidden without torch and the capability line says so', { skip }, async () => {
+  await withPage(async (page) => {
+    await openCam(page, { focusMode: ['continuous'] });
+    assert.equal(await page.$eval('#scan-torch', (e) => e.hidden), true);
+    assert.equal(await page.$eval('#scan-caps', (e) => e.textContent), 'Camera: light \u2013 no \u00b7 tap to focus \u2013 no');
+    await page.click('#video', { position: { x: 50, y: 50 } });
+    assert.equal(await page.$eval('#scan-ring', (e) => e.hidden), true);
+    assert.ok(!(await page.evaluate(() => window.__applied)).some((k) => k.advanced[0].pointsOfInterest || k.advanced[0].focusMode === 'single-shot'), 'nothing asked of the camera');
+    await page.click('#scan-stop');
+  }, { init: camInit });
+});
+
+test('Camera: Light button toggles torch with aria-pressed, and the torch goes off when the camera closes', { skip }, async () => {
+  await withPage(async (page) => {
+    await openCam(page, { torch: true });
+    assert.equal(await page.$eval('#scan-torch', (e) => e.hidden), false);
+    assert.match(await page.$eval('#scan-caps', (e) => e.textContent), /^Camera: light \u2013 yes/);
+    await page.click('#scan-torch');
+    assert.equal(await page.$eval('#scan-torch', (e) => e.getAttribute('aria-pressed')), 'true');
+    await page.click('#scan-torch');
+    assert.equal(await page.$eval('#scan-torch', (e) => e.getAttribute('aria-pressed')), 'false');
+    await page.click('#scan-torch');
+    const torches = () => page.evaluate(() => window.__applied.filter((k) => k.advanced[0].torch !== undefined).map((k) => k.advanced[0].torch));
+    assert.deepEqual(await torches(), [true, false, true]);
+    await page.click('#scan-stop');
+    assert.deepEqual(await torches(), [true, false, true, false], 'off on close');
+    assert.equal(await page.$eval('#scan-torch', (e) => e.hidden), true);
+    assert.equal(await page.$eval('#scan-torch', (e) => e.getAttribute('aria-pressed')), 'false');
+  }, { init: camInit });
+});
+
+test('Camera: a torch that fails hides the button and shows a note', { skip }, async () => {
+  await withPage(async (page) => {
+    await openCam(page, { torch: true });
+    await page.evaluate(() => { for (const t of document.getElementById('video').srcObject.getTracks()) t.applyConstraints = async () => { throw new Error('nope'); }; });
+    await page.click('#scan-torch');
+    await page.waitForSelector('#scan-torch', { state: 'hidden' });
+    assert.match(await page.$eval('#note', (e) => e.textContent), /light/i);
+    await page.click('#scan-stop');
+  }, { init: camInit });
+});
+
+test('Camera: tap to focus applies pointsOfInterest at the tapped point, then back to continuous', { skip }, async () => {
+  await withPage(async (page) => {
+    await openCam(page, { focusMode: ['single-shot', 'continuous'], pointsOfInterest: {} });
+    assert.equal(await page.$eval('#scan-caps', (e) => e.textContent), 'Camera: light \u2013 no \u00b7 tap to focus \u2013 yes (tap the picture)');
+    const box = await page.$eval('#video', (v) => { const r = v.getBoundingClientRect(); return { w: r.width, h: r.height, vw: v.videoWidth, vh: v.videoHeight }; });
+    await page.click('#video', { position: { x: box.w / 2, y: box.h / 2 } });
+    assert.equal(await page.$eval('#scan-ring', (e) => e.hidden), false, 'focus ring shown');
+    const a = (await page.evaluate(() => window.__applied)).filter((k) => k.advanced[0].pointsOfInterest);
+    assert.equal(a.length, 1);
+    assert.equal(a[0].advanced[0].focusMode, 'single-shot');
+    const pt = a[0].advanced[0].pointsOfInterest[0];
+    assert.ok(Math.abs(pt.x - 0.5) < 0.01 && Math.abs(pt.y - 0.5) < 0.01, JSON.stringify(pt));
+    const want = await page.evaluate(([w, h, vw, vh]) => Scan.tapPoint(vw, vh, w, h, 20, 10), [box.w, box.h, box.vw, box.vh]);
+    await page.click('#video', { position: { x: 20, y: 10 } });
+    const b = (await page.evaluate(() => window.__applied)).filter((k) => k.advanced[0].pointsOfInterest).pop().advanced[0].pointsOfInterest[0];
+    assert.ok(Math.abs(b.x - want.x) < 0.01 && Math.abs(b.y - want.y) < 0.01, JSON.stringify([b, want]));
+    await page.waitForFunction(() => window.__applied.some((k) => k.advanced[0].focusMode === 'continuous' && !k.advanced[0].pointsOfInterest && window.__applied.length > 3), null, { timeout: 5000 });
+    await page.click('#scan-stop');
+  }, { init: camInit });
+});
+
+test('Camera: with only single-shot focus a tap refocuses without a point', { skip }, async () => {
+  await withPage(async (page) => {
+    await openCam(page, { focusMode: ['single-shot'] });
+    assert.match(await page.$eval('#scan-caps', (e) => e.textContent), /tap to focus \u2013 yes/);
+    await page.click('#video', { position: { x: 30, y: 30 } });
+    const ks = (await page.evaluate(() => window.__applied)).filter((k) => k.advanced[0].focusMode === 'single-shot');
+    assert.equal(ks.length, 1);
+    assert.equal(ks[0].advanced[0].pointsOfInterest, undefined);
+    await page.click('#scan-stop');
+  }, { init: camInit });
+});

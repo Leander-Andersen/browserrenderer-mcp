@@ -112,11 +112,16 @@
     <div class="scan-view">
       <video id="video" playsinline muted></video>
       <div class="scan-aim" aria-hidden="true"></div>
+      <div id="scan-ring" class="scan-ring" aria-hidden="true" hidden></div>
     </div>
     <div class="scan-bar">
       <span>Line the barcode up inside the box.</span>
-      <button type="button" id="scan-stop" class="secondary">Cancel</button>
+      <span class="scan-btns">
+        <button type="button" id="scan-torch" class="secondary" aria-pressed="false" hidden>Light</button>
+        <button type="button" id="scan-stop" class="secondary">Cancel</button>
+      </span>
     </div>
+    <p id="scan-caps" class="foot scan-caps"></p>
   </div>
 
   <p id="note" class="note" hidden></p>

@@ -1588,9 +1588,30 @@
     video: $('video'),
     expandUpcE,
     onOpen: () => { $('scan').hidden = false; },
-    onClose: () => { $('scan').hidden = true; },
+    onClose: () => {
+      $('scan').hidden = true;
+      const t = $('scan-torch'); t.hidden = true; t.setAttribute('aria-pressed', 'false');
+      $('scan-ring').hidden = true; $('scan-caps').textContent = '';
+    },
+    onCaps: (c) => {
+      $('scan-torch').hidden = !c.torch;
+      $('scan-caps').textContent = `Camera: light \u2013 ${c.torch ? 'yes' : 'no'} \u00b7 tap to focus \u2013 ${c.focus ? 'yes' : 'no'}${c.focus ? ' (tap the picture)' : ''}`;
+    },
     onCode: (val) => { q.value = val; search(); },
     onFail: (msg) => note(msg, true),
+  });
+  $('scan-torch').addEventListener('click', async () => {
+    const b = $('scan-torch'); const want = b.getAttribute('aria-pressed') !== 'true';
+    try { b.setAttribute('aria-pressed', String(await cam.torch(want))); } catch {
+      b.hidden = true; b.setAttribute('aria-pressed', 'false'); note('The light could not be switched on for this camera.', true);
+    }
+  });
+  let ringTimer = 0;
+  $('video').addEventListener('click', (e) => {
+    if (!cam.focusAt(e.clientX, e.clientY)) return;
+    const v = $('video').getBoundingClientRect(); const ring = $('scan-ring');
+    ring.style.left = `${e.clientX - v.left}px`; ring.style.top = `${e.clientY - v.top}px`; ring.hidden = false;
+    clearTimeout(ringTimer); ringTimer = setTimeout(() => { ring.hidden = true; }, 700);
   });
   const stopScan = () => cam.stop();
   const startScan = () => cam.start();
