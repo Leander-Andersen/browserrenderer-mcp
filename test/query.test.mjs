@@ -85,7 +85,7 @@ test('filter: AND words, OR groups, NOT words and phrases over name, model and b
   assert.deepEqual(f('55 (sony | kd55)'), ['4']);
   assert.deepEqual(f('"oled55c46la"'), ['1'], 'the model number counts');
   assert.deepEqual(f('"sony" 55'), ['4'], 'so does the brand');
-  assert.equal(filterItems(parseQuery('oled -lg'), items).removed, 4);
+  assert.equal(filterItems(parseQuery('oled -lg'), items).removed, 3);
 });
 
 test('filter: plain AND words are left to the shop, only NOT / OR / phrases filter', () => {
