@@ -85,7 +85,7 @@ test('static files and security headers on every UI response', async () => {
     assert.equal(api.headers.get('content-security-policy'), CSP);
     assert.equal(api.headers.get('access-control-allow-origin'), null);
     await api.arrayBuffer();
-    assert.match(CSP, /^default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; media-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'$/);
+    assert.match(CSP, /^default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; media-src 'self' blob:; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'$/);
   } finally { h.close(); }
 });
 

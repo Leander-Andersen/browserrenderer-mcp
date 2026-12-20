@@ -15,10 +15,39 @@
     QUIET_MS: 100, // silence after the last digit: a burst without Enter is judged now
     LENGTHS: [8, 12, 13, 14], // EAN-8, UPC-A, EAN-13, GTIN-14
     MAX_LEN: 16,
-    FRAME_MS: 200, // camera decode rate, ~5 fps
-    FRAME_W: 800, // frames are scaled down to this width before decoding
+    WAIT_MS: 70, // pause between two decode attempts (the next one only starts after the last one finished)
+    FRAME_W: 800, // the decoded band is scaled down to this width
+    BAND: 0.4, // the decoded band is the middle 40% of the visible picture; the aim box on the page shows the same band
+    TRY_HARDER_EVERY: 2, // zxing TRY_HARDER on every 2nd frame
+    QR_EVERY: 3, // the QR pass on every 3rd frame
     ZXING_SRC: '/ui/zxing.min.js',
+    WORKER_SRC: '/ui/scan-worker.js',
   };
+  // The version the page was loaded with (?v=hash on this script), passed on to the worker so it is never an older one.
+  const SELF_V = (() => {
+    try { const m = /[?&]v=([0-9a-f]+)/.exec(document.currentScript.src); return m ? m[1] : ''; } catch { return ''; }
+  })();
+
+  // Pure: the part of the video frame that is decoded. The video is shown with object-fit: cover in a view of viewW x viewH, so only
+  // part of the frame is visible; the band is the full visible width and `band` of the visible height, centred.
+  // Returns integer { x, y, w, h } in video pixels.
+  function cropRect(vw, vh, viewW, viewH, band = CFG.BAND) {
+    let visW = vw; let visH = vh;
+    if (viewW > 0 && viewH > 0) {
+      const scale = Math.max(viewW / vw, viewH / vh);
+      visW = Math.min(vw, viewW / scale); visH = Math.min(vh, viewH / scale);
+    }
+    const x0 = (vw - visW) / 2; const y0 = (vh - visH) / 2;
+    const h = Math.max(1, Math.round(visH * band));
+    const y = Math.round(y0 + (visH - h) / 2);
+    const x = Math.round(x0); const w = Math.max(1, Math.min(vw - x, Math.round(visW)));
+    return { x, y: Math.max(0, Math.min(vh - h, y)), w, h };
+  }
+
+  // Pure: which passes run on frame n (counting from 0). The 1D barcode pass runs every frame.
+  function passesFor(n) {
+    return { oneD: true, tryHarder: n % CFG.TRY_HARDER_EVERY === CFG.TRY_HARDER_EVERY - 1, qr: n % CFG.QR_EVERY === CFG.QR_EVERY - 1 };
+  }
 
   function gs1Valid(d) {
     let sum = 0;
@@ -149,53 +178,138 @@
     };
   }
 
-  // ImageData -> { format, value } | null, with the zxing global Z and a configured MultiFormatReader.
-  function decodeImageData(Z, reader, img) {
+  const lumOf = (img) => {
     const px = img.data; const n = img.width * img.height;
     const lum = new Uint8ClampedArray(n);
     for (let i = 0, j = 0; i < n; i++, j += 4) lum[i] = (px[j] * 306 + px[j + 1] * 601 + px[j + 2] * 117) >> 10;
-    const bitmap = new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.RGBLuminanceSource(lum, img.width, img.height)));
+    return lum;
+  };
+  function decodeLum(Z, reader, lum, w, h) {
+    const bitmap = new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.RGBLuminanceSource(lum, w, h)));
     try {
       const r = reader.decodeWithState(bitmap);
       return { format: String(Z.BarcodeFormat[r.getBarcodeFormat()]).toLowerCase(), value: String(r.getText() || '') };
     } catch { return null; } finally { reader.reset(); }
   }
+  // ImageData -> { format, value } | null, with the zxing global Z and a configured MultiFormatReader.
+  function decodeImageData(Z, reader, img) { return decodeLum(Z, reader, lumOf(img), img.width, img.height); }
 
-  function zxingReader(Z) {
+  const ONE_D = ['EAN_13', 'EAN_8', 'UPC_A', 'UPC_E', 'ITF'];
+  function readerFor(Z, formats, hard) {
     const hints = new Map();
-    hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8, Z.BarcodeFormat.UPC_A, Z.BarcodeFormat.UPC_E, Z.BarcodeFormat.ITF, Z.BarcodeFormat.QR_CODE]);
-    hints.set(Z.DecodeHintType.TRY_HARDER, true);
+    hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, formats.map((f) => Z.BarcodeFormat[f]));
+    if (hard) hints.set(Z.DecodeHintType.TRY_HARDER, true);
     const reader = new Z.MultiFormatReader();
     reader.setHints(hints);
     return reader;
   }
+  // All formats in one pass with TRY_HARDER (used by the tests and as the simple reader).
+  function zxingReader(Z) { return readerFor(Z, [...ONE_D, 'QR_CODE'], true); }
 
-  async function zxingDecoder() {
-    const Z = await loadZxing();
-    const reader = zxingReader(Z);
+  // The readers of the camera loop: 1D quick, 1D with TRY_HARDER, QR. Built lazily because building them costs time on a phone.
+  function makeReaders(Z) {
+    const r = {};
+    return { oneD: () => (r.oneD ||= readerFor(Z, ONE_D, false)), hard: () => (r.hard ||= readerFor(Z, ONE_D, true)), qr: () => (r.qr ||= readerFor(Z, ['QR_CODE'], false)) };
+  }
+  // One camera frame (ImageData) with the passes passesFor() chose: 1D (quick or hard), then QR if it is this frame's turn.
+  function decodeFrame(Z, readers, img, passes) {
+    const lum = lumOf(img);
+    let hit = decodeLum(Z, passes.tryHarder ? readers.hard() : readers.oneD(), lum, img.width, img.height);
+    if (!hit && passes.qr) hit = decodeLum(Z, readers.qr(), lum, img.width, img.height);
+    return hit;
+  }
+
+  // Draws the centre band of the video onto a canvas and returns its ImageData (null before the video has a size).
+  function makeGrabber() {
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    return async (video) => {
+    return (video) => {
       const vw = video.videoWidth || video.width; const vh = video.videoHeight || video.height;
       if (!vw || !vh) return null;
-      const w = Math.min(vw, CFG.FRAME_W); const h = Math.round(vh * (w / vw));
+      const c = cropRect(vw, vh, video.clientWidth, video.clientHeight);
+      const w = Math.min(c.w, CFG.FRAME_W); const h = Math.max(1, Math.round(c.h * (w / c.w)));
       canvas.width = w; canvas.height = h;
-      ctx.drawImage(video, 0, 0, w, h);
-      return decodeImageData(Z, reader, ctx.getImageData(0, 0, w, h));
+      ctx.drawImage(video, c.x, c.y, c.w, c.h, 0, 0, w, h);
+      return ctx.getImageData(0, 0, w, h);
     };
   }
 
-  // The decoder for one camera session: the native BarcodeDetector, falling back to zxing for good on the first detect() error.
+  // A dedicated Web Worker running the zxing decoder off the main thread. { ready, decode(img, passes) -> Promise, close() }.
+  function spawnWorker() {
+    const w = new Worker(CFG.WORKER_SRC + (SELF_V ? `?v=${SELF_V}` : ''));
+    const pending = new Map(); let seq = 0; let dead = null;
+    const kill = (err) => { dead = dead || err; for (const p of pending.values()) p.reject(dead); pending.clear(); };
+    const ready = new Promise((resolve, reject) => {
+      w.onmessage = (ev) => {
+        const m = ev.data || {};
+        if (m.ready) return resolve();
+        const p = pending.get(m.id);
+        if (p) { pending.delete(m.id); p.resolve(m.hit || null); }
+      };
+      w.onerror = (ev) => { if (ev && ev.preventDefault) ev.preventDefault(); const e = new Error('decoder worker failed'); kill(e); reject(e); };
+      w.onmessageerror = w.onerror;
+    });
+    ready.catch(() => {});
+    return {
+      ready,
+      decode(img, passes) {
+        if (dead) return Promise.reject(dead);
+        return new Promise((resolve, reject) => {
+          const id = ++seq; pending.set(id, { resolve, reject });
+          try { w.postMessage({ id, buf: img.data.buffer, width: img.width, height: img.height, passes }, [img.data.buffer]); } catch (e) { pending.delete(id); reject(e); }
+        });
+      },
+      close() { kill(new Error('closed')); try { w.terminate(); } catch { /* already gone */ } },
+    };
+  }
+  let warmWorker = null; // started by preload(), taken by the next camera session
+  function takeWorker() { const w = warmWorker || spawnWorker(); warmWorker = null; return w; }
+
+  // zxing on the main thread (when no Worker can start).
+  async function mainDecoder() {
+    const Z = await loadZxing();
+    const readers = makeReaders(Z);
+    const grab = makeGrabber();
+    return { decode: async (video, n) => { const img = grab(video); return img ? decodeFrame(Z, readers, img, passesFor(n)) : null; }, close() {} };
+  }
+
+  // zxing in a Worker, dropping to the main thread for good if the Worker cannot start or dies.
+  async function zxingDecoder() {
+    let wk = null;
+    if (typeof Worker === 'function') {
+      try { wk = takeWorker(); await wk.ready; } catch { if (wk) wk.close(); wk = null; }
+    }
+    if (!wk) return mainDecoder();
+    const grab = makeGrabber();
+    let main = null;
+    return {
+      async decode(video, n) {
+        if (!main) {
+          const img = grab(video);
+          if (!img) return null;
+          try { return await wk.decode(img, passesFor(n)); } catch { wk.close(); main = mainDecoder(); }
+        }
+        return (await main).decode(video, n);
+      },
+      close() { wk.close(); },
+    };
+  }
+
+  // The decoder for one camera session, { decode(video, frameNo), close() }: the native BarcodeDetector, falling back to zxing for
+  // good on the first detect() error.
   async function makeDecoder() {
     let native = null;
     try { native = await nativeDecoder(); } catch { native = null; }
     if (!native) return zxingDecoder();
     let fallback = null;
-    return async (video) => {
-      if (!fallback) {
-        try { return await native(video); } catch { fallback = zxingDecoder(); }
-      }
-      return (await fallback)(video);
+    return {
+      async decode(video, n) {
+        if (!fallback) {
+          try { return await native(video); } catch { fallback = zxingDecoder(); }
+        }
+        return (await fallback).decode(video, n);
+      },
+      close() { if (fallback) fallback.then((d) => d.close(), () => {}); },
     };
   }
 
@@ -209,23 +323,28 @@
     });
   }
 
-  // Warms up the self-hosted decoder when the browser has no usable BarcodeDetector, so the first decode is not delayed.
+  // Warms up the self-hosted decoder (its Worker) when the browser has no usable BarcodeDetector, so the first decode is not delayed.
   async function preload() {
     let native = null;
     try { native = await nativeDecoder(); } catch { native = null; }
-    if (!native) loadZxing().catch(() => {});
+    if (native) return;
+    if (typeof Worker === 'function' && !warmWorker) {
+      try { warmWorker = spawnWorker(); warmWorker.ready.catch(() => { warmWorker = null; }); return; } catch { warmWorker = null; }
+    }
+    loadZxing().catch(() => {});
   }
 
   // opts: { video, expandUpcE(d8) -> d12, onOpen(), onClose(), onCode(value, format), onFail(message) }
   // onClose runs whenever the camera has been released, by stop() or by itself (page hidden, error, a code found).
   function camera(opts) {
-    let stream = null; let timer = 0; let busy = false; let gen = 0; let wasOpen = false;
+    let stream = null; let timer = 0; let busy = false; let gen = 0; let wasOpen = false; let dec = null;
     const release = (s) => { if (s) for (const t of s.getTracks()) t.stop(); };
     function stop() {
       gen++; busy = false;
       clearTimeout(timer);
       const s = stream; stream = null;
       release(s);
+      const d = dec; dec = null; if (d) d.close();
       opts.video.srcObject = null;
       if (wasOpen) { wasOpen = false; if (opts.onClose) opts.onClose(); }
     }
@@ -239,13 +358,17 @@
         // getUserMedia must run inside the user gesture (iOS Safari refuses it after a long await), so it is called first, with no await
         // before it. The decoder (maybe a 360 KB script) loads meanwhile.
         let streamP;
-        try { streamP = Promise.resolve(navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false })); } catch (e) { streamP = Promise.reject(e); }
+        try { streamP = Promise.resolve(navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false })); } catch (e) { streamP = Promise.reject(e); }
         const decodeP = makeDecoder();
-        decodeP.catch(() => {}); streamP.catch(() => {});
+        decodeP.then((d) => { if (!alive()) d.close(); }, () => {}); streamP.catch(() => {});
         const s = await streamP.catch((e) => { decodeP.catch(() => {}); throw e; });
         if (!alive()) { release(s); return; }
         stream = s; wasOpen = true;
         opts.video.srcObject = s;
+        try { // continuous autofocus where the camera has it
+          const track = s.getVideoTracks()[0];
+          if (track && track.applyConstraints) Promise.resolve(track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] })).catch(() => {});
+        } catch { /* not supported */ }
         if (opts.onOpen) opts.onOpen();
         const v = opts.video;
         v.setAttribute('playsinline', ''); v.playsInline = true; v.muted = true;
@@ -253,13 +376,15 @@
         if (!alive()) return;
         await waitMeta(v);
         if (!alive()) return;
-        const decode = await decodeP;
+        const decoder = await decodeP;
         if (!alive()) return;
+        dec = decoder;
         busy = false;
+        let frame = 0;
         const tick = async () => {
           if (!alive() || !stream) return;
           try {
-            const hit = await decode(opts.video);
+            const hit = await decoder.decode(opts.video, frame++);
             if (!alive()) return;
             if (hit && hit.value) {
               let val = hit.value.trim();
@@ -269,7 +394,7 @@
               return;
             }
           } catch { /* try the next frame */ }
-          timer = setTimeout(tick, CFG.FRAME_MS);
+          timer = setTimeout(tick, CFG.WAIT_MS);
         };
         tick();
       } catch (err) {
@@ -287,5 +412,5 @@
     return { start, stop, active: () => !!stream || busy };
   }
 
-  globalThis.Scan = { CFG, gs1Valid, createBurst, wedge, hasCamera, watchCamera, camera, preload, loadZxing, zxingReader, decodeImageData };
+  globalThis.Scan = { CFG, gs1Valid, createBurst, wedge, hasCamera, watchCamera, camera, preload, loadZxing, zxingReader, decodeImageData, cropRect, passesFor, makeReaders, decodeFrame };
 })();

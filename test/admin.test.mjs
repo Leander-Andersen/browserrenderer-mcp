@@ -177,6 +177,37 @@ test('set a valid value: stored file, change log with the email, source reportin
   } finally { h.close(); }
 });
 
+test('setting a value equal to the file value or default stores nothing; an existing override is removed (logged as reset)', async () => {
+  const h = await host({ env: { BRMCP_RETAIL_WORKERS: '5' } });
+  try {
+    // no override, same as the env file value: unchanged, no file, no log line
+    let v = await (await h.post('/admin/api/set', { setting: 'BRMCP_RETAIL_WORKERS', value: 5 })).json();
+    assert.equal(v.unchanged, true);
+    assert.equal(fs.existsSync(file(h)), false);
+    assert.equal(changes(h).length, 0);
+    // override to 6, then "set 5" removes it
+    await h.post('/admin/api/set', { setting: 'BRMCP_RETAIL_WORKERS', value: 6 });
+    v = await (await h.post('/admin/api/set', { setting: 'BRMCP_RETAIL_WORKERS', value: 5 })).json();
+    assert.notEqual(v.unchanged, true);
+    const s = v.settings.find((x) => x.env === 'BRMCP_RETAIL_WORKERS');
+    assert.equal(s.source, 'env');
+    assert.equal(s.override, null);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file(h), 'utf8')), {});
+    assert.deepEqual(changes(h).map((l) => [l.action, l.old, l.new]), [['set', 5, 6], ['reset', 6, 5]]);
+    // reset followed by the same value again: still nothing
+    assert.equal((await (await h.post('/admin/api/set', { setting: 'BRMCP_RETAIL_WORKERS', value: 5 })).json()).unchanged, true);
+    assert.equal(changes(h).length, 2);
+  } finally { h.close(); }
+  // the built-in default counts too when the env file does not set the value
+  const d = await host();
+  try {
+    const def = (await (await d.get('/admin/api/settings')).json()).settings.find((x) => x.env === 'BRMCP_FIND_CHARS').default;
+    assert.equal((await (await d.post('/admin/api/set', { setting: 'BRMCP_FIND_CHARS', value: def })).json()).unchanged, true);
+    assert.equal(fs.existsSync(file(d)), false);
+    assert.equal(changes(d).length, 0);
+  } finally { d.close(); }
+});
+
 test('invalid values are refused with 400 and the file is untouched', async () => {
   const h = await host();
   try {
@@ -280,11 +311,22 @@ test('status reports version, uptime, pool and sessions', async () => {
   } finally { h.close(); }
 });
 
-test('restart: refused when nothing is pending, else 202 and the injected exit gets code 75 (not 78)', async () => {
+test('restart: with nothing pending it is a plain restart (202, logged as restart, no setting)', async () => {
+  const h = await host();
+  try {
+    const r = await h.post('/admin/api/restart', {});
+    assert.equal(r.status, 202);
+    assert.equal((await r.json()).restarting, true);
+    await new Promise((res) => setTimeout(res, 700));
+    assert.deepEqual(h.exits, [75]);
+    assert.deepEqual(changes(h).map((l) => [l.action, l.setting]), [['restart', null]]);
+  } finally { h.close(); }
+});
+
+test('restart: with a pending change the injected exit gets code 75 (not 78)', async () => {
   const h = await host();
   try {
     assert.equal(RESTART_CODE, 75);
-    assert.equal((await h.post('/admin/api/restart', {})).status, 409);
     await h.post('/admin/api/set', { setting: 'BRMCP_MAX_SESSIONS', value: 6 });
     const r = await h.post('/admin/api/restart', {});
     assert.equal(r.status, 202);

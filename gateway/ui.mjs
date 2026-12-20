@@ -13,7 +13,7 @@ import { parseQuery, searchTexts, mergeLines } from './query.mjs';
 import { categorySpecs, categoryTree, validateCategories } from './categories.mjs';
 
 export const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; " +
-  "media-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+  "media-src 'self' blob:; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 const SEC_HEADERS = {
   'content-security-policy': CSP,
   'x-content-type-options': 'nosniff',
@@ -29,6 +29,7 @@ const STATIC = {
   '/ui/series.js': ['series.js', 'text/javascript; charset=utf-8'],
   '/ui/scan.js': ['scan.js', 'text/javascript; charset=utf-8'],
   '/ui/zxing.min.js': ['zxing.min.js', 'text/javascript; charset=utf-8'], // @zxing/library 0.23.0, pure JS, loaded lazily by scan.js
+  '/ui/scan-worker.js': ['scan-worker.js', 'text/javascript; charset=utf-8'], // dedicated worker running the zxing decode off the main thread
   '/ui/zxing.LICENSE.txt': ['zxing.LICENSE.txt', 'text/plain; charset=utf-8'],
   '/ui/query.js': ['query.js', 'text/javascript; charset=utf-8'],
   '/ui/app.css': ['app.css', 'text/css; charset=utf-8'],
