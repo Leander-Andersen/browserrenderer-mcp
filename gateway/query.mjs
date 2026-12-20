@@ -1,7 +1,7 @@
 // Advanced text search: AND / OR / NOT / exact phrase on top of shops that only take plain words.
 //   oled 55 (c4 | c5) -refurb "evo"
-// bare words = all must match; `a | b`, `a OR b` and (...) = any of; `-word` and `NOT word` = leave out; "..." = exact phrase.
-// The shops get plain positive words (one search per OR alternative); the gateway then filters what they returned.
+// bare words = sent to the shop, not required in the item; `a | b`, `a OR b` and (...) = any of; `-word` and `NOT word` = leave out; "..." = exact phrase.
+// The shops get plain positive words (one search per OR alternative); the gateway then filters what they returned on NOT words, OR groups and exact phrases only.
 // Pure functions, no I/O. Input that cannot be parsed (unbalanced quote or parenthesis, a dangling operator) is NOT an
 // error: parseQuery says advanced:false and the caller sends the text as plain words, as before.
 // Reuse note: product_compare / product_lookup could call parseQuery + searchTexts + filterItems the same way ui.mjs does.
@@ -138,11 +138,13 @@ export function searchTexts(p, max = MAX_SEARCHES) {
   return { texts, capped };
 }
 
-// Does one item (name, mpn, brand) satisfy the query? AND atoms all, one alternative of every OR group, no NOT atom.
+// Does one item (name, mpn, brand) satisfy the query? Every exact phrase, one alternative of every OR group, no NOT atom.
+// Plain AND words are NOT checked here: they went to the shop as the query, and the shop's own search may match more
+// than the name (kaffemaskin finds "espressomaskin").
 export function matchItem(p, item) {
   const hay = normText(`${item.name || ''} ${item.mpn || ''} ${item.brand || ''}`);
   const has = (a) => hay.includes(a.v);
-  if (!p.and.every(has)) return false;
+  if (!p.and.every((a) => !a.phrase || has(a))) return false; // plain words are the shop's job; only phrases are required
   if (!p.groups.every((g) => g.some((alt) => alt.every(has)))) return false;
   return !p.not.some(has);
 }

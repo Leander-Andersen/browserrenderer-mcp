@@ -1608,6 +1608,7 @@
   function setShop(id) {
     S.shop = id; shopSel.value = id; store.set('shopsel', id);
     say(`Searching in ${SHOP_NAME[id]}`);
+    filterSearchSoon(SHOP_NAME[id], true);
   }
   function setCtype(t) {
     S.ctype = t; ctypeSel.value = t; store.set('ctype', t);
@@ -1672,6 +1673,26 @@
     clearTimeout(S.btimer);
     if ($('cands').hidden || !S.lq || !S.merger) return;
     S.btimer = setTimeout(() => { if (S.lq && !$('cands').hidden) { q.value = S.lq.q; search(); } }, 450);
+  }
+  // A shop / category / Fast Elkjøp / Outlet change reruns what is on screen after a short pause (one search for a run of
+  // ticks). A list search runs again with the new settings; an open product runs its compare again (shop / Fast only).
+  function filterSearchSoon(what, product) {
+    clearTimeout(S.btimer);
+    if (cam.active()) return;
+    if (S.lq && S.merger && !$('cands').hidden) {
+      S.btimer = setTimeout(() => {
+        if (cam.active() || !S.lq || $('cands').hidden) return;
+        say(`Searching again: ${what}`);
+        q.value = S.lq.q; search();
+      }, 600);
+    } else if (product && S.digits && !$('results').hidden) {
+      S.btimer = setTimeout(() => {
+        const d = S.digits;
+        if (!d || $('results').hidden || cam.active()) return;
+        say(`Comparing again: ${what}`);
+        showProduct(d);
+      }, 600);
+    }
   }
   function toggleBrand(name, on) {
     const k = name.toLowerCase();
@@ -1756,6 +1777,7 @@
     if (on === undefined ? S.sel.has(id) : !on) S.sel.delete(id); else S.sel.add(id);
     saveSel();
     say(`${S.cats.get(id)} ${S.sel.has(id) ? 'checked' : 'unchecked'}`);
+    filterSearchSoon('categories changed');
   }
   function toggleGroup(gid, on) {
     const g = S.groups.find((x) => x.id === gid);
@@ -1765,8 +1787,9 @@
     for (const c of g.items) { if (want) S.sel.add(c.id); else S.sel.delete(c.id); }
     saveSel();
     say(`${g.name} ${want ? 'checked' : 'unchecked'}`);
+    filterSearchSoon('categories changed');
   }
-  function clearSel() { S.sel.clear(); saveSel(); say('Categories cleared'); }
+  function clearSel() { S.sel.clear(); saveSel(); say('Categories cleared'); filterSearchSoon('categories cleared'); }
   function setExpanded(li, on) {
     if (li.getAttribute('aria-expanded') === null) return;
     li.setAttribute('aria-expanded', on ? 'true' : 'false');
@@ -1857,10 +1880,12 @@
     if (!S.fastOk) return;
     S.fast = on; fastBox.checked = on; store.set('fast', on ? '1' : '0');
     say(`Fast Elkjøp ${on ? 'on' : 'off'}`);
+    filterSearchSoon(`Fast Elkjøp ${on ? 'on' : 'off'}`, true);
   }
   function setOut(on) {
     S.out = on; outBox.checked = on; store.set('out', on ? '1' : '0');
     say(`Outlet only ${on ? 'on' : 'off'}`);
+    filterSearchSoon(`Outlet only ${on ? 'on' : 'off'}`);
   }
   function setPj(on) {
     S.pj = on; pjBox.checked = on; store.set('pj', on ? '1' : '0');
