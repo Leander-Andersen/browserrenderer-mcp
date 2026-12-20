@@ -651,7 +651,23 @@ export async function retailMain(page, P) {
     } catch (e) { return 'timeout'; }
   };
   const titleOf = async (tab) => tab.title().catch(() => '');
-  const isBlocked = async (tab) => /checkpoint|access denied|forbidden|just a moment|captcha|blocked|attention required/i.test(await titleOf(tab));
+  const BLOCK_RE = /checkpoint|access denied|forbidden|just a moment|captcha|blocked|attention required/i;
+  // A challenge interstitial often finishes by itself (the page is replaced once the shop's own check has passed):
+  // wait passively, up to 12 s, for the title to change. Nothing on the page is touched.
+  const INTERSTITIAL_RE = /just a moment|checking your browser|one moment|please wait/i;
+  const isBlocked = async (tab) => {
+    let t = await titleOf(tab);
+    if (!BLOCK_RE.test(t)) return false;
+    if (INTERSTITIAL_RE.test(t)) {
+      const until = Date.now() + 12000;
+      while (Date.now() < until) {
+        await new Promise((r) => setTimeout(r, 400));
+        t = await titleOf(tab);
+        if (!BLOCK_RE.test(t)) return false;
+      }
+    }
+    return true;
+  };
   // Which way each tab got its data (reported as `via`): rendered navigation, or a plain in-page fetch.
   const NAV = new WeakSet();
   const FAST = new WeakSet();

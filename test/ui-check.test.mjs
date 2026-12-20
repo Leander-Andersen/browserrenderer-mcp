@@ -172,13 +172,12 @@ test('Check: a failed shop shows one muted line and Check again; Check again ask
   });
 });
 
-test('Check: at most two requests at a time, rows are asked top first, a 429 is waited out, no page errors', { skip }, async () => {
+test('Check: one request at a time, rows are asked top first, a 429 is waited out, no page errors', { skip }, async () => {
   const up = checkMock({ lag: 200 });
   await withPage(up, async (page, errors, h) => {
     await search(page);
     await idle(page);
-    assert.ok(h.stat.max <= 2, `at most two API requests at a time, saw ${h.stat.max}`);
-    assert.ok(h.stat.max >= 2, 'and two really run side by side');
+    assert.equal(h.stat.max, 1, `one API request at a time, saw ${h.stat.max}`);
     assert.ok(h.stat.status.every((s) => s === 200), JSON.stringify(h.stat.status));
     assert.ok((await row(page, A)).chips.includes('Proshop 899kr') && (await row(page, B)).chips.includes('Komplett 1349kr') && (await row(page, D)).chips.includes('Elkjøp 1390kr'));
     assert.ok(up.lookups().length > 4);
@@ -200,17 +199,39 @@ test('Check: the key s and the button do the same; the key says why when there i
   const up = checkMock();
   await withPage(up, async (page) => {
     await search(page);
+    await checked(page, A, /not at Elkjøp/); // one job at a time: wait until the Philips row has been asked
     await idle(page);
     await page.keyboard.press('j'); // the first row, the Philips
     assert.match(await page.$eval('#cands-list > li[aria-current="true"] .name', (n) => n.textContent), A);
     const n = up.lookups().length;
     await page.keyboard.press('s'); // Elkjøp is still missing: asked again
+    // the shop's "not found" is cached on the server for 30 min, so the second ask may not reach the mock: the page's own answer shows it ran
+    await page.waitForFunction(() => /Nothing found\. Not at Elkjøp/.test(document.querySelector('#live').textContent));
     await idle(page);
-    assert.ok(up.lookups().length > n, 'the key asked again');
+    assert.ok(up.lookups().length >= n, 'the key asked again');
     // the Cosori row has every shop: nothing to do
     await page.focus(`${rowSel(await idxOf(page, G))}`);
     await page.keyboard.press('s');
     await page.waitForFunction(() => /Every shop is shown for this row/.test(document.querySelector('#live').textContent));
+  });
+});
+
+test('Check: a shop that answers blocked is not asked by itself again in this list; its button still asks it', { skip }, async () => {
+  const up = checkMock({ fail: { proshop: 'blocked' } });
+  await withPage(up, async (page) => {
+    await search(page);
+    await idle(page);
+    const asked = () => up.lookups().filter((c) => c.sites.includes('proshop')).length;
+    await new Promise((r) => setTimeout(r, 600));
+    await idle(page);
+    assert.equal(asked(), 1, 'only the first automatic ask reached Proshop');
+    assert.ok(up.lookups().some((c) => !c.sites.includes('proshop')), 'the other shops kept being asked');
+    // the row's button still asks it
+    const idx = await idxOf(page, A);
+    const before = asked();
+    await page.click(`${rowSel(idx)} .chkbtn`);
+    for (let i = 0; i < 40 && asked() <= before; i++) await new Promise((r) => setTimeout(r, 50));
+    assert.ok(asked() > before, 'asked on demand');
   });
 });
 
@@ -278,7 +299,7 @@ test('Check: a new search drops the checks (the queue is cancelled, a fresh list
   });
 });
 
-test('Check: only the first 20 rows of a search are queued; Load more continues up to that cap, the rest keep the button', { skip }, async () => {
+test('Check: only the first 8 rows of a search are queued; Load more continues up to that cap, the rest keep the button', { skip }, async () => {
   const up = checkMock({ many: 30, total: 3 });
   await withPage(up, async (page) => {
     await search(page);
@@ -286,7 +307,7 @@ test('Check: only the first 20 rows of a search are queued; Load more continues 
     const count = () => page.$$eval('#cands-list > li', (lis) => ({ rows: lis.length, plain: lis.filter((l) => /^Check other shops$/.test((l.querySelector('.chkbtn') || {}).textContent || '')).length }));
     let c = await count();
     assert.equal(c.rows, 10);
-    assert.equal(c.plain, 0, 'all 10 rows of page one were asked');
+    assert.equal(c.plain, 2, '8 of the 10 rows of page one were asked, the last 2 keep the button');
     for (let i = 0; i < 2; i++) {
       await page.keyboard.press('l');
       await page.waitForFunction((n) => document.querySelectorAll('#cands-list > li').length > n, c.rows);
@@ -295,7 +316,7 @@ test('Check: only the first 20 rows of a search are queued; Load more continues 
       c = await count();
     }
     assert.equal(c.rows, 30);
-    assert.equal(c.plain, 10, '20 rows were queued by themselves, the last 10 wait for a click');
+    assert.equal(c.plain, 22, '8 rows were queued by themselves, the other 22 wait for a click');
   });
 });
 

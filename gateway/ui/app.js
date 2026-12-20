@@ -15,6 +15,8 @@
   const PAGE_OUT = 20; // outlet-only: Proshop's demo cards are few among its own order, so a wider window
   const CTYPES = ['auto', 'ean13', 'upca', 'gtin14'];
   const CTYPE_LABEL = { auto: 'Auto', ean13: 'EAN-13', upca: 'UPC-A', gtin14: 'GTIN-14' };
+  // A shop the server has paused after its bot check: "paused (bot check), retry in 10 min".
+  const pausedText = (s) => `Paused (bot check), retry in ${Math.max(1, Math.ceil(s / 60))} min`;
   const STATUS_TEXT = { checking: 'Checking by model number…', not_found: 'Not found', no_outlet: 'No outlet items', fast_only: 'Needs Fast Elkjøp', blocked: 'Blocked by the shop', timeout: 'Timed out', error: 'Error' };
   const RECENT_MAX = 10;
   const SORT_LABEL = { best: 'Best match', price_asc: 'Price low→high', price_desc: 'Price high→low', disc_pct: 'Discount %', disc_kr: 'Discount kr', value: 'Value' };
@@ -150,7 +152,7 @@
     lq: null, // the running list search: { q, shop, cat, sort, pj, fast } (what the URL holds)
     saved: null, // the list kept in memory while a product is open: { id, y }
     pctl: null, // abort controller of the open product
-    chk: new Map(), chkQ: [], chkAuto: new Set(), chkJobs: new Set(), dispRows: [], chkCtl: null, // "Check other shops": per row id { sites: Map(site -> state) }, the queue of jobs, the running flag, its abort controller
+    chk: new Map(), chkPaused: new Map(), chkQ: [], chkAuto: new Set(), chkJobs: new Set(), dispRows: [], chkCtl: null, // "Check other shops": per row id { sites: Map(site -> state) }, the queue of jobs, the running flag, its abort controller
   };
 
   const sortGroup = $('sort');
@@ -335,7 +337,7 @@
       li.dataset.url = href;
       li.dataset.price = typeof p.price === 'number' ? String(p.price) : '';
     } else {
-      const text = STATUS_TEXT[r.status] || 'Error';
+      const text = r.status === 'blocked' && r.retry_in_s ? pausedText(r.retry_in_s) : (STATUS_TEXT[r.status] || 'Error');
       row = statusRow(site, text);
       label += text.toLowerCase();
       li.dataset.url = ''; li.dataset.price = '';
@@ -575,7 +577,7 @@
       const st = S.shopState.get(site);
       const li = el('li', 'shopstate');
       li.append(el('span', `chip-name s-${site}`, SHOP_NAME[site]));
-      const text = st.state === 'ok' ? `${st.n} found${st.more ? '' : ', no more'}${st.brandBy ? ', brand matched by name' : ''}` : (STATE_TEXT[st.state] || 'error');
+      const text = st.state === 'ok' ? `${st.n} found${st.more ? '' : ', no more'}${st.brandBy ? ', brand matched by name' : ''}` : (st.state === 'blocked' && st.retryS ? `paused (bot check), retry in ${Math.max(1, Math.ceil(st.retryS / 60))} min` : (STATE_TEXT[st.state] || 'error'));
       li.append(el('span', 'chip-state', st.state === 'wait' && st.n ? `${st.n} found, searching more` : text));
       ul.append(li);
     }
@@ -666,13 +668,20 @@
   // (PriceMerge.normModel, the one the merge uses) equals one of the model numbers the row's shops gave counts: a name alone never
   // does, and a hit with another EAN than the row's is refused. The answers fill in as they stream (merger.attach), one request
   // at a time (the server allows two at once per client and the list, an open product or the outlet panel may hold one).
-  const CHK_PAR = 2; const CHK_AUTO_MAX = 20; const CHK_TRIES = 6; const CHK_WAIT = 1500; // jobs at once, rows asked by themselves per search, 429 retries and their pause (ms)
+  const CHK_PAR = 1; const CHK_AUTO_MAX = 8; const CHK_TRIES = 6; const CHK_WAIT = 1500; // jobs at once (one: the shops are asked politely), rows asked by themselves per search, 429 retries and their pause (ms)
   const CHK_TEXT = { not_found: 'not at', no_model: 'no model number for', error: 'error at', timeout: 'timed out at', blocked: 'blocked at', fast_only: 'needs Fast Elkjøp for' };
+  // A shop that answered blocked is not asked by itself again for the rest of this list (the row's button still asks it).
+  const chkPausedSec = (site) => { const p = S.chkPaused.get(site); return p ? Math.max(1, Math.ceil((p - Date.now()) / 1000)) : 0; };
+  const chkNoteBlocked = (site, retryS) => {
+    if (S.chkPaused.has(site)) return;
+    S.chkPaused.set(site, Date.now() + (retryS > 0 ? retryS : 600) * 1000);
+    say(`${SHOP_NAME[site]} is paused for ${Math.max(1, Math.ceil((retryS > 0 ? retryS : 600) / 60))} min after its bot check`);
+  };
   const chkBusy = (st) => st === 'queued' || st === 'run';
   const chkStatus = (st) => (CHK_TEXT[st] ? st : 'error');
   function resetChecks() {
     if (S.chkCtl) S.chkCtl.abort();
-    S.chk = new Map(); S.chkQ = []; S.chkCtl = null; S.chkAuto = new Set();
+    S.chk = new Map(); S.chkPaused = new Map(); S.chkQ = []; S.chkCtl = null; S.chkAuto = new Set();
   }
   // A new page of the list (or an open product) starts: the queue is dropped (its shops are unchecked again, the next autoCheck asks
   // for them). A request that is already running is let finish, so the server has let go of it when the page asks for its own.
@@ -727,21 +736,21 @@
       b.title = `${again ? 'Look again' : 'Look this product up'} at ${missing.map((x) => SHOP_NAME[x]).join(', ')}${again ? '' : ', which did not list it'} (s)`;
       d.append(b);
     }
-    if (failed.length) d.append(el('span', 'chknote', failed.map(([site, st]) => `${CHK_TEXT[st] || CHK_TEXT.error} ${SHOP_NAME[site]}`).join(' · ')));
+    if (failed.length) d.append(el('span', 'chknote', failed.map(([site, st]) => (st === 'blocked' && chkPausedSec(site) ? `${SHOP_NAME[site]} ${pausedText(chkPausedSec(site)).toLowerCase()}` : `${CHK_TEXT[st] || CHK_TEXT.error} ${SHOP_NAME[site]}`)).join(' · ')));
     return d;
   }
   // Queue the given shops of a row. -> true when something was queued.
-  function enqueueCheck(id, sites) {
+  function enqueueCheck(id, sites, auto) {
     const g = S.merger && S.merger.view().find((r) => r.id === id);
     if (!g) return false;
     const missing = chkMissing(g);
     const cs0 = S.chk.get(id);
-    const want = (sites || chkPending(g)).filter((site) => missing.includes(site) && !(cs0 && chkBusy(cs0.sites.get(site))));
+    const want = (sites || chkPending(g)).filter((site) => missing.includes(site) && !(cs0 && chkBusy(cs0.sites.get(site))) && !(auto && S.chkPaused.has(site)));
     if (!want.length) return false;
     let cs = cs0;
     if (!cs) { cs = { sites: new Map() }; S.chk.set(id, cs); }
     for (const site of want) cs.sites.set(site, 'queued');
-    S.chkQ.push({ id, sites: want });
+    S.chkQ.push({ id, sites: want, auto: auto === true });
     return true;
   }
   // The button and the key (s): ask for every missing shop that is not being asked.
@@ -759,8 +768,8 @@
     let n = 0;
     for (const g of S.dispRows || []) {
       if (S.chkAuto.size >= CHK_AUTO_MAX) break;
-      if (S.chk.has(g.id) || !chkPending(g).length) continue;
-      if (enqueueCheck(g.id)) { S.chkAuto.add(g.id); n++; }
+      if (S.chk.has(g.id) || !chkPending(g).filter((x) => !S.chkPaused.has(x)).length) continue;
+      if (enqueueCheck(g.id, undefined, true)) { S.chkAuto.add(g.id); n++; }
     }
     if (!n) return;
     renderCands();
@@ -833,10 +842,12 @@
   async function crossCheck(g, targets, ctl, io, skipEan) {
     const found = [];
     const done = new Set();
+    const pinfo = new Map(); // shop -> seconds until a paused shop is asked again
+    const seen = (o) => { if (o.status === 'blocked') { pinfo.set(o.site, Number(o.retry_in_s) > 0 ? Number(o.retry_in_s) : 0); if (io.blocked) io.blocked(o.site, pinfo.get(o.site)); } };
     const finish = (site, st, item) => {
       if (done.has(site)) return;
       done.add(site);
-      if (io.apply(site, st, item)) found.push(SHOP_NAME[site]);
+      if (io.apply(site, st, item, pinfo.get(site))) found.push(SHOP_NAME[site]);
     };
     const canModel = g.models.length > 0 && !!g.mpn;
     const code = g.ean.replace(/\D/g, '');
@@ -847,6 +858,7 @@
       await readNdjson(res, (o) => {
         if (!o.site || !sites.includes(o.site) || got.has(o.site)) return;
         got.set(o.site, o.status);
+        seen(o);
         if (o.status !== 'ok') return;
         const p = o.product || {};
         finish(o.site, 'ok', { id: p.id || p.url || `${o.site}:${c}`, name: p.name, price: p.price, before: p.before, url: safeUrl(p.url), mpn: p.mpn, ean: p.ean || c, brand: p.brand, inStock: p.inStock, stock: p.stock });
@@ -867,6 +879,7 @@
         if (!o.site || !left.includes(o.site) || got.has(o.site)) return;
         const hit = o.status === 'ok' ? (Array.isArray(o.items) ? o.items : []).find((it) => modelHit(g, it)) : null;
         got.set(o.site, o.status === 'ok' ? (hit ? 'ok' : 'not_found') : o.status);
+        seen(o);
         if (!hit) return;
         const e = String(hit.ean || '').replace(/\D/g, '');
         if (!learned && e && isCode(e)) learned = e;
@@ -890,11 +903,16 @@
     const g = S.merger.view().find((r) => r.id === job.id);
     const cs = S.chk.get(job.id);
     if (!g || !cs) return;
+    if (job.auto) { // a shop that got paused while this job waited is left for the row's button
+      for (const site of job.sites) if (S.chkPaused.has(site) && cs.sites.get(site) === 'queued') cs.sites.delete(site);
+      if (!cs.sites.size) { S.chk.delete(job.id); S.chkAuto.delete(job.id); }
+      renderCands();
+    }
     const targets = job.sites.filter((site) => chkBusy(cs.sites.get(site)) && !g.shops.some((e) => e.site === site));
     if (!targets.length) return;
     for (const site of targets) cs.sites.set(site, 'run');
     renderCands();
-    const found = await crossCheck(g, targets, ctl, { apply: (site, st, item) => chkApply(job, site, st, item) });
+    const found = await crossCheck(g, targets, ctl, { apply: (site, st, item) => chkApply(job, site, st, item), blocked: chkNoteBlocked });
     if (ctl.signal.aborted) return;
     const st = S.chk.get(job.id);
     const left = targets.filter((x) => !st || st.sites.get(x) !== 'ok').map((x) => SHOP_NAME[x]);
@@ -914,12 +932,12 @@
     for (const site of miss) { const r = S.rows.get(site); fillRow(r.li, site, { status: 'checking' }); r.li.setAttribute('aria-busy', 'true'); }
     say(`Checking ${miss.map((x) => SHOP_NAME[x]).join(', ')} by model number`);
     const io = {
-      apply(site, st, item) {
+      apply(site, st, item, retryS) {
         if (ctl.signal.aborted) return false;
         const r = S.rows.get(site);
         if (!r) return false;
         const hit = st === 'ok' && item && typeof item.price === 'number';
-        r.result = hit ? { site, status: 'ok', product: item } : { site, status: st === 'ok' || st === 'no_model' ? 'not_found' : st };
+        r.result = hit ? { site, status: 'ok', product: item } : { site, status: st === 'ok' || st === 'no_model' ? 'not_found' : st, ...(st === 'blocked' && retryS > 0 ? { retry_in_s: retryS } : {}) };
         fillRow(r.li, site, r.result);
         markBest(); renderHeader();
         return hit;
@@ -1243,7 +1261,7 @@
         for (const it of its) if (it.brand) bl.set(it.brand, (bl.get(it.brand) || 0) + 1);
         S.bload.set(o.site, bl);
         updatePool();
-      } else { st.state = STATE_TEXT[o.status] ? o.status : 'error'; st.more = false; }
+      } else { st.state = STATE_TEXT[o.status] ? o.status : 'error'; st.more = false; st.retryS = o.status === 'blocked' ? Number(o.retry_in_s) || 0 : 0; }
       renderCands(); renderStatus(); renderMore();
     } else if (o.done) {
       for (const st of S.shopState.values()) if (st.state === 'wait') { st.state = 'error'; st.more = false; }

@@ -259,6 +259,16 @@ Runs from the MCP tools no longer use the caller's own session (the caller's ope
   moment." A cancelled request leaves the queue at once. One page request may queue several runs (one per shop).
 - A run that fails on the browser side is retried up to twice (after 0.5 s and 1.5 s), never when cancelled or busy.
 - The journal gets `retail queue waited_ms=... depth=... workers=N` when a run waited a quarter second or more.
+- Per-shop politeness (`gateway/shopguard.mjs`, shared by the price page API and the MCP tools): requests to one shop are
+  gated, and a shop that answers `blocked` (its bot check) is paused. Per shop (`SITE` = `ELKJOP`, `KOMPLETT`, `PROSHOP`,
+  `POWER`): `BRMCP_SHOP_CONC_<SITE>` requests in flight at once (0 = unlimited; default 1 for Proshop, 0 for the others)
+  and `BRMCP_SHOP_GAP_MS_<SITE>` minimum ms between request starts (default 1500 for Proshop, 0 for the others).
+  After a block the shop is not asked for `BRMCP_SHOP_PAUSE_MIN` minutes (default 10); each further block doubles it up to
+  `BRMCP_SHOP_PAUSE_MAX_MIN` (default 60), and the next real answer (found or not found) resets it. A paused shop is answered at
+  once, without a request, as `blocked` with `paused_until` / `retry_in_s`; the journal gets `shop paused site=proshop min=10`.
+  A challenge page ("Just a moment") is waited out passively for up to 12 s before the shop counts as blocked.
+  "Not found" for a product code at a shop is remembered for 30 minutes (the page API); blocked, timed-out and failed answers never are.
+  The page checks at most 8 rows by itself, one request at a time, and stops asking a shop by itself once it answered blocked.
 
 ### Event log
 

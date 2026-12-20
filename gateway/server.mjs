@@ -19,6 +19,7 @@ import {
 } from './shape.mjs';
 import { PAGE_TEXT_DEF, PAGE_TEXT_NAME, MORE_NAME, moreDef, createBrowserTools, listedTool } from './browser.mjs';
 import { createUi } from './ui.mjs';
+import { createShopGuard, shopGuardOptions } from './shopguard.mjs';
 import { createAdmin } from './admin.mjs';
 import { createUiUpstream } from './ui-upstream.mjs';
 import { RETAIL_DEFS, RETAIL_NAMES, createRetailTools } from './retail.mjs';
@@ -72,7 +73,9 @@ const events = createEventLog({ dir: cfg.eventsDir, onError: (e) => log(`events:
 events.start();
 if (events.enabled) log('event log on');
 log(`retail pool workers=${cfg.retailWorkers} queue_max=${cfg.retailQueueMax} queue_wait_ms=${cfg.retailQueueWaitMs}`);
-const ui = createUi({ ui: cfg.ui, upstream: uiUpstream, log, elkDirect: cfg.elkjopDirect, admin: cfg.admin.enabled, version: VERSION, events });
+// One guard for the page API and the MCP tools: per-shop gate (Proshop one at a time) and a pause after a bot block.
+const shopGuard = createShopGuard({ ...shopGuardOptions(process.env), log });
+const ui = createUi({ ui: cfg.ui, upstream: uiUpstream, log, guard: shopGuard, elkDirect: cfg.elkjopDirect, admin: cfg.admin.enabled, version: VERSION, events });
 // Admin page (/admin, its own Access application). Exit code 75 after "Apply and restart": systemd restarts on failure.
 const admin = createAdmin({
   cfg, version: VERSION, log, exit: (code) => shutdown(code),
@@ -226,7 +229,7 @@ function createSession() {
   const browser = createBrowserTools(cfg, callUpstream, log);
   // Retail runs use the shared worker pool, never this session's own browser.
   const retailUpstream = (name, args, extra) => uiUpstream.call(null, name, args, { signal: extra?.signal });
-  const retail = createRetailTools(retailUpstream, log, { elkDirect: cfg.elkjopDirect, events });
+  const retail = createRetailTools(retailUpstream, log, { elkDirect: cfg.elkjopDirect, events, guard: shopGuard });
 
   server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
     const { name: calledName, arguments: callArgs } = req.params;
