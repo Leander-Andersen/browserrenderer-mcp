@@ -81,11 +81,25 @@ test('filter: AND words, OR groups, NOT words and phrases over name, model and b
   assert.deepEqual(f('oled 55 (c4 | c5) -refurb'), ['1', '2']);
   assert.deepEqual(f('"oled55c4" -refurbished'), ['1']);
   assert.deepEqual(f('55 -"lg oled55c4"'), ['2', '4']);
-  assert.deepEqual(f('tv NOT lg'), []);
+  assert.deepEqual(f('tv NOT lg'), ['4'], 'plain words are not required in the item');
   assert.deepEqual(f('55 (sony | kd55)'), ['4']);
   assert.deepEqual(f('"oled55c46la"'), ['1'], 'the model number counts');
   assert.deepEqual(f('"sony" 55'), ['4'], 'so does the brand');
   assert.equal(filterItems(parseQuery('oled -lg'), items).removed, 4);
+});
+
+test('filter: plain AND words are left to the shop, only NOT / OR / phrases filter', () => {
+  const coffee = [
+    { id: 'a', name: 'Philips LatteGo espressomaskin', url: 'a', rank: 1 },
+    { id: 'b', name: 'Nespresso Vertuo kapselmaskin', url: 'b', rank: 2 },
+    { id: 'c', name: 'Moccamaster kaffetrakter', url: 'c', rank: 3 },
+  ];
+  const f = (q, list) => filterItems(parseQuery(q), list).items.map((i) => i.id);
+  assert.deepEqual(f('kaffemaskin -nespresso', coffee), ['a', 'c']);
+  assert.deepEqual(f('oled 55 (c4 | c5) -refurb', items), ['1', '2']);
+  const evo = [{ id: 'e', name: 'LG oled evo 65', url: 'e', rank: 1 }, { id: 'f', name: 'LG oled 65', url: 'f', rank: 2 }];
+  assert.deepEqual(f('"oled evo" 65', evo), ['e']);
+  assert.equal(searchTexts(parseQuery('kaffemaskin -nespresso')).texts[0], 'kaffemaskin', 'the shop still gets the plain word');
 });
 
 test('mergeLines: de-duplicates by URL, filters, keeps the best rank, status rules', () => {

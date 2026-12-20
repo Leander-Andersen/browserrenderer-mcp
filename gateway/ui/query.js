@@ -1,5 +1,5 @@
 // Advanced search on the page: the builder panel (four fields <-> the syntax in the search box) and the note under the results.
-// Syntax:  oled 55 (c4 | c5) -refurb "evo"   (words = all of; | or OR = any of; - or NOT = none of; "..." = exact phrase)
+// Syntax:  oled 55 (c4 | c5) -refurb "evo"   (words = sent to the shop, not required in the item; | or OR = any of; - or NOT = none of; "..." = exact phrase)
 // The server does the real parsing (gateway/query.mjs); the parse here only fills the fields from the box, best effort.
 // The pure part (build, parse) is exported as globalThis.QueryAdv for test/ui-browser.test.mjs; the panel wires itself on load.
 (() => {
