@@ -497,13 +497,14 @@ test('passesFor: 1D every frame, TRY_HARDER every 2nd, QR every 3rd', () => {
   assert.equal(rows.filter((r) => r.qr).length, 4);
 });
 
-test('cropRect: centre band of the visible picture (object-fit: cover)', () => {
+test('cropRect: centre band of the visible picture height, whole frame width (object-fit: cover)', () => {
   // view with the same shape as the frame: the whole width, 40% of the height, centred
   assert.deepEqual(Scan.cropRect(1280, 720, 640, 360), { x: 0, y: 216, w: 1280, h: 288 });
   // a wide view of a tall frame: cover crops the frame top and bottom; the band is 40% of what is visible
   assert.deepEqual(Scan.cropRect(720, 1280, 400, 200), { x: 0, y: 568, w: 720, h: 144 });
-  // a tall view of a wide frame: cover crops left and right
-  assert.deepEqual(Scan.cropRect(1280, 720, 200, 400), { x: 460, y: 216, w: 360, h: 288 });
+  // a tall or square view of a wide frame: cover hides the sides, but the whole frame width is still decoded
+  assert.deepEqual(Scan.cropRect(1280, 720, 200, 400), { x: 0, y: 216, w: 1280, h: 288 });
+  assert.deepEqual(Scan.cropRect(1280, 720, 300, 300), { x: 0, y: 216, w: 1280, h: 288 });
   // no view size yet: the whole frame width
   assert.deepEqual(Scan.cropRect(640, 480, 0, 0), { x: 0, y: 144, w: 640, h: 192 });
   for (const [vw, vh, w, h] of [[1280, 720, 333, 217], [3, 3, 100, 100], [1, 1, 1, 1], [640, 480, 640, 100]]) {
@@ -566,6 +567,9 @@ test('Camera: the aim box is shown while scanning and the worker file is reachab
     await page.waitForSelector('#scan:not([hidden])');
     const r = await page.evaluate(() => { const a = document.querySelector('.scan-aim').getBoundingClientRect(); const v = document.getElementById('video').getBoundingClientRect(); return { a: a.height / v.height, top: (a.top - v.top) / v.height }; });
     assert.ok(Math.abs(r.a - 0.4) < 0.05 && Math.abs(r.top - 0.3) < 0.05, JSON.stringify(r));
+    // the picture is square whatever shape the camera delivers (phones give a tall portrait frame)
+    const sq = await page.evaluate(() => { const v = document.getElementById('video').getBoundingClientRect(); return { w: v.width, h: v.height }; });
+    assert.ok(sq.w > 0 && Math.abs(sq.w - sq.h) <= 1, JSON.stringify(sq));
     await page.click('#scan-stop');
     assert.ok(await page.evaluate(() => window.__tracks.length) >= 1);
   }, { init });

@@ -29,7 +29,7 @@
   })();
 
   // Pure: the part of the video frame that is decoded. The video is shown with object-fit: cover in a view of viewW x viewH, so only
-  // part of the frame is visible; the band is the full visible width and `band` of the visible height, centred.
+  // part of the frame is visible; the band is the full frame width and `band` of the visible height, centred.
   // Returns integer { x, y, w, h } in video pixels.
   function cropRect(vw, vh, viewW, viewH, band = CFG.BAND) {
     let visW = vw; let visH = vh;
@@ -37,11 +37,12 @@
       const scale = Math.max(viewW / vw, viewH / vh);
       visW = Math.min(vw, viewW / scale); visH = Math.min(vh, viewH / scale);
     }
-    const x0 = (vw - visW) / 2; const y0 = (vh - visH) / 2;
+    const y0 = (vh - visH) / 2;
     const h = Math.max(1, Math.round(visH * band));
     const y = Math.round(y0 + (visH - h) / 2);
-    const x = Math.round(x0); const w = Math.max(1, Math.min(vw - x, Math.round(visW)));
-    return { x, y: Math.max(0, Math.min(vh - h, y)), w, h };
+    // Across, the whole frame width is decoded even where cover hides the sides (a square view of a wide camera): a barcode
+    // that runs past the visible edge still reads.
+    return { x: 0, y: Math.max(0, Math.min(vh - h, y)), w: vw, h };
   }
 
   // Pure: where a tap on the video (px, py in CSS pixels from the video element's top-left, view size viewW x viewH) lands in the camera
