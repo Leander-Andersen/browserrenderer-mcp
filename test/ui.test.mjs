@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -504,15 +507,16 @@ test('ui upstream pool: lazy connect, idle close, reconnect after failure', asyn
 // ---- the real server process ----
 
 async function runGateway(env) {
-  const port = 20000 + Math.floor(Math.random() * 20000);
+  const port = 20000 + 2 * Math.floor(Math.random() * 6000); // below 32768, where outgoing connections get their ports
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'brmcp-ui-'));
   const child = spawn(process.execPath, [new URL('../gateway/server.mjs', import.meta.url).pathname], {
-    env: { PATH: process.env.PATH, BRMCP_HOSTNAME: `127.0.0.1:${port}`, BRMCP_PORT: String(port), BRMCP_UPSTREAM_PORT: String(port + 1), BRMCP_BIND: '127.0.0.1', BRMCP_GATEWAY_DATA_DIR: '/tmp', ...env },
+    env: { PATH: process.env.PATH, BRMCP_HOSTNAME: `127.0.0.1:${port}`, BRMCP_PORT: String(port), BRMCP_UPSTREAM_PORT: String(port + 1), BRMCP_BIND: '127.0.0.1', BRMCP_GATEWAY_DATA_DIR: data, ...env },
     stdio: ['ignore', 'ignore', 'pipe'],
   });
   let err = '';
   child.stderr.on('data', (d) => { err += d; });
-  for (let i = 0; i < 100 && !/listening on/.test(err) && child.exitCode === null; i++) await wait(50);
-  return { port, child, err: () => err, stop: async () => { if (child.exitCode === null) { child.kill('SIGTERM'); await once(child, 'exit'); } } };
+  for (let i = 0; i < 400 && !/listening on/.test(err) && child.exitCode === null; i++) await wait(50);
+  return { port, child, err: () => err, stop: async () => { if (child.exitCode === null) { child.kill('SIGTERM'); await once(child, 'exit'); } fs.rmSync(data, { recursive: true, force: true }); } };
 }
 
 test('gateway process: UI disabled without TEAM/AUD (404, one log line), /mcp and the Host check unchanged', async () => {
@@ -559,7 +563,7 @@ test('gateway process: Host check applies to the UI too; auth on without a heade
 test('gateway process: BRMCP_UI_AUTH=off on a non-loopback bind refuses to start; on loopback it warns', async () => {
   const bad = await runGateway({ BRMCP_UI_AUTH: 'off', BRMCP_BIND: '0.0.0.0' });
   try {
-    await wait(300);
+    for (let i = 0; i < 200 && bad.child.exitCode === null; i++) await wait(50); // a busy machine starts node slowly
     assert.equal(bad.child.exitCode, 78);
     assert.match(bad.err(), /BRMCP_UI_AUTH=off is only allowed with BRMCP_BIND=127\.0\.0\.1/);
   } finally { await bad.stop(); }

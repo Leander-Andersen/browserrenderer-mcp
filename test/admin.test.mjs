@@ -10,6 +10,7 @@ import { createAdmin, MAX_BODY, RESTART_CODE, MAX_PER_MINUTE } from '../gateway/
 import { createUi } from '../gateway/ui.mjs';
 import { loadConfig } from '../gateway/config.mjs';
 import { SETTINGS } from '../gateway/settings.mjs';
+import { createMeter } from '../gateway/info-meter.mjs';
 
 const TEAM = 'example.cloudflareaccess.com';
 const ADMIN_AUD = 'a'.repeat(64);
@@ -423,7 +424,7 @@ test('the settings table matches the documented env names and defaults', () => {
   const dir = tmpDir();
   const c = loadConfig({ env: envFor(dir), log: () => {} });
   assert.deepEqual(SETTINGS.map((d) => d.env).sort(), [
-    'BRMCP_ELKJOP_DIRECT', 'BRMCP_FIND_CHARS', 'BRMCP_MAX_RESULT_CHARS', 'BRMCP_MAX_SESSIONS', 'BRMCP_PAGE_TEXT_CHARS', 'BRMCP_RETAIL_QUEUE_MAX',
+    'BRMCP_ELKJOP_DIRECT', 'BRMCP_FIND_CHARS', 'BRMCP_INFO_ICECAT', 'BRMCP_INFO_OPENFACTS', 'BRMCP_INFO_UPCITEMDB', 'BRMCP_INFO_UPCITEMDB_PER_DAY', 'BRMCP_MAX_RESULT_CHARS', 'BRMCP_MAX_SESSIONS', 'BRMCP_PAGE_TEXT_CHARS', 'BRMCP_RETAIL_QUEUE_MAX',
     'BRMCP_RETAIL_QUEUE_WAIT_MS', 'BRMCP_RETAIL_WORKERS', 'BRMCP_SCREENSHOT_SCALE', 'BRMCP_SESSION_EVICT_IDLE_MS', 'BRMCP_SESSION_IDLE_MS', 'BRMCP_SNAPSHOT_MODE',
   ]);
   for (const d of SETTINGS) assert.equal(c[d.key], d.def, d.env);
@@ -440,4 +441,36 @@ test('/ui/api/config reports the admin flag', async () => {
   assert.equal((await get(true)).admin, true);
   assert.equal((await get(false)).admin, false);
   assert.equal((await get(undefined)).admin, false);
+});
+
+test('product info sources: rows in the status, settings for on/off, and never the token', async () => {
+  const TOKEN = 'FAKE-ICECAT-TOKEN-1234567890';
+  const dir = tmpDir();
+  const cfg = loadConfig({ env: envFor(dir, { BRMCP_ICECAT_TOKEN: TOKEN, BRMCP_ICECAT_SHOPNAME: 'fake-shop-name' }), log: () => {} });
+  const meter = createMeter({ cfg: cfg.info, dataDir: dir, log: () => {} });
+  await meter.run('icecat', async () => ({ status: 'error', error: `bad token ${TOKEN} at https://live.icecat.biz/api?app_key=${TOKEN}` }));
+  await meter.run('upcitemdb', async () => ({ status: 'ok', info: {} }));
+  const admin = createAdmin({ cfg, log: () => {}, fetchImpl, stats: () => ({ sources: meter.view().map((r) => ({ ...r, token: TOKEN })) }) });
+  const srv = http.createServer((req, res) => admin.handle(req, res, new URL(req.url, 'http://x')).catch(() => res.end()));
+  srv.listen(0, '127.0.0.1');
+  await once(srv, 'listening');
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  const headers = { 'cf-access-jwt-assertion': token(ADMIN_AUD), 'sec-fetch-site': 'same-origin' };
+  try {
+    for (const p of ['/admin', '/admin/admin.js', '/admin/admin.css', '/admin/app.css', '/admin/api/settings', '/admin/api/status', '/admin/api/changes']) {
+      const r = await fetch(base + p, { headers });
+      assert.equal(r.status, 200, p);
+      const text = await r.text();
+      assert.ok(!text.includes(TOKEN) && !text.includes('fake-shop-name'), `no key in ${p}`);
+    }
+    const post = await fetch(`${base}/admin/api/set`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ setting: 'BRMCP_ICECAT_TOKEN', value: 'x' }) });
+    assert.equal(post.status, 400, 'the token cannot be set here');
+    const status = await (await fetch(`${base}/admin/api/status`, { headers })).json();
+    assert.deepEqual(status.sources.map((s) => s.id), ['icecat', 'upcitemdb', 'openfoodfacts', 'openproductsfacts']);
+    assert.equal(status.sources[0].configured, true);
+    assert.equal(status.sources[0].errors, 1);
+    assert.equal(status.sources[1].limit, 90);
+    assert.equal(status.sources[1].ok, 1);
+    assert.ok(!('token' in status.sources[0]), 'named fields only');
+  } finally { srv.closeAllConnections(); srv.close(); }
 });

@@ -11,6 +11,7 @@ import { createRequire } from 'node:module';
 import { createAdmin } from '../gateway/admin.mjs';
 import { createUi } from '../gateway/ui.mjs';
 import { loadConfig } from '../gateway/config.mjs';
+import { createMeter } from '../gateway/info-meter.mjs';
 import { shopMock } from './helpers/shop-mock.mjs';
 
 let chromium = null;
@@ -22,11 +23,12 @@ try {
 } catch { chromium = null; }
 const skip = chromium ? false : 'playwright-core or Chromium not available';
 
-async function withPage(fn) {
+async function withPage(fn, env = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'brmcp-admin-b-'));
-  const cfg = loadConfig({ env: { BRMCP_HOSTNAME: 'x.example', BRMCP_GATEWAY_DATA_DIR: dir, BRMCP_ADMIN_AUTH: 'off', BRMCP_UI_AUTH: 'off' }, log: () => {} });
+  const cfg = loadConfig({ env: { BRMCP_HOSTNAME: 'x.example', BRMCP_GATEWAY_DATA_DIR: dir, BRMCP_ADMIN_AUTH: 'off', BRMCP_UI_AUTH: 'off', ...env }, log: () => {} });
+  const meter = createMeter({ cfg: cfg.info, dataDir: dir, log: () => {} });
   const exits = [];
-  const admin = createAdmin({ cfg, version: '1.2.3', log: () => {}, exit: (c) => exits.push(c), stats: () => ({ pool: { workers: 5, busy: 0, connected: 0, queued: 0 }, sessions: 0 }) });
+  const admin = createAdmin({ cfg, version: '1.2.3', log: () => {}, exit: (c) => exits.push(c), stats: () => ({ pool: { workers: 5, busy: 0, connected: 0, queued: 0 }, sessions: 0, sources: meter.view() }) });
   const ui = createUi({ ui: cfg.ui, upstream: shopMock(), log: () => {}, admin: true, version: '1.2.3' });
   const srv = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
@@ -42,8 +44,8 @@ async function withPage(fn) {
     const problems = [];
     page.on('console', (m) => { if (m.type() === 'error' && !/^Failed to load resource/.test(m.text())) problems.push(m.text()); });
     page.on('pageerror', (e) => problems.push(String(e)));
-    await fn(page, `http://127.0.0.1:${srv.address().port}`, { dir, exits, problems });
-  } finally { await browser.close(); srv.closeAllConnections(); srv.close(); }
+    await fn(page, `http://127.0.0.1:${srv.address().port}`, { dir, exits, problems, meter });
+  } finally { meter.flush(); await browser.close(); srv.closeAllConnections(); srv.close(); }
 }
 
 test('admin page: renders, saves, resets, logs, restart button', { skip }, async () => {
@@ -51,7 +53,7 @@ test('admin page: renders, saves, resets, logs, restart button', { skip }, async
     page.on('dialog', (d) => d.accept());
     await page.goto(`${base}/admin`);
     await page.waitForSelector('[data-env="BRMCP_RETAIL_WORKERS"]');
-    assert.equal(await page.locator('.setting').count(), 12);
+    assert.equal(await page.locator('.setting').count(), 16);
     assert.match(await page.textContent('#adm-status'), /1\.2\.3/);
     assert.equal(await page.isDisabled('#adm-restart-idle'), false);
     assert.equal((await page.textContent('#adm-restart-idle')).trim(), 'Restart gateway');
@@ -94,6 +96,36 @@ test('admin page: renders, saves, resets, logs, restart button', { skip }, async
     assert.deepEqual(exits, [75]);
     assert.deepEqual(problems, [], 'no console errors or CSP violations');
   });
+});
+
+test('admin page: product info sources block, on/off through the settings, phone and desktop width', { skip }, async () => {
+  const TOKEN = 'FAKE-ICECAT-TOKEN-1234567890';
+  await withPage(async (page, base, { dir, meter, problems }) => {
+    await meter.run('icecat', async () => ({ status: 'error', error: 'HTTP 500' }));
+    for (const status of ['ok', 'ok', 'not_found']) await meter.run('upcitemdb', async () => ({ status }));
+    await meter.run('openfoodfacts', async () => ({ status: 'limit' }));
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`${base}/admin`);
+      await page.waitForSelector('[data-env="BRMCP_INFO_ICECAT"]');
+      await page.waitForSelector('[data-source="openproductsfacts"]');
+      assert.equal(await page.locator('.source').count(), 4);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `no sideways scroll at ${width}`);
+      if (process.env.BRMCP_TEST_SHOTS) await page.screenshot({ path: path.join(process.env.BRMCP_TEST_SHOTS, `admin-${width}.png`), fullPage: true });
+    }
+    const text = (id) => page.textContent(`[data-source="${id}"]`);
+    assert.match(await text('icecat'), /set up.*HTTP 500 \(\d{4}-/s);
+    assert.match(await text('upcitemdb'), /3 of 90 allowed.*Found today2.*Not found today1.*67 % \(2 of 3\)/s);
+    assert.match(await text('openfoodfacts'), /paused, limit reached/);
+    assert.match(await text('openproductsfacts'), /no answers yet.*none/s);
+    assert.ok(!(await page.content()).includes(TOKEN));
+
+    await page.selectOption('[data-env="BRMCP_INFO_UPCITEMDB"] select', 'off');
+    await page.locator('[data-env="BRMCP_INFO_UPCITEMDB"]').getByRole('button', { name: 'Save' }).click();
+    await page.waitForSelector('[data-env="BRMCP_INFO_UPCITEMDB"] .badge.admin');
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'admin-settings.json'), 'utf8')), { BRMCP_INFO_UPCITEMDB: 'off' });
+    assert.deepEqual(problems, [], 'no console errors or CSP violations');
+  }, { BRMCP_ICECAT_TOKEN: TOKEN });
 });
 
 test('price page: Admin link appears when the config says admin', { skip }, async () => {

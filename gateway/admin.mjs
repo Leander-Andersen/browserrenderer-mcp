@@ -29,9 +29,10 @@ const STATIC = {
   '/admin/admin.css': ['admin.css', 'text/css; charset=utf-8'],
   '/admin/app.css': ['app.css', 'text/css; charset=utf-8'],
 };
+const SOURCE_FIELDS = ['id', 'label', 'on', 'configured', 'today', 'limit', 'paused', 'ok', 'notFound', 'restricted', 'errors', 'found30', 'answered30', 'lastError'];
 const trunc = (s) => (s ? `${s.slice(0, 6)}...${s.slice(-4)}` : '');
 
-// opts: { cfg, version, stats () -> { pool, sessions }, exit (code) -> void, log, now?, fetchImpl?, dir? }
+// opts: { cfg, version, stats () -> { pool, sessions, sources }, exit (code) -> void, log, now?, fetchImpl?, dir? }
 export function createAdmin({ cfg, version = null, stats = () => ({}), exit = (code) => process.exit(code), log = () => {}, now = Date.now, fetchImpl, dir = new URL('./ui/', import.meta.url) }) {
   const ac = cfg.admin;
   const verifier = ac.enabled && !ac.authOff ? createAccessVerifier({ team: ac.team, aud: ac.aud, fetchImpl, now }) : null;
@@ -106,9 +107,12 @@ export function createAdmin({ cfg, version = null, stats = () => ({}), exit = (c
   }
   const pendingRestart = () => settingsView().pendingRestart;
 
+  // Named fields only, so a key can never slip into the answer with a new property.
+  const sourceRow = (r) => Object.fromEntries(SOURCE_FIELDS.map((k) => [k, r[k] ?? null]));
+
   function statusView() {
     const s = stats() || {};
-    return { version, startedAt, uptimeS: Math.floor((now() - startedAt) / 1000), pool: s.pool || null, sessions: s.sessions ?? null, pendingRestart: pendingRestart(), restarting };
+    return { version, startedAt, uptimeS: Math.floor((now() - startedAt) / 1000), pool: s.pool || null, sessions: s.sessions ?? null, sources: (s.sources || []).map(sourceRow), pendingRestart: pendingRestart(), restarting };
   }
 
   // ---- change log (NDJSON, append only) ----

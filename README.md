@@ -343,21 +343,67 @@ Scanning (`gateway/ui/scan.js`, tests in `test/ui-scan.test.mjs`):
   with Enter/Tab; without it nothing is touched. Selects and contenteditable are ignored. On the page or a button the Enter is
   swallowed so it does not click the button. Slower typing and keys with Ctrl/Alt/Meta never count.
 
+## Product info
+
+The price page can show what a product is: maker, model number, other codes, specifications and, where a source has
+them, pictures and documents. The gateway asks outside databases itself (no browser involved). This is for the page
+only.
+
+| Source | What it knows | Key | Limit |
+| --- | --- | --- | --- |
+| [Open Icecat](https://icecat.biz) | electronics and appliances: specifications, pictures, documents | free account | none set here |
+| [UPCitemdb](https://www.upcitemdb.com) | names, brands and model numbers for all kinds of goods | none | their free service allows 100 a day and a few a minute; the gateway stops at 90 a day |
+| [Open Food Facts](https://world.openfoodfacts.org) | food: quantity, ingredients, nutrition | none | none set here |
+| [Open Products Facts](https://world.openproductsfacts.org) | other everyday goods | none | none set here |
+
+Icecat is asked first. The other three are asked only when no first source knew the product, and only for a product
+code (they cannot search by brand and model). An answer is used only when it is for exactly that code. UPCitemdb's
+shop offers and pictures are dropped. When a source says its limit is reached it is left alone: UPCitemdb until the
+next day, the others for 10 minutes.
+
+**Licences.** Nothing from the product info sources is returned by the MCP tools: the Open Icecat licence (OPL 1.4,
+section 10) restricts using its data with AI, so the data stays on the page a person reads. Data from Open Food Facts
+and Open Products Facts is under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/) and is shown with that
+credit and a link to the product.
+
+**What is sent out:** only the product code, or brand and model number. The open databases also get a `User-Agent`
+with the app name, version and the address of this repository, as they ask. No account data, search history or
+address of yours is added (the sources do see the gateway's public IP address).
+
+**Settings** (env file or admin page, restart needed): `BRMCP_INFO_ICECAT`, `BRMCP_INFO_UPCITEMDB`,
+`BRMCP_INFO_OPENFACTS` (both open databases), all `on` by default, `BRMCP_INFO_UPCITEMDB_PER_DAY` (0 to 100, default
+90) and, in the env file only, `BRMCP_ICECAT_LANG` (default `no`). Daily counters for the last 30 days, used for the
+hit rate on the admin page, are kept in `info-meter.json` in the gateway data directory. Days are Norwegian days.
+
+**Icecat token.** Create a free Open Icecat account at [icecat.biz](https://icecat.biz) and copy the API token from
+your profile page. Add these lines to `/etc/browserrenderer-mcp/notify.env` (readable only by root and the gateway):
+
+```
+BRMCP_ICECAT_TOKEN=<your token>
+BRMCP_ICECAT_SHOPNAME=<your Icecat user name>
+```
+
+then `systemctl restart browserrenderer-gateway`. An upgrade keeps your old `notify.env`, so on an existing
+installation the two lines are not there yet: add them yourself. The token cannot be set or read on the admin page.
+
 ## Admin page
 
 `https://<BRMCP_HOSTNAME>/admin` lets an admin view and change gateway settings without a shell (HTML page plus a JSON
 API under `/admin/api/`). The env file and the CLI keep working exactly as before. It shows:
 
 - Status: version, uptime, retail worker pool (workers, busy, queue length) and the number of MCP sessions.
+- Product info sources: per source whether it is on and set up, lookups today and the daily limit, found and not found
+  today, the hit rate of the last 30 days and the last error. Keys are never shown.
 - Editable settings, each with a type-appropriate input, help text, a source badge (`default`, `env file`,
   `admin override`), the default, the env file value and the running value, plus Save and "Reset to file value":
   `BRMCP_RETAIL_WORKERS`, `BRMCP_RETAIL_QUEUE_MAX`, `BRMCP_RETAIL_QUEUE_WAIT_MS`, `BRMCP_ELKJOP_DIRECT`,
   `BRMCP_MAX_SESSIONS`, `BRMCP_SESSION_EVICT_IDLE_MS`, `BRMCP_SESSION_IDLE_MS`, `BRMCP_SNAPSHOT_MODE`,
-  `BRMCP_SCREENSHOT_SCALE`, `BRMCP_MAX_RESULT_CHARS`, `BRMCP_PAGE_TEXT_CHARS`, `BRMCP_FIND_CHARS`. Ranges and
+  `BRMCP_SCREENSHOT_SCALE`, `BRMCP_MAX_RESULT_CHARS`, `BRMCP_PAGE_TEXT_CHARS`, `BRMCP_FIND_CHARS`,
+  `BRMCP_INFO_ICECAT`, `BRMCP_INFO_UPCITEMDB`, `BRMCP_INFO_OPENFACTS`, `BRMCP_INFO_UPCITEMDB_PER_DAY`. Ranges and
   validation are the ones the env file uses (one table, `gateway/settings.mjs`). All of them need a gateway restart.
 - Read-only values (set them in `/etc/browserrenderer-mcp/browserrenderer-mcp.env`): hostname, bind, port, Access team,
   AUD tags (truncated), auth state, profile mode, executable path, no-sandbox, identity file path, navigation timeout,
-  viewport, events dir. `notify.env` and every secret are never read or shown.
+  viewport, events dir. No secret is ever shown, and `notify.env` cannot be read or edited here.
 - The last 50 changes.
 
 The price page shows a small "Admin" link next to its version label when the admin page is enabled.
@@ -504,7 +550,7 @@ connector runs on another host, and firewall the port so only that host can conn
 `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_SECURITY` (`starttls` | `tls` | `none`, the last
 only for a localhost host), `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`, `MAIL_TO` (the only
 recipient), `ALERT_LINK_PREFIXES` (semicolon-separated), `ALERT_MAX_PER_DAY` (20). Ships
-with empty values (alerts off). smtp2go works: `mail.smtp2go.com`, 587 or 2525 with
+with empty values (alerts off). The same file holds the Icecat keys, see Product info above. smtp2go works: `mail.smtp2go.com`, 587 or 2525 with
 `starttls`, or 465 with `tls`. After editing: `systemctl restart browserrenderer-gateway`.
 The postinst resets the file to `root:brgateway` mode 0640 on every configure; keep it
 that way.

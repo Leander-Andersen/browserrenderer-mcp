@@ -90,7 +90,16 @@ export function loadConfig({ env: envIn = process.env, log = (m) => console.erro
   // Product info sources. The keys belong in notify.env, which the browser user cannot read.
   const icecatLang = str('BRMCP_ICECAT_LANG', 'no').toLowerCase();
   if (!/^[a-z]{2}(-[a-z]{2})?$/.test(icecatLang)) throw new Error('BRMCP_ICECAT_LANG must be a language code such as no or en');
-  const info = { icecat: { token: str('BRMCP_ICECAT_TOKEN'), shopname: str('BRMCP_ICECAT_SHOPNAME'), lang: icecatLang } };
+  const icecatToken = str('BRMCP_ICECAT_TOKEN');
+  // The message must never repeat the value: it ends up in the journal.
+  if (icecatToken && !/^[\x21-\x7e]{1,200}$/.test(icecatToken)) {
+    throw new Error('BRMCP_ICECAT_TOKEN must be printable characters without spaces, at most 200');
+  }
+  const info = {
+    icecat: { token: icecatToken, shopname: str('BRMCP_ICECAT_SHOPNAME'), lang: icecatLang },
+    enabled: { icecat: editable.infoIcecat, upcitemdb: editable.infoUpcitemdb, openfoodfacts: editable.infoOpenfacts, openproductsfacts: editable.infoOpenfacts },
+    limits: { upcitemdb: editable.infoUpcitemdbPerDay },
+  };
 
   return {
     ui,
