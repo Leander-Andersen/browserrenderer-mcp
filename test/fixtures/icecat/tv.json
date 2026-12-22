@@ -1,0 +1,191 @@
+{
+ "msg": "OK",
+ "data": {
+  "GeneralInfo": {
+   "IcecatId": 145242711,
+   "Title": "LG OLED AI OLED48B6ELC 121,9 cm (48\") 4K Ultra HD Smart TV Wi-Fi Brun",
+   "Brand": "LG",
+   "BrandPartCode": "OLED48B6ELC.AEU",
+   "ProductName": "OLED48B6ELC",
+   "GTIN": [
+    "8806096768037"
+   ],
+   "GTINs": [
+    {
+     "GTIN": "8806096768037",
+     "IsApproved": true
+    }
+   ],
+   "Category": {
+    "CategoryID": "1584",
+    "Name": {
+     "Value": "Fjernsynsapparater",
+     "Language": "NO"
+    }
+   },
+   "Description": {},
+   "SummaryDescription": {
+    "ShortSummaryDescription": "LG OLED AI OLED48B6ELC, 121,9 cm (48\"), 3840 x 2160 piksler, OLED, Smart TV, Wi-Fi, Brun",
+    "LongSummaryDescription": "LG OLED AI OLED48B6ELC. Skjermdiagonal: 121,9 cm (48\"), Skjermoppløsning: 3840 x 2160 piksler, HD-type: 4K Ultra HD, Skjermteknologi: OLED, Skjermform: Flat. Smart TV. Bevegelsesinterpoleringsteknolog"
+   }
+  },
+  "Image": {
+   "HighPic": "https://images.icecat.biz/img/gallery/505a417badb4ca3213bece0914f88ffd92eff54e.jpg",
+   "LowPic": "https://images.icecat.biz/img/gallery_lows/ad6ea4d0e8dade473a9f38325d99016c6b1c6221.jpg",
+   "Pic500x500": "https://images.icecat.biz/img/gallery_mediums/4a3a83be174b61c6a611ddc12b4c47ffc9d744ba.jpg",
+   "ThumbPic": "https://images.icecat.biz/img/gallery_thumbs/bb524cf319d58e6ab966addb76f5bae385dff1bd.jpg"
+  },
+  "Gallery": [
+   {
+    "ID": "141138468",
+    "Pic": "https://images.icecat.biz/img/gallery/505a417badb4ca3213bece0914f88ffd92eff54e.jpg",
+    "Pic500x500": "https://images.icecat.biz/img/gallery_mediums/4a3a83be174b61c6a611ddc12b4c47ffc9d744ba.jpg",
+    "LowPic": "https://images.icecat.biz/img/gallery_lows/ad6ea4d0e8dade473a9f38325d99016c6b1c6221.jpg",
+    "ThumbPic": "https://images.icecat.biz/img/gallery_thumbs/bb524cf319d58e6ab966addb76f5bae385dff1bd.jpg",
+    "No": "1",
+    "IsMain": "Y"
+   }
+  ],
+  "Multimedia": [
+   {
+    "URL": "https://objects.icecat.biz/objects/mmo_145242711_1776437574_0649_298.pdf",
+    "Type": "EU Energy Label",
+    "ContentType": "application/pdf",
+    "Description": "EU Energy Label",
+    "Size": "79514",
+    "Language": "",
+    "IsVideo": 0,
+    "EprelLink": "https://eprel.ec.europa.eu/qr/2618225"
+   },
+   {
+    "URL": "https://api.icecat.biz/product-pdf/v1/145242711?languageId=19",
+    "Type": "leaflet",
+    "ContentType": "application/pdf",
+    "Description": "Brochure LG OLED48B6ELC.AEU",
+    "Size": "0",
+    "Language": "NO",
+    "IsVideo": 0
+   }
+  ],
+  "FeaturesGroups": [
+   {
+    "SortNo": "30",
+    "FeatureGroup": {
+     "Name": {
+      "Value": "Skjerm",
+      "Language": "NO"
+     }
+    },
+    "Features": [
+     {
+      "SortNo": "500",
+      "PresentationValue": "121,9 cm (48\")",
+      "Feature": {
+       "Name": {
+        "Value": "Skjermdiagonal",
+        "Language": "NO"
+       }
+      }
+     },
+     {
+      "SortNo": "300",
+      "PresentationValue": "4K Ultra HD",
+      "Feature": {
+       "Name": {
+        "Value": "HD-type",
+        "Language": "NO"
+       }
+      }
+     },
+     {
+      "SortNo": "71",
+      "PresentationValue": "OLED",
+      "Feature": {
+       "Name": {
+        "Value": "Skjermteknologi",
+        "Language": "NO"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "SortNo": "20",
+    "FeatureGroup": {
+     "Name": {
+      "Value": "TV-tuner",
+      "Language": "NO"
+     }
+    },
+    "Features": [
+     {
+      "SortNo": "15",
+      "PresentationValue": "Analog og digital",
+      "Feature": {
+       "Name": {
+        "Value": "Mottakertype",
+        "Language": "NO"
+       }
+      }
+     },
+     {
+      "SortNo": "14",
+      "PresentationValue": "DVB-C, DVB-S2, DVB-T2",
+      "Feature": {
+       "Name": {
+        "Value": "Digitalt signalformatsystem",
+        "Language": "NO"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "SortNo": "19",
+    "FeatureGroup": {
+     "Name": {
+      "Value": "Smart TV",
+      "Language": "NO"
+     }
+    },
+    "Features": [
+     {
+      "SortNo": "190",
+      "PresentationValue": "Ja",
+      "Feature": {
+       "Name": {
+        "Value": "Smart TV",
+        "Language": "NO"
+       }
+      }
+     },
+     {
+      "SortNo": "76",
+      "PresentationValue": "Ja",
+      "Feature": {
+       "Name": {
+        "Value": "Internet TV",
+        "Language": "NO"
+       }
+      }
+     },
+     {
+      "SortNo": "70",
+      "PresentationValue": "WebOS",
+      "Feature": {
+       "Name": {
+        "Value": "Operativsystemprogramvare 04",
+        "Language": "NO"
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "CatalogObjectCloud": {
+   "ProductPage": {
+    "URL": "https://coc.icecat.biz/f7397e23-7527-43f6-817c-debe37ddde8c"
+   }
+  }
+ }
+}

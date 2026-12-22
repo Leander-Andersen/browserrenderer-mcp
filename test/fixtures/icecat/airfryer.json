@@ -1,0 +1,252 @@
+{
+ "msg": "OK",
+ "data": {
+  "GeneralInfo": {
+   "IcecatId": 118641329,
+   "Title": "Philips 3000 series Airfryer Dual Basket NA352/00",
+   "Brand": "Philips",
+   "BrandPartCode": "NA352/00",
+   "ProductName": "Airfryer 3000 Series Dual Basket NA352/00",
+   "GTIN": [
+    "8720389032998",
+    "8720389033506"
+   ],
+   "GTINs": [
+    {
+     "GTIN": "8720389032998",
+     "IsApproved": true
+    },
+    {
+     "GTIN": "8720389033506",
+     "IsApproved": true
+    }
+   ],
+   "Category": {
+    "CategoryID": "1319",
+    "Name": {
+     "Value": "Frityr Gryter",
+     "Language": "NO"
+    }
+   },
+   "Description": {
+    "LongDesc": "<b>To ulike matretter ferdige samtidig med synkronisert tilberedning i hver sin kurv</b><br><br><br><b>To skuffer, dobbelt så mange muligheter</b><br>Philips Airfryer 3000 Series Dual Basket sørger fo"
+   },
+   "SummaryDescription": {
+    "ShortSummaryDescription": "Philips 3000 series Airfryer Dual Basket NA352/00, Varmluftsfrityr, 9 l, 1,5 kg, Rapid Air, 40 °C, 200 °C",
+    "LongSummaryDescription": "Philips 3000 series Airfryer Dual Basket NA352/00. Produkttype: Varmluftsfrityr, Kapasitet: 9 l, Frityrkapasitet: 1,5 kg. Kontstruksjonstype: Dobbel, Produktfarge: Svart, Bronse, Kontrolltype: Berørin"
+   }
+  },
+  "Image": {
+   "HighPic": "https://images.icecat.biz/img/gallery/8297a406dd120ae648563d6c48133c83ebe1a215.jpg",
+   "LowPic": "https://images.icecat.biz/img/gallery_lows/c904be09a494b49a68f5e28f3ddd455eeb6421ac.jpg",
+   "Pic500x500": "https://images.icecat.biz/img/gallery_mediums/618deef6d5c88ff82dd1e1441365bfd6ff43e784.jpg",
+   "ThumbPic": "https://images.icecat.biz/img/gallery_thumbs/56821cf9c5d1b0c85ef52fe3a57d6b5ff2be52b3.jpg"
+  },
+  "Gallery": [
+   {
+    "ID": "147920294",
+    "Pic": "https://images.icecat.biz/img/gallery/8297a406dd120ae648563d6c48133c83ebe1a215.jpg",
+    "Pic500x500": "https://images.icecat.biz/img/gallery_mediums/618deef6d5c88ff82dd1e1441365bfd6ff43e784.jpg",
+    "LowPic": "https://images.icecat.biz/img/gallery_lows/c904be09a494b49a68f5e28f3ddd455eeb6421ac.jpg",
+    "ThumbPic": "https://images.icecat.biz/img/gallery_thumbs/56821cf9c5d1b0c85ef52fe3a57d6b5ff2be52b3.jpg",
+    "No": "1",
+    "IsMain": "Y"
+   },
+   {
+    "ID": "146062663",
+    "Pic": "https://images.icecat.biz/img/gallery/dc33d0f1dd2712b9e7a53850dc41c434a153cee5.jpg",
+    "Pic500x500": "https://images.icecat.biz/img/gallery_mediums/224d212712b7481624b6b0ff758a453e73a7c0f7.jpg",
+    "LowPic": "https://images.icecat.biz/img/gallery_lows/c4c2979c4245526d679166c5feb608e7b9ac94de.jpg",
+    "ThumbPic": "https://images.icecat.biz/img/gallery_thumbs/df26ab99382e243e26f456495bc7a49b8b2a68e5.jpg",
+    "No": "2",
+    "IsMain": "N"
+   },
+   {
+    "ID": "147920295",
+    "Pic": "https://images.icecat.biz/img/gallery/792d61b4f1ea13e51d435b5a5034cc73af9883ea.jpg",
+    "Pic500x500": "https://images.icecat.biz/img/gallery_mediums/1be76b08e861cca0be9bb1a7f12d98875efd1912.jpg",
+    "LowPic": "https://images.icecat.biz/img/gallery_lows/3713481c0c4ffde0991e69d4adfbe9f35a8c7cd2.jpg",
+    "ThumbPic": "https://images.icecat.biz/img/gallery_thumbs/df0e27ee2fb6835b31e201b68a61c2924c438c56.jpg",
+    "No": "3",
+    "IsMain": "N"
+   }
+  ],
+  "Multimedia": [
+   {
+    "URL": "https://objects.icecat.biz/objects/mmo_118641329_1780476908_6428_2671311.pdf",
+    "Type": "manual pdf",
+    "ContentType": "application/pdf",
+    "Description": "User manual",
+    "Size": "23241543",
+    "Language": "NO",
+    "IsVideo": 0
+   },
+   {
+    "URL": "https://objects.icecat.biz/objects/mmo_118641329_1780477002_1395_2671311.pdf",
+    "Type": "other digital assets",
+    "ContentType": "application/pdf",
+    "Description": "EU Declaration of conformity",
+    "Size": "214211",
+    "Language": "NO",
+    "IsVideo": 0
+   },
+   {
+    "URL": "https://objects.icecat.biz/objects/mmo_118641329_1780477003_0979_2671311.pdf",
+    "Type": "other digital assets",
+    "ContentType": "application/pdf",
+    "Description": "Quick start guide",
+    "Size": "5687152",
+    "Language": "NO",
+    "IsVideo": 0
+   },
+   {
+    "URL": "https://objects.icecat.biz/objects/mmo_118641329_1780477004_4928_2671311.pdf",
+    "Type": "other digital assets",
+    "ContentType": "application/pdf",
+    "Description": "Important information manual",
+    "Size": "1318083",
+    "Language": "NO",
+    "IsVideo": 0
+   },
+   {
+    "URL": "https://objects.icecat.biz/objects/mmo_118641329_1781709635_7973_1210123.pdf",
+    "Type": "leaflet",
+    "ContentType": "application/pdf",
+    "Description": "Product Brochure",
+    "Size": "973441",
+    "Language": "NO",
+    "IsVideo": 0
+   }
+  ],
+  "FeaturesGroups": [
+   {
+    "SortNo": "80",
+    "FeatureGroup": {
+     "Name": {
+      "Value": "Egenskaper",
+      "Language": "NO"
+     }
+    },
+    "Features": [
+     {
+      "SortNo": "950",
+      "PresentationValue": "9 l",
+      "Feature": {
+       "Name": {
+        "Value": "Kapasitet",
+        "Language": "NO"
+       }
+      }
+     },
+     {
+      "SortNo": "900",
+      "PresentationValue": "1,5 kg",
+      "Feature": {
+       "Name": {
+        "Value": "Frityrkapasitet",
+        "Language": "NO"
+       }
+      }
+     },
+     {
+      "SortNo": "830",
+      "PresentationValue": "Rapid Air",
+      "Feature": {
+       "Name": {
+        "Value": "Lavfettsteketeknologi",
+        "Language": "NO"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "SortNo": "70",
+    "FeatureGroup": {
+     "Name": {
+      "Value": "Design",
+      "Language": "NO"
+     }
+    },
+    "Features": [
+     {
+      "SortNo": "1000",
+      "PresentationValue": "Dobbel",
+      "Feature": {
+       "Name": {
+        "Value": "Kontstruksjonstype",
+        "Language": "NO"
+       }
+      }
+     },
+     {
+      "SortNo": "900",
+      "PresentationValue": "Enkeltstående",
+      "Feature": {
+       "Name": {
+        "Value": "Plassering av innretning",
+        "Language": "NO"
+       }
+      }
+     },
+     {
+      "SortNo": "84",
+      "PresentationValue": "Svart, Bronse",
+      "Feature": {
+       "Name": {
+        "Value": "Produktfarge",
+        "Language": "NO"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "SortNo": "65",
+    "FeatureGroup": {
+     "Name": {
+      "Value": "Indikasjon",
+      "Language": "NO"
+     }
+    },
+    "Features": [
+     {
+      "SortNo": "10",
+      "PresentationValue": "Ja",
+      "Feature": {
+       "Name": {
+        "Value": "Innebygd skjerm",
+        "Language": "NO"
+       }
+      }
+     },
+     {
+      "SortNo": "9",
+      "PresentationValue": "LED",
+      "Feature": {
+       "Name": {
+        "Value": "Skjermtype",
+        "Language": "NO"
+       }
+      }
+     },
+     {
+      "SortNo": "0",
+      "PresentationValue": "Nei",
+      "Feature": {
+       "Name": {
+        "Value": "Indikasjonslampe",
+        "Language": "NO"
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "CatalogObjectCloud": {
+   "ProductPage": {
+    "URL": "https://coc.icecat.biz/f3dc330d-dd55-4e92-9704-ca3eb42c7d47"
+   }
+  }
+ }
+}
