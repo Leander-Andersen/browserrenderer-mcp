@@ -87,6 +87,8 @@ export function createUi({ ui, upstream, log, elkDirect = false, admin = false, 
     while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
   };
 
+  const cacheDrop = (k) => { cache.delete(k); };
+
   function send(res, status, body, type, extra = {}) {
     if (res.headersSent) return;
     res.writeHead(status, { ...SEC_HEADERS, 'content-type': type, ...extra });
@@ -370,7 +372,7 @@ export function createUi({ ui, upstream, log, elkDirect = false, admin = false, 
   const infoApi = (req, res, params, started) => {
     const ctx = ctxFor('info', req, res, started);
     if (!info) return ctx.fail(404, 'not found');
-    return info.handle(params, { ...ctx, runnerFor, guard, opts, acquire, release: () => { active--; }, cacheGet, cachePut });
+    return info.handle(params, { ...ctx, runnerFor, guard, opts, acquire, release: () => { active--; }, cacheGet, cachePut, cacheDrop });
   };
   const mediaApi = (req, res, params, started) => {
     const ctx = ctxFor('media', req, res, started);

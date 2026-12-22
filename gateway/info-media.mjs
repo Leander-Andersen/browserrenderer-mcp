@@ -19,8 +19,7 @@ import { readJson, writeJsonAtomic } from './state.mjs';
 export const MEDIA_HOSTS = {
   icecat: ['images.icecat.biz', 'objects.icecat.biz', 'api.icecat.biz'],
   eprel: ['eprel.ec.europa.eu'],
-  openfoodfacts: ['images.openfoodfacts.org'],
-  openproductsfacts: ['images.openproductsfacts.org'],
+  openfacts: ['images.openfoodfacts.org', 'images.openbeautyfacts.org', 'images.openpetfoodfacts.org', 'images.openproductsfacts.org'],
   elkjop: ['media.elkjop.com', 'next-media.elkjop.com'],
   power: ['media.power-cdn.net'],
 };

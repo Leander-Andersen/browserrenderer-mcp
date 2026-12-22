@@ -102,7 +102,7 @@ export function loadConfig({ env: envIn = process.env, log = (m) => console.erro
   const info = {
     kassalapp: { token: kassalappToken },
     icecat: { token: icecatToken, shopname: str('BRMCP_ICECAT_SHOPNAME'), lang: icecatLang },
-    enabled: { icecat: editable.infoIcecat, upcitemdb: editable.infoUpcitemdb, openfoodfacts: editable.infoOpenfacts, openproductsfacts: editable.infoOpenfacts, openfacts: editable.infoOpenfacts, kassalapp: editable.infoKassalapp },
+    enabled: { icecat: editable.infoIcecat, upcitemdb: editable.infoUpcitemdb, openfacts: editable.infoOpenfacts, kassalapp: editable.infoKassalapp },
     limits: { upcitemdb: editable.infoUpcitemdbPerDay, kassalapp: editable.infoKassalappPerDay },
   };
 

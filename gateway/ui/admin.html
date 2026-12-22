@@ -2,10 +2,11 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="referrer" content="no-referrer">
 <title>Gateway admin</title>
+<script src="/admin/theme.js"></script>
 <link rel="stylesheet" href="/admin/app.css">
 <link rel="stylesheet" href="/admin/admin.css">
 <script src="/admin/admin.js" defer></script>
@@ -14,7 +15,7 @@
 <main class="wrap">
   <header class="top">
     <h1>Gateway admin</h1>
-    <span class="top-links"><span id="adm-ver" class="ver" aria-label="Gateway version"></span> <a href="/" class="link-btn">Price page</a></span>
+    <span class="top-links"><span id="adm-ver" class="ver" aria-label="Gateway version"></span> <span id="theme-ctl" class="theme" role="group" aria-label="Colour theme"></span> <a href="/" class="link-btn">Look up</a></span>
   </header>
 
   <div id="adm-note" class="note" role="status" aria-live="polite" hidden></div>
@@ -28,6 +29,7 @@
     <div class="sec-head"><h2 id="h-sources">Product info sources</h2></div>
     <p class="foot">Outside databases asked about a product. Turn a source on or off under <a href="#adm-product-info">Product info</a> below. Keys are set in <code>/etc/browserrenderer-mcp/notify.env</code> and are never shown.</p>
     <div id="adm-sources" class="sources"></div>
+    <p id="adm-saved" class="foot" hidden></p>
   </section>
 
   <section id="adm-pending" class="pending" aria-labelledby="h-restart" hidden>

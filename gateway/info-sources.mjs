@@ -1,4 +1,4 @@
-// Fallback product sources, asked only when no primary source knew the product. Shapes: see info.mjs.
+// The open product databases (Open Facts) and UPCitemdb. When each is asked, and the shapes: see info.mjs.
 // Code lookups only (none of them can search by brand and model), over https to fixed hosts, no key.
 // deps: { cfg, fetchImpl?, log?, timeoutMs? } -> [source, ...]
 //
@@ -35,9 +35,10 @@ async function readCapped(res) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-// -> { status, json }. json is null when the body is not JSON. Redirects are followed by hand, same host only.
-async function getJson(fetchImpl, url, signal) {
-  const host = new URL(url).host;
+// -> { status, json, host }. json is null when the body is not JSON. Redirects are followed by hand, only to the
+// same host or one of `hosts`.
+async function getJson(fetchImpl, url, signal, hosts = []) {
+  const allowed = new Set([new URL(url).host, ...hosts]);
   let next = url;
   for (let i = 0; i <= MAX_REDIRECTS; i++) {
     const res = await fetchImpl(next, { redirect: 'manual', signal, headers: { accept: 'application/json', 'user-agent': USER_AGENT } });
@@ -45,14 +46,14 @@ async function getJson(fetchImpl, url, signal) {
       res.body?.cancel().catch(() => {});
       let to;
       try { to = new URL(res.headers.get('location'), next); } catch { throw new SourceError('bad redirect'); }
-      if (to.protocol !== 'https:' || to.host !== host || to.username || to.password) throw new SourceError('redirect to another site');
+      if (to.protocol !== 'https:' || !allowed.has(to.host) || to.username || to.password) throw new SourceError('redirect to another site');
       next = to.href;
       continue;
     }
     const text = await readCapped(res);
     let json = null;
     try { json = JSON.parse(text); } catch { /* reported by the caller */ }
-    return { status: res.status, json };
+    return { status: res.status, json, host: new URL(next).host };
   }
   throw new SourceError('too many redirects');
 }
@@ -86,7 +87,16 @@ async function upcitemdb(get, code, g14) {
   };
 }
 
-// ---- Open Food Facts and Open Products Facts (open databases, ODbL) ----
+// ---- Open Food / Beauty / Pet Food / Products Facts (open databases, ODbL) ----
+// One request to the food database covers all four: it redirects to the sister database that has the code.
+const DATABASES = {
+  'world.openfoodfacts.org': { kind: 'food', label: 'Open Food Facts' },
+  'world.openbeautyfacts.org': { kind: 'beauty', label: 'Open Beauty Facts' },
+  'world.openpetfoodfacts.org': { kind: 'petfood', label: 'Open Pet Food Facts' },
+  'world.openproductsfacts.org': { kind: 'product', label: 'Open Products Facts' },
+};
+const KINDS = new Set(Object.values(DATABASES).map((d) => d.kind));
+const FIELDS = 'code,product_type,product_name,product_name_no,brands,quantity,categories,ingredients_text_no,ingredients_text,nutriments,image_front_url,allergens_tags,traces_tags';
 const NUTRIENTS = [
   ['energy-kj', 'Energy', 'kJ'], ['energy-kcal', 'Energy', 'kcal'], ['fat', 'Fat', 'g'], ['saturated-fat', 'of which saturated', 'g'],
   ['carbohydrates', 'Carbohydrate', 'g'], ['sugars', 'of which sugars', 'g'], ['fiber', 'Fibre', 'g'], ['proteins', 'Protein', 'g'], ['salt', 'Salt', 'g'],
@@ -97,57 +107,58 @@ const amount = (v) => {
 };
 const parts = (v) => str(v).split(',').map((x) => x.trim()).filter(Boolean);
 
-function openFacts({ host, attribution, query }) {
-  return async (get, code, g14) => {
-    const r = await get(`https://${host}/api/v2/product/${code}.json${query}`);
-    const body = obj(r.json);
-    if (r.status === 429) return { status: 'limit' };
-    if (r.status === 404 || body.status === 0) return { status: 'not_found' };
-    if (r.status !== 200 || !body.product) return httpError(r);
-    const p = obj(body.product);
-    if (gtin14(body.code ?? p.code) !== g14) return { status: 'not_found' };
-    const name = str(p.product_name_no) || str(p.product_name);
-    const brand = parts(p.brands)[0] ?? '';
-    if (!name && !brand) return { status: 'not_found' }; // an empty entry says nothing about the product
-    const n = obj(p.nutriments);
-    const nutrients = NUTRIENTS.map(([key, label, unit]) => {
-      const v = amount(n[`${key}_100g`]);
-      return v ? [label === 'Energy' ? `Energy (${unit})` : label, `${v} ${unit}`] : null;
-    }).filter(Boolean);
-    const groups = [
-      { name: 'Product', rows: [['Quantity', str(p.quantity)]] },
-      { name: 'Ingredients', rows: [['Ingredients', str(p.ingredients_text_no) || str(p.ingredients_text)]] },
-      { name: 'Nutrition per 100 g', rows: nutrients },
-    ].map((g) => ({ name: g.name, rows: g.rows.filter((x) => x[1]) })).filter((g) => g.rows.length);
-    // Pictures only from the database's own image host.
-    let image = '';
-    try { const u = new URL(p.image_front_url); if (u.protocol === 'https:' && u.host === host.replace(/^world\./, 'images.')) image = u.href; } catch { /* none */ }
-    return {
-      status: 'ok',
-      info: {
-        name, brand, category: parts(p.categories).pop() ?? '', gtins: [str(body.code ?? p.code)],
-        images: image ? [image] : [], specGroups: groups,
-        link: `https://${host}/product/${code}`, attribution,
-      },
-    };
+// Tags like "en:sesame-seeds" -> "Sesame seeds".
+const tags = (v) => [...new Set((Array.isArray(v) ? v : []).slice(0, 40).map((t) => {
+  const w = str(t).replace(/^[a-z]{2,3}:/, '').replace(/[-_]+/g, ' ').trim();
+  return w ? w[0].toUpperCase() + w.slice(1) : '';
+}).filter(Boolean))].join(', ');
+
+async function openFacts(get, code, g14) {
+  const r = await get(`https://world.openfoodfacts.org/api/v2/product/${code}.json?product_type=all&fields=${FIELDS}`, Object.keys(DATABASES));
+  const body = obj(r.json);
+  if (r.status === 429) return { status: 'limit', retryMs: 60000 }; // their limit is per minute
+  if (r.status === 404 || body.status === 0) return { status: 'not_found' };
+  if (r.status !== 200 || !body.product) return httpError(r);
+  const p = obj(body.product);
+  if (gtin14(body.code ?? p.code) !== g14) return { status: 'not_found' };
+  const name = str(p.product_name_no) || str(p.product_name);
+  const brand = parts(p.brands)[0] ?? '';
+  if (!name && !brand) return { status: 'not_found' }; // an empty entry says nothing about the product
+  const db = DATABASES[r.host];
+  const n = obj(p.nutriments);
+  const nutrients = NUTRIENTS.map(([key, label, unit]) => {
+    const v = amount(n[`${key}_100g`]);
+    return v ? [label === 'Energy' ? `Energy (${unit})` : label, `${v} ${unit}`] : null;
+  }).filter(Boolean);
+  const groups = [
+    { name: 'Product', rows: [['Quantity', str(p.quantity)]] },
+    { name: 'Ingredients', rows: [['Ingredients', str(p.ingredients_text_no) || str(p.ingredients_text)]] },
+    { name: 'Allergens', rows: [['Contains', tags(p.allergens_tags)], ['May contain', tags(p.traces_tags)]] },
+    { name: 'Nutrition per 100 g', rows: nutrients },
+  ].map((g) => ({ name: g.name, rows: g.rows.filter((x) => x[1]) })).filter((g) => g.rows.length);
+  // Pictures only from the database's own image host.
+  let image = '';
+  try { const u = new URL(p.image_front_url); if (u.protocol === 'https:' && u.host === r.host.replace(/^world\./, 'images.')) image = u.href; } catch { /* none */ }
+  return {
+    status: 'ok',
+    kind: KINDS.has(p.product_type) ? p.product_type : db.kind,
+    label: db.label,
+    info: {
+      name, brand, category: parts(p.categories).pop() ?? '', gtins: [str(body.code ?? p.code)],
+      images: image ? [image] : [], specGroups: groups,
+      link: `https://${r.host}/product/${code}`, attribution: `${db.label} (ODbL)`,
+    },
   };
 }
 
 const SOURCES = [
+  { id: 'openfacts', label: 'Open Facts', run: openFacts },
   { id: 'upcitemdb', label: 'UPCitemdb', run: upcitemdb },
-  {
-    id: 'openfoodfacts', label: 'Open Food Facts',
-    run: openFacts({
-      host: 'world.openfoodfacts.org', attribution: 'Open Food Facts (ODbL)',
-      query: '?fields=code,product_name,product_name_no,brands,quantity,categories,ingredients_text_no,ingredients_text,nutriments,image_front_url',
-    }),
-  },
-  { id: 'openproductsfacts', label: 'Open Products Facts', run: openFacts({ host: 'world.openproductsfacts.org', attribution: 'Open Products Facts (ODbL)', query: '' }) },
 ];
 
 export function createExtraSources({ fetchImpl = fetch, log = () => {}, timeoutMs = TIMEOUT_MS } = {}) {
   return SOURCES.map(({ id, label, run }) => ({
-    id, label, fallback: true,
+    id, label,
     async lookup(q) {
       const g14 = gtin14(q?.g14 || q?.digits);
       if (!g14) return { status: 'not_found', skipped: true };
@@ -157,7 +168,7 @@ export function createExtraSources({ fetchImpl = fetch, log = () => {}, timeoutM
       const timeout = AbortSignal.timeout(timeoutMs);
       const signal = q.signal ? AbortSignal.any([q.signal, timeout]) : timeout;
       try {
-        return await run((url) => getJson(fetchImpl, url, signal), code, g14);
+        return await run((url, hosts) => getJson(fetchImpl, url, signal, hosts), code, g14);
       } catch (e) {
         if (q.signal?.aborted) return { status: 'error', skipped: true };
         const why = timeout.aborted ? 'timeout' : e instanceof SourceError ? e.message : 'could not connect';

@@ -24,3 +24,14 @@ test('config: Icecat is not set up unless a token or shopname is given', () => {
   assert.equal(loadConfig({ env: { ...base, BRMCP_ICECAT_TOKEN: 'abc' } }).info.icecat.token, 'abc');
   assert.throws(() => loadConfig({ env: { ...base, BRMCP_ICECAT_LANG: 'norsk!' } }), /BRMCP_ICECAT_LANG/);
 });
+
+test('cleanInfo keeps ingredient lists whole, and marks what it cuts', () => {
+  const rows = (name, n) => cleanInfo({ specGroups: [{ name, rows: [['x', 'a'.repeat(n)]] }] }).specGroups[0].rows[0][1];
+  assert.equal(rows('Ingredients', 4000).length, 4000);
+  assert.ok(!rows('Ingredients', 4000).endsWith('…'));
+  for (const [name, max] of [['Ingredients', 4000], ['Other', 400]]) {
+    const cut = rows(name, max + 1);
+    assert.equal(cut.length, max);
+    assert.ok(cut.endsWith('…'));
+  }
+});

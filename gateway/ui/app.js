@@ -1899,9 +1899,9 @@
   const cam = Scan.camera({
     video: $('video'),
     expandUpcE,
-    onOpen: () => { $('scan').hidden = false; },
+    onOpen: () => showScan(true),
     onClose: () => {
-      $('scan').hidden = true;
+      showScan(false);
       const t = $('scan-torch'); t.hidden = true; t.setAttribute('aria-pressed', 'false');
       $('scan-ring').hidden = true; $('scan-caps').textContent = '';
     },
@@ -1912,10 +1912,30 @@
     onCode: (val) => { q.value = val; search(); },
     onFail: (msg) => note(msg, true),
   });
+  // The scanner is a full-screen dialog: the page behind is inert and does not scroll, and focus goes back where it was.
+  let scanFrom = null; let scanBehind = [];
+  function showScan(open) {
+    $('scan').hidden = !open;
+    document.documentElement.classList.toggle('scanning', open);
+    if (open) {
+      const a = document.activeElement;
+      scanFrom = a && a !== document.body ? a : $('cam'); // iOS does not focus a tapped button
+      scanBehind = [...document.body.children].filter((n) => n !== $('scan') && !n.inert);
+      for (const n of scanBehind) n.inert = true;
+      $('scan-stop').focus();
+    } else {
+      for (const n of scanBehind) n.inert = false;
+      scanBehind = [];
+      if (scanFrom) scanFrom.focus({ preventScroll: true });
+      scanFrom = null;
+    }
+  }
   $('scan-torch').addEventListener('click', async () => {
     const b = $('scan-torch'); const want = b.getAttribute('aria-pressed') !== 'true';
     try { b.setAttribute('aria-pressed', String(await cam.torch(want))); } catch {
       b.hidden = true; b.setAttribute('aria-pressed', 'false'); note('The light could not be switched on for this camera.', true);
+      $('scan-caps').textContent = 'The light could not be switched on for this camera.'; // the note is behind the scanner
+      $('scan-stop').focus();
     }
   });
   let ringTimer = 0;
@@ -2461,7 +2481,7 @@
   $('search').addEventListener('submit', (e) => { e.preventDefault(); search(); });
   shopSel.addEventListener('change', () => setShop(shopSel.value));
   $('back').addEventListener('click', () => goBack());
-  window.addEventListener('popstate', () => { route(); });
+  window.addEventListener('popstate', () => { stopScan(); route(); }); // the camera never stays over a page that changed
   ctypeSel.addEventListener('change', () => setCtype(ctypeSel.value));
   pjBox.addEventListener('change', () => setPj(pjBox.checked));
   $('cat-clear').addEventListener('click', clearSel);
@@ -2485,7 +2505,7 @@
   $('copy-code').addEventListener('click', () => copyCode());
   $('copy-model').addEventListener('click', () => copyModel());
   $('recent-clear').addEventListener('click', () => { S.recent = []; store.set('recent', '[]'); renderRecent(); q.focus(); });
-  $('scan-stop').addEventListener('click', () => { stopScan(); q.focus(); });
+  $('scan-stop').addEventListener('click', () => stopScan());
   $('rows').addEventListener('click', (e) => {
     const li = e.target.closest('li');
     if (li) setCur([...$('rows').children].indexOf(li), false);
@@ -2558,7 +2578,7 @@
     if (e.key === 'Escape') {
       if (help) { e.preventDefault(); toggleHelp(false); return; }
       if (!$('outlet').hidden) { e.preventDefault(); closeOutlet(true); return; }
-      if (cam.active()) { e.preventDefault(); stopScan(); q.focus(); return; }
+      if (cam.active()) { e.preventDefault(); stopScan(); return; }
       if (t === q) {
         e.preventDefault();
         if (q.value) { q.value = ''; S.histIdx = -1; } else if (!$('results').hidden || !$('cands').hidden || !$('groc').hidden || info.lookup() || !$('note').hidden) resetView();
@@ -2568,6 +2588,7 @@
       if (!isTyping(t) || t.tagName === 'SELECT') { e.preventDefault(); focusBox(true); return; }
       return;
     }
+    if (!$('scan').hidden) return; // no shortcut acts on the page behind the scanner
     if (help) {
       if (e.key === 'Tab') { e.preventDefault(); $('help-close').focus(); }
       return;
@@ -2655,7 +2676,7 @@
   $('cam').addEventListener('pointerdown', warmCam);
   $('cam').addEventListener('touchstart', warmCam, { passive: true });
   $('cam').addEventListener('click', startScan);
-  Scan.wedge({ q, search: () => search(), enabled: () => $('help').hidden && $('outlet').hidden });
+  Scan.wedge({ q, search: () => search(), enabled: () => $('help').hidden && $('outlet').hidden && $('scan').hidden });
   // What the server offers: the category list and whether the direct Elkjøp path is enabled.
   async function loadConfig() {
     try {
