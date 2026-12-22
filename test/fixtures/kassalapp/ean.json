@@ -1,0 +1,332 @@
+{
+ "data": {
+  "ean": "7090000000011",
+  "products": [
+   {
+    "id": 1,
+    "name": "Testmelk 1l",
+    "vendor": "Testmeieriet AS",
+    "brand": "Testmerke",
+    "description": "<p>Frisk testmelk.</p>",
+    "ingredients": "Melk, vitamin D",
+    "is_medicine": false,
+    "url": "https://shop.example/meny_no/1",
+    "image": "https://images.example/1.jpg",
+    "category": [
+     {
+      "id": 2,
+      "depth": 1,
+      "name": "Melk"
+     },
+     {
+      "id": 1,
+      "depth": 0,
+      "name": "Meieri"
+     }
+    ],
+    "store": {
+     "name": "Meny_No",
+     "code": "MENY_NO",
+     "url": "https://shop.example/meny_no",
+     "logo": ""
+    },
+    "current_price": {
+     "price": 29.5,
+     "unit_price": 29.5,
+     "date": "2026-12-22T06:00:00.000000Z"
+    },
+    "weight": 1,
+    "weight_unit": "l",
+    "price_history": [],
+    "kassalapp": {
+     "url": "https://kassal.app/vare/1-testmelk",
+     "opengraph": null
+    },
+    "created_at": null,
+    "updated_at": null
+   },
+   {
+    "id": 1,
+    "name": "Testmelk",
+    "vendor": "Testmeieriet AS",
+    "brand": "Testmerke",
+    "description": "<p>Frisk testmelk.</p>",
+    "ingredients": "Melk, vitamin D",
+    "is_medicine": false,
+    "url": "https://shop.example/kiwi/1",
+    "image": "https://images.example/1.jpg",
+    "category": [
+     {
+      "id": 2,
+      "depth": 1,
+      "name": "Melk"
+     },
+     {
+      "id": 1,
+      "depth": 0,
+      "name": "Meieri"
+     }
+    ],
+    "store": {
+     "name": "Kiwi",
+     "code": "KIWI",
+     "url": "https://shop.example/kiwi",
+     "logo": ""
+    },
+    "current_price": {
+     "price": 21.9,
+     "unit_price": 21.9,
+     "date": "2023-04-14T06:00:00+02:00"
+    },
+    "weight": 1,
+    "weight_unit": "l",
+    "price_history": [],
+    "kassalapp": {
+     "url": "https://kassal.app/vare/1-testmelk",
+     "opengraph": null
+    },
+    "created_at": null,
+    "updated_at": null
+   },
+   {
+    "id": 1,
+    "name": "Testmelk",
+    "vendor": "Testmeieriet AS",
+    "brand": "Testmerke",
+    "description": "<p>Frisk testmelk.</p>",
+    "ingredients": "Melk, vitamin D",
+    "is_medicine": false,
+    "url": "https://shop.example/coop_no/1",
+    "image": "https://images.example/1.jpg",
+    "category": [
+     {
+      "id": 2,
+      "depth": 1,
+      "name": "Melk"
+     },
+     {
+      "id": 1,
+      "depth": 0,
+      "name": "Meieri"
+     }
+    ],
+    "store": {
+     "name": "Coop_No",
+     "code": "COOP_NO",
+     "url": "https://shop.example/coop_no",
+     "logo": ""
+    },
+    "current_price": {
+     "price": 23.9,
+     "unit_price": 23.9,
+     "date": "2023-01-30T06:00:00+01:00"
+    },
+    "weight": 1,
+    "weight_unit": "l",
+    "price_history": [],
+    "kassalapp": {
+     "url": "https://kassal.app/vare/1-testmelk",
+     "opengraph": null
+    },
+    "created_at": null,
+    "updated_at": null
+   },
+   {
+    "id": 1,
+    "name": "Testmelk",
+    "vendor": "Testmeieriet AS",
+    "brand": "Testmerke",
+    "description": "<p>Frisk testmelk.</p>",
+    "ingredients": "Melk, vitamin D",
+    "is_medicine": false,
+    "url": "https://shop.example/spar_no/1",
+    "image": "https://images.example/1.jpg",
+    "category": [
+     {
+      "id": 2,
+      "depth": 1,
+      "name": "Melk"
+     },
+     {
+      "id": 1,
+      "depth": 0,
+      "name": "Meieri"
+     }
+    ],
+    "store": {
+     "name": "Spar_No",
+     "code": "SPAR_NO",
+     "url": "https://shop.example/spar_no",
+     "logo": ""
+    },
+    "current_price": {
+     "price": 27.9,
+     "unit_price": 27.9,
+     "date": "2026-12-20T06:00:00+01:00"
+    },
+    "weight": 1,
+    "weight_unit": "l",
+    "price_history": [],
+    "kassalapp": {
+     "url": "https://kassal.app/vare/1-testmelk",
+     "opengraph": null
+    },
+    "created_at": null,
+    "updated_at": null
+   },
+   {
+    "id": 1,
+    "name": "Testmelk",
+    "vendor": "Testmeieriet AS",
+    "brand": "Testmerke",
+    "description": "<p>Frisk testmelk.</p>",
+    "ingredients": "Melk, vitamin D",
+    "is_medicine": false,
+    "url": "https://shop.example/spar_no/1",
+    "image": "https://images.example/1.jpg",
+    "category": [
+     {
+      "id": 2,
+      "depth": 1,
+      "name": "Melk"
+     },
+     {
+      "id": 1,
+      "depth": 0,
+      "name": "Meieri"
+     }
+    ],
+    "store": {
+     "name": "Spar_No",
+     "code": "SPAR_NO",
+     "url": "https://shop.example/spar_no",
+     "logo": ""
+    },
+    "current_price": {
+     "price": 99,
+     "unit_price": 99,
+     "date": "2026-11-01T06:00:00+01:00"
+    },
+    "weight": 1,
+    "weight_unit": "l",
+    "price_history": [],
+    "kassalapp": {
+     "url": "https://kassal.app/vare/1-testmelk",
+     "opengraph": null
+    },
+    "created_at": null,
+    "updated_at": null
+   },
+   {
+    "id": 1,
+    "name": "Testmelk",
+    "vendor": "Testmeieriet AS",
+    "brand": null,
+    "description": "<p>Frisk testmelk.</p>",
+    "ingredients": "Melk, vitamin D",
+    "is_medicine": false,
+    "url": "https://shop.example/joker_no/1",
+    "image": "https://images.example/1.jpg",
+    "category": [
+     {
+      "id": 2,
+      "depth": 1,
+      "name": "Melk"
+     },
+     {
+      "id": 1,
+      "depth": 0,
+      "name": "Meieri"
+     }
+    ],
+    "store": {
+     "name": "Joker_No",
+     "code": "JOKER_NO",
+     "url": "https://shop.example/joker_no",
+     "logo": ""
+    },
+    "current_price": null,
+    "weight": 1,
+    "weight_unit": "l",
+    "price_history": [],
+    "kassalapp": {
+     "url": "https://kassal.app/vare/1-testmelk",
+     "opengraph": null
+    },
+    "created_at": null,
+    "updated_at": null
+   },
+   {
+    "id": 1,
+    "name": "Testmelk",
+    "vendor": "Testmeieriet AS",
+    "brand": "Testmerke",
+    "description": "<p>Frisk testmelk.</p>",
+    "ingredients": "Melk, vitamin D",
+    "is_medicine": false,
+    "url": "https://shop.example/oda_no/1",
+    "image": "https://images.example/1.jpg",
+    "category": [
+     {
+      "id": 2,
+      "depth": 1,
+      "name": "Melk"
+     },
+     {
+      "id": 1,
+      "depth": 0,
+      "name": "Meieri"
+     }
+    ],
+    "store": null,
+    "current_price": null,
+    "weight": 1,
+    "weight_unit": "l",
+    "price_history": [],
+    "kassalapp": {
+     "url": "https://kassal.app/vare/1-testmelk",
+     "opengraph": null
+    },
+    "created_at": null,
+    "updated_at": null
+   }
+  ],
+  "allergens": [
+   {
+    "code": "milk",
+    "display_name": "Melk",
+    "contains": "YES"
+   },
+   {
+    "code": "nuts",
+    "display_name": "Nøtter",
+    "contains": "CAN_CONTAIN_TRACES"
+   },
+   {
+    "code": "egg",
+    "display_name": "Egg",
+    "contains": "NO"
+   },
+   {
+    "code": "soy",
+    "display_name": "Soya",
+    "contains": "UNKNOWN"
+   }
+  ],
+  "nutrition": [
+   {
+    "code": "energi_kj",
+    "display_name": "Energi",
+    "amount": 264,
+    "unit": "kJ"
+   },
+   {
+    "code": "fett_totalt",
+    "display_name": "Fett",
+    "amount": 3.5,
+    "unit": "g"
+   }
+  ],
+  "labels": []
+ }
+}

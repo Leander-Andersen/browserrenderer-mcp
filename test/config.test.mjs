@@ -29,15 +29,21 @@ test('retail pool settings: defaults and clamping', () => {
 
 test('product info settings: on by default, off, daily limit clamped, token checked without repeating it', () => {
   const load = (env = {}) => loadConfig({ env: { BRMCP_HOSTNAME: 'x.example', BRMCP_GATEWAY_DATA_DIR: '/nonexistent', ...env }, log: () => {} }).info;
-  assert.deepEqual(load().enabled, { icecat: true, upcitemdb: true, openfoodfacts: true, openproductsfacts: true, openfacts: true, kassalapp: true });
+  assert.deepEqual(load().enabled, { icecat: true, upcitemdb: true, openfacts: true, kassalapp: true });
   assert.deepEqual(load().limits, { upcitemdb: 90, kassalapp: 320 });
   const off = load({ BRMCP_INFO_ICECAT: 'off', BRMCP_INFO_UPCITEMDB: 'off', BRMCP_INFO_OPENFACTS: 'off', BRMCP_INFO_UPCITEMDB_PER_DAY: '0' });
-  assert.deepEqual(off.enabled, { icecat: false, upcitemdb: false, openfoodfacts: false, openproductsfacts: false, openfacts: false, kassalapp: true });
+  assert.deepEqual(off.enabled, { icecat: false, upcitemdb: false, openfacts: false, kassalapp: true });
   assert.deepEqual(off.limits, { upcitemdb: 0, kassalapp: 320 });
   assert.equal(load({ BRMCP_INFO_UPCITEMDB_PER_DAY: '5000' }).limits.upcitemdb, 100);
   assert.throws(() => load({ BRMCP_INFO_UPCITEMDB_PER_DAY: '-1' }), /BRMCP_INFO_UPCITEMDB_PER_DAY/);
   assert.throws(() => load({ BRMCP_INFO_UPCITEMDB: 'yes' }), /BRMCP_INFO_UPCITEMDB must be on or off/);
   assert.equal(load({ BRMCP_ICECAT_TOKEN: '"abc-123"' }).icecat.token, 'abc-123');
+  assert.deepEqual(load({ BRMCP_KASSALAPP_TOKEN: '"k-123"' }).kassalapp, { token: 'k-123' });
+  assert.deepEqual(load({ BRMCP_INFO_KASSALAPP: 'off', BRMCP_INFO_KASSALAPP_PER_DAY: '12' }).limits, { upcitemdb: 90, kassalapp: 12 });
+  assert.equal(load({ BRMCP_INFO_KASSALAPP: 'off' }).enabled.kassalapp, false);
+  for (const bad of ['SECRET with space', `SECRET${'x'.repeat(400)}`]) {
+    assert.throws(() => load({ BRMCP_KASSALAPP_TOKEN: bad }), (e) => /BRMCP_KASSALAPP_TOKEN/.test(e.message) && !e.message.includes('SECRET'));
+  }
   for (const bad of ['SECRET with space', `SECRET${'x'.repeat(200)}`, 'SECRET\u00e6', 'SECRET\tx']) {
     assert.throws(() => load({ BRMCP_ICECAT_TOKEN: bad }), (e) => /BRMCP_ICECAT_TOKEN/.test(e.message) && !e.message.includes('SECRET'));
   }
