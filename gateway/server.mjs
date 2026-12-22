@@ -24,6 +24,10 @@ import { createAdmin } from './admin.mjs';
 import { createUiUpstream } from './ui-upstream.mjs';
 import { RETAIL_DEFS, RETAIL_NAMES, createRetailTools } from './retail.mjs';
 import { createEventLog } from './events.mjs';
+import { createInfo } from './info.mjs';
+import { createExtraSources } from './info-sources.mjs';
+import { createMeter } from './info-meter.mjs';
+import { createMedia } from './info-media.mjs';
 
 const INSTRUCTIONS =
   'Read pages with browser_page_text; find elements and refs with browser_find. browser_snapshot returns a compact outline by default ' +
@@ -75,11 +79,15 @@ if (events.enabled) log('event log on');
 log(`retail pool workers=${cfg.retailWorkers} queue_max=${cfg.retailQueueMax} queue_wait_ms=${cfg.retailQueueWaitMs}`);
 // One guard for the page API and the MCP tools: per-shop gate (Proshop one at a time) and a pause after a bot block.
 const shopGuard = createShopGuard({ ...shopGuardOptions(process.env), log });
-const ui = createUi({ ui: cfg.ui, upstream: uiUpstream, log, guard: shopGuard, elkDirect: cfg.elkjopDirect, admin: cfg.admin.enabled, version: VERSION, events });
+// Product info view: outside product databases, asked by the gateway itself (no browser), for the page only.
+const infoMeter = createMeter({ cfg: cfg.info, dataDir: cfg.dataDir, log });
+const infoMedia = createMedia({ dataDir: cfg.dataDir, log });
+const info = createInfo({ cfg: cfg.info, media: infoMedia, meter: infoMeter, extraSources: createExtraSources({ cfg: cfg.info, log }), log });
+const ui = createUi({ ui: cfg.ui, upstream: uiUpstream, log, info, media: infoMedia, guard: shopGuard, elkDirect: cfg.elkjopDirect, admin: cfg.admin.enabled, version: VERSION, events });
 // Admin page (/admin, its own Access application). Exit code 75 after "Apply and restart": systemd restarts on failure.
 const admin = createAdmin({
   cfg, version: VERSION, log, exit: (code) => shutdown(code),
-  stats: () => ({ pool: uiUpstream.stats(), sessions: sessions.size }),
+  stats: () => ({ pool: uiUpstream.stats(), sessions: sessions.size, sources: infoMeter.view() }),
 });
 if (cfg.admin.enabled) log(cfg.admin.authOff ? 'WARNING: admin auth is OFF (BRMCP_ADMIN_AUTH=off, loopback only)' : 'admin enabled');
 if (!cfg.ui.enabled) log('ui disabled (BRMCP_ACCESS_TEAM/BRMCP_ACCESS_AUD not set)');
