@@ -295,3 +295,11 @@ test('a data directory that cannot be written: still served, just not cached', a
   assert.equal(s.calls.length, 2);
   s.media.flush();
 });
+
+test('a shop is known by the source name info.mjs uses', () => {
+  const media = createMedia({});
+  const url = 'https://media.elkjop.com/assets/document/dv_doc_1234';
+  assert.match(media.register({ url, source: 'shop:elkjop', kind: 'doc' }) || '', /^\/ui\/api\/media\?id=[0-9a-f]{32}$/);
+  assert.equal(media.register({ url, source: 'shop:power', kind: 'doc' }), null);
+  assert.equal(media.register({ url, source: 'shop:nowhere', kind: 'doc' }), null);
+});

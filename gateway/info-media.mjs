@@ -2,7 +2,7 @@
 // content security policy allows only 'self'). Never an open proxy: only a url a source registered can be asked for.
 // Icecat also asks sites to serve its files from their own storage instead of linking to theirs.
 // deps: { dataDir, fetchImpl?, now?, log? }
-//   register({ url, source, kind: 'image' | 'doc', title? }) -> '/ui/api/media?id=...' or null (host not on the list)
+//   register({ url, source (a key of MEDIA_HOSTS, or "shop:<site>"), kind: 'image' | 'doc', title? }) -> '/ui/api/media?id=...' or null (host not on the list)
 //   handle(params, ctx): GET /ui/api/media?id=...[&download=1]   ctx = { req, res, started, fail(status, message), log(extra), headers }
 //
 // A download goes to a temp file, and every client that asked for it reads that file as it grows: nothing is held
@@ -118,7 +118,8 @@ export function createMedia({ dataDir, fetchImpl = (...a) => fetch(...a), now = 
     try { writeJsonAtomic(indexFile, [...index.values()]); } catch { log('media: the list of files could not be saved'); }
   }
 
-  function register({ url, source, kind, title } = {}) {
+  function register({ url, source: from, kind, title } = {}) {
+    const source = String(from || '').replace(/^shop:/, ''); // info.mjs names a shop "shop:elkjop"
     const u = allowedUrl(url, source);
     if (!u || (kind !== 'image' && kind !== 'doc')) return null;
     const id = idOf(u.href);
