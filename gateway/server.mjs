@@ -392,6 +392,7 @@ httpServer.listen(cfg.port, cfg.bind, () => log(`listening on ${cfg.bind}:${cfg.
 function shutdown(code = 0) {
   log('shutting down');
   clearInterval(reaper);
+  infoMeter.flush();
   httpServer.close();
   Promise.allSettled([...sessions.values()].map((s) => s.cleanup()).concat(uiUpstream.closeAll())).finally(() => process.exit(code));
   setTimeout(() => process.exit(code), 5000).unref();
