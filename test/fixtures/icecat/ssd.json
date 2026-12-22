@@ -1,0 +1,214 @@
+{
+ "msg": "OK",
+ "data": {
+  "GeneralInfo": {
+   "IcecatId": 121673592,
+   "Title": "Kingston Technology NV3 2 TB M.2 PCI Express 4.0 NVMe 3D NAND",
+   "Brand": "Kingston Technology",
+   "BrandPartCode": "SNV3S/2000G",
+   "ProductName": "NV3",
+   "GTIN": [
+    "0740617344783",
+    "740617344783"
+   ],
+   "GTINs": [
+    {
+     "GTIN": "0740617344783",
+     "IsApproved": true
+    },
+    {
+     "GTIN": "740617344783",
+     "IsApproved": true
+    }
+   ],
+   "Category": {
+    "CategoryID": "1563",
+    "Name": {
+     "Value": "Interne Halvlederstasjoner",
+     "Language": "NO"
+    }
+   },
+   "Description": {},
+   "SummaryDescription": {
+    "ShortSummaryDescription": "Kingston Technology NV3, 2 TB, M.2, 6000 MB/s",
+    "LongSummaryDescription": "Kingston Technology NV3. SSD-kapasitet: 2 TB, SSD-formfaktor: M.2, Lesehastighet, medier: 6000 MB/s, Skrivehastighet/brennehastighet: 5000 MB/s, Komponent for: PC /Laptop"
+   }
+  },
+  "Image": {
+   "HighPic": "https://images.icecat.biz/img/gallery/6af315e76ee0cfbb0f2d8c016ab6cb2933d72676.jpg",
+   "LowPic": "https://images.icecat.biz/img/gallery_lows/5d69776b75a32172f867e3b7cd155dbeb652ac19.jpg",
+   "Pic500x500": "https://images.icecat.biz/img/gallery_mediums/29040d2299adc6e7842dd1374dfe78b23abfc7ed.jpg",
+   "ThumbPic": "https://images.icecat.biz/img/gallery_thumbs/911c8848682a36516787d39208e182fe6190d83d.jpg"
+  },
+  "Gallery": [
+   {
+    "ID": "93628177",
+    "Pic": "https://images.icecat.biz/img/gallery/6af315e76ee0cfbb0f2d8c016ab6cb2933d72676.jpg",
+    "Pic500x500": "https://images.icecat.biz/img/gallery_mediums/29040d2299adc6e7842dd1374dfe78b23abfc7ed.jpg",
+    "LowPic": "https://images.icecat.biz/img/gallery_lows/5d69776b75a32172f867e3b7cd155dbeb652ac19.jpg",
+    "ThumbPic": "https://images.icecat.biz/img/gallery_thumbs/911c8848682a36516787d39208e182fe6190d83d.jpg",
+    "No": "1",
+    "IsMain": "Y"
+   },
+   {
+    "ID": "93628179",
+    "Pic": "https://images.icecat.biz/img/gallery/e7cf430b98b28f41bc069e59ffb9fbc7c5b0e168.jpg",
+    "Pic500x500": "https://images.icecat.biz/img/gallery_mediums/15cfc35845c61a84c0bda89b8a99277417b5ca63.jpg",
+    "LowPic": "https://images.icecat.biz/img/gallery_lows/e1baaaea71c2fc839ad35e8ac0d30f34df4b59b2.jpg",
+    "ThumbPic": "https://images.icecat.biz/img/gallery_thumbs/ae02852826299bccdd3a34980b2545cf7334be95.jpg",
+    "No": "2",
+    "IsMain": "N"
+   },
+   {
+    "ID": "93628178",
+    "Pic": "https://images.icecat.biz/img/gallery/9892aa33a1a72216e9883538c5b86d1b131954e4.jpg",
+    "Pic500x500": "https://images.icecat.biz/img/gallery_mediums/d7c0300545c943a54a1a816ebf99e4e6f7d81910.jpg",
+    "LowPic": "https://images.icecat.biz/img/gallery_lows/ebe3376a4a2514d25d76746a47d7dc4db403bf7c.jpg",
+    "ThumbPic": "https://images.icecat.biz/img/gallery_thumbs/8d1feb26c1438d388529e992e3e91123b892115c.jpg",
+    "No": "3",
+    "IsMain": "N"
+   }
+  ],
+  "Multimedia": [
+   {
+    "URL": "https://api.icecat.biz/product-pdf/v1/121673592?languageId=19",
+    "Type": "leaflet",
+    "ContentType": "application/pdf",
+    "Description": "Brochure Kingston Technology SNV3S/2000G",
+    "Size": "0",
+    "Language": "NO",
+    "IsVideo": 0
+   }
+  ],
+  "FeaturesGroups": [
+   {
+    "SortNo": "50",
+    "FeatureGroup": {
+     "Name": {
+      "Value": "Egenskaper",
+      "Language": "NO"
+     }
+    },
+    "Features": [
+     {
+      "SortNo": "1010",
+      "PresentationValue": "2 TB",
+      "Feature": {
+       "Name": {
+        "Value": "SSD-kapasitet",
+        "Language": "NO"
+       }
+      }
+     },
+     {
+      "SortNo": "1000",
+      "PresentationValue": "M.2",
+      "Feature": {
+       "Name": {
+        "Value": "SSD-formfaktor",
+        "Language": "NO"
+       }
+      }
+     },
+     {
+      "SortNo": "980",
+      "PresentationValue": "PCI Express 4.0",
+      "Feature": {
+       "Name": {
+        "Value": "Videoopptaksgrensesnitt",
+        "Language": "NO"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "SortNo": "10",
+    "FeatureGroup": {
+     "Name": {
+      "Value": "Vekt og dimensjoner",
+      "Language": "NO"
+     }
+    },
+    "Features": [
+     {
+      "SortNo": "10",
+      "PresentationValue": "22 mm",
+      "Feature": {
+       "Name": {
+        "Value": "Bredde",
+        "Language": "NO"
+       }
+      }
+     },
+     {
+      "SortNo": "9",
+      "PresentationValue": "80 mm",
+      "Feature": {
+       "Name": {
+        "Value": "Dybde",
+        "Language": "NO"
+       }
+      }
+     },
+     {
+      "SortNo": "8",
+      "PresentationValue": "2,3 mm",
+      "Feature": {
+       "Name": {
+        "Value": "Høyde",
+        "Language": "NO"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "SortNo": "8",
+    "FeatureGroup": {
+     "Name": {
+      "Value": "Datainnpakking",
+      "Language": "NO"
+     }
+    },
+    "Features": [
+     {
+      "SortNo": "-11",
+      "PresentationValue": "129,5 mm",
+      "Feature": {
+       "Name": {
+        "Value": "Pakkebredde",
+        "Language": "NO"
+       }
+      }
+     },
+     {
+      "SortNo": "-12",
+      "PresentationValue": "8,38 mm",
+      "Feature": {
+       "Name": {
+        "Value": "Pakkedybde",
+        "Language": "NO"
+       }
+      }
+     },
+     {
+      "SortNo": "-13",
+      "PresentationValue": "184,2 mm",
+      "Feature": {
+       "Name": {
+        "Value": "Pakkehøyde",
+        "Language": "NO"
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "CatalogObjectCloud": {
+   "ProductPage": {
+    "URL": "https://coc.icecat.biz/7ee7e5c4-4ac3-465d-80d2-679b7c5adfe6"
+   }
+  }
+ }
+}

@@ -122,6 +122,7 @@
     qout: false, pageSize: PAGE, // outlet only / window of the running search
     ocopies: [], ostate: new Map(), octl: null, ofrom: null, ocur: -1, orow: null, // the outlet panel
     fastOk: false,
+    infoOk: false, // the server has product details (/ui/api/info)
     sel: new Set(), // checked leaf categories (unified ids)
     cats: new Map(), // unified id -> English name (all leaves the server offers)
     groups: [], // [{ id, name, items: [{ id, name }] }]
@@ -151,6 +152,7 @@
     grp: store.get('grp') !== '0', serSel: new Map(), serOpen: new Set(), // sizes of one series folded into a row: the chosen size and the open series, by series key
     lq: null, // the running list search: { q, shop, cat, sort, pj, fast } (what the URL holds)
     saved: null, // the list kept in memory while a product is open: { id, y }
+    under: null, // what was open before the product details: { url, y, focus, shown, note }; it is only hidden
     pctl: null, // abort controller of the open product
     chk: new Map(), chkPaused: new Map(), chkQ: [], chkAuto: new Set(), chkJobs: new Set(), dispRows: [], chkCtl: null, // "Check other shops": per row id { sites: Map(site -> state) }, the queue of jobs, the running flag, its abort controller
   };
@@ -190,7 +192,7 @@
       ul.append(li);
     }
     renderHistBtn();
-    $('recent').hidden = S.recent.length === 0 || !$('results').hidden || !$('cands').hidden;
+    $('recent').hidden = S.recent.length === 0 || !$('results').hidden || !$('cands').hidden || !$('pinfo').hidden;
   }
   function remember(text) {
     S.recent = [text, ...S.recent.filter((s) => s !== text)].slice(0, RECENT_MAX);
@@ -218,6 +220,8 @@
   function clearProduct() {
     if (S.pctl) S.pctl.abort();
     S.pctl = null; S.rows = new Map(); S.pjRow = null; S.done = false; S.digits = '';
+    if (info.embedded()) info.close();
+    $('details').hidden = false;
     $('results').hidden = true; $('rows').replaceChildren(); $('prod-foot').textContent = ''; $('prod-recheck').hidden = true; S.pcheck = null;
   }
   // Everything goes: product, list, and the list kept in memory.
@@ -228,6 +232,7 @@
     resetChecks();
     S.saved = null; S.lq = null; S.qsort = ''; S.openV.clear(); S.serSel.clear(); S.serOpen.clear(); S.analysed = new Map(); S.qout = false; S.pageSize = PAGE;
     closeOutlet(false);
+    info.close(); S.under = null;
     clearProduct();
     $('cands').hidden = true;
     $('cands-list').replaceChildren(); $('cands-status').replaceChildren();
@@ -563,7 +568,9 @@
       markBest();
     }
     const best = [...S.rows.values()].some((r) => r.result && r.result.status === 'ok');
-    if (!best) note('No shop returned this product.', true);
+    if (!best) {
+      if (S.under) S.under.noShop = true; else showNoShop(digits);
+    }
     else { S.pcheck = { digits, ctl }; autoProduct(digits, ctl).catch(() => {}); }
   }
 
@@ -595,7 +602,7 @@
   }
 
   function candSig(g, an, open) {
-    return JSON.stringify([g.name, g.mpn, g.brand, g.price, g.before, g.shops.map((e) => [e.site, e.price, e.before, e.clearance, e.checked === true, e.mpn, e.variant === true]), chkSig(g), an && [an.specs, an.text, an.score], open, g.outlet, g.outletOnly, g.clearance]);
+    return JSON.stringify([g.name, g.mpn, g.brand, g.ean, g.price, g.before, g.shops.map((e) => [e.site, e.price, e.before, e.clearance, e.checked === true, e.mpn, e.variant === true]), chkSig(g), an && [an.specs, an.text, an.score], open, g.outlet, g.outletOnly, g.clearance]);
   }
   // "Resolution 2560×1440 +18.6": why the row got its value, with the same arithmetic value.js did.
   function breakdown(an, g) {
@@ -649,6 +656,13 @@
     row.append(chips);
     const chk = checkLine(g);
     if (chk) row.append(chk);
+    if (detailsSpec(g)) {
+      const d = el('button', 'dbtn', 'Details');
+      d.type = 'button'; d.tabIndex = -1;
+      d.title = 'What this product is: model, codes, pictures, specifications (i)';
+      d.setAttribute('aria-label', `Details for ${g.name || g.mpn} (i)`);
+      row.append(d);
+    }
     const price = el('span', 'price');
     price.append(el('span', 'now', money(g.price)));
     if (typeof g.before === 'number' && g.before > g.price) price.append(el('span', 'was', money(g.before)));
@@ -1344,7 +1358,7 @@
     say(`${rows.length} matches. Use the arrow keys and Enter to choose, L for more.`);
     autoCheck();
     // One shop, one hit, nothing more to show: go straight to the comparison.
-    if (S.sites.length === 1 && rows.length === 1 && !S.shopState.get(S.sites[0]).more) chooseGroup(rows[0].id);
+    if (S.sites.length === 1 && rows.length === 1 && !S.shopState.get(S.sites[0]).more && !S.under) chooseGroup(rows[0].id);
   }
 
   async function loadMore() {
@@ -1478,6 +1492,78 @@
     navPush(S.lq, spec);
     await showProduct(spec);
   }
+  // ---- product details ("What is this?", info.js): own address ?info=<code> or ?info=&brand=&model= ----
+  const info = ProductInfo.create({
+    root: $('pinfo'),
+    fetch: (params, signal) => S.ready.then(() => apiWait('/ui/api/info', params, signal)),
+    read: readNdjson,
+    say,
+    copy,
+    format: (code) => formatCode(code, S.ctype),
+    search: (text) => { q.value = text; search(); },
+    back: () => goBack(),
+  });
+  // What a result row can be looked up by: its code, else brand and model.
+  function detailsSpec(g) {
+    const code = String(g.ean || '').replace(/\D/g, '');
+    if (isCode(code)) return { code };
+    const brand = String(g.brand || ''); const model = String(g.mpn || '');
+    return ProductInfo.BRAND_OK.test(brand) && ProductInfo.MODEL_OK.test(model) ? { brand, model } : null;
+  }
+  const infoUrl = (spec) => `${location.pathname}?${new URLSearchParams(spec.code ? { info: spec.code } : { info: '', brand: spec.brand, model: spec.model })}`;
+  function parseInfo() {
+    const p = new URLSearchParams(location.search);
+    if (!p.has('info')) return null;
+    const code = (p.get('info') || '').replace(/[ -]/g, '');
+    if (isCode(code)) return { code };
+    const spec = detailsSpec({ brand: (p.get('brand') || '').trim(), mpn: (p.get('model') || '').trim() });
+    return spec || { bad: true };
+  }
+  const UNDER = ['results', 'cands', 'recent'];
+  // Puts the details over what is open. That view stays as it is, only hidden, so Back finds it unchanged.
+  function showDetails(spec) {
+    cancelChecks();
+    info.open(spec);
+  }
+  function openDetails(spec, from) {
+    if (!spec || info.isOpen()) return;
+    closeOutlet(false);
+    const n = $('note');
+    S.under = { url: here(), y: window.scrollY, focus: from || document.activeElement, shown: UNDER.filter((id) => !$(id).hidden), list: S.list, note: n.hidden ? null : { text: n.textContent, bad: n.classList.contains('bad') } };
+    for (const id of UNDER) $(id).hidden = true;
+    note(''); S.list = null;
+    try { history.pushState({ n: histN() + 1 }, '', infoUrl(spec)); } catch { /* no history: the page still works */ }
+    showDetails(spec);
+  }
+  function restoreUnder(u) {
+    info.close();
+    for (const id of u.shown) $(id).hidden = false;
+    S.list = u.list;
+    if (u.note) note(u.note.text, u.note.bad);
+    if (S.list === $('cands-list')) { renderCands(); renderStatus(); renderMore(); autoCheck(); }
+    if (u.noShop) showNoShop(S.digits);
+    window.scrollTo(0, u.y);
+    if (u.focus && u.focus.isConnected && u.focus.focus) u.focus.focus({ preventScroll: true });
+    say('Back');
+  }
+  function showNoShop(digits) {
+    note('No shop returned this product.', true);
+    // only where the server has the details, and only while this product is still the one on screen
+    S.ready.then(() => {
+      if (!S.infoOk || S.under || S.digits !== digits || $('results').hidden || info.isOpen()) return;
+      $('details').hidden = true;
+      info.open({ code: digits, embedded: true });
+    });
+  }
+  function detailsButton(from) {
+    if (!$('results').hidden) { if (S.digits && !info.isOpen()) openDetails({ code: S.digits }, from); return; }
+    const li = S.list === $('cands-list') ? curItem() : null;
+    const g = li && S.merger.view().find((r) => r.id === Number(li.dataset.id));
+    if (!g) return;
+    const spec = detailsSpec(g);
+    if (spec) openDetails(spec, li); else say('This product has no code or model to look it up with');
+  }
+
   // Back to the list (or the start page) the product was opened from.
   function goBack() {
     if (histN() > 0) { history.back(); return; }
@@ -1488,6 +1574,18 @@
   async function route() {
     const { lq, spec } = parseLoc();
     note('');
+    const details = parseInfo();
+    if (details) {
+      resetView();
+      if (details.bad) { note('That product link is not valid.', true); return undefined; }
+      $('recent').hidden = true;
+      return showDetails(details);
+    }
+    if (S.under) {
+      const u = S.under; S.under = null;
+      if (here() === u.url) return restoreUnder(u);
+    }
+    if (info.isOpen() && !info.embedded()) info.close();
     if (spec) {
       await S.ready;
       if (lq && !S.lq) { applySettings(lq); S.lq = lq; }
@@ -2168,6 +2266,7 @@
   $('help-btn').addEventListener('click', () => toggleHelp(true));
   $('help-close').addEventListener('click', () => toggleHelp(false));
   $('help').addEventListener('click', (e) => { if (e.target === $('help')) toggleHelp(false); });
+  $('details').addEventListener('click', () => detailsButton($('details')));
   $('copy-code').addEventListener('click', () => copyCode());
   $('copy-model').addEventListener('click', () => copyModel());
   $('recent-clear').addEventListener('click', () => { S.recent = []; store.set('recent', '[]'); renderRecent(); q.focus(); });
@@ -2189,6 +2288,11 @@
     const sub = e.target.closest('.subrow');
     if (sub) { S.serSel.set(li.dataset.lk, Number(sub.dataset.size)); chooseGroup(Number(sub.dataset.rid)); return; }
     if (e.target.closest('.ochip')) { openOutlet(Number(li.dataset.id), li); return; }
+    if (e.target.closest('.dbtn')) {
+      const g = S.merger && S.merger.view().find((r) => r.id === Number(li.dataset.id));
+      if (g) openDetails(detailsSpec(g), li);
+      return;
+    }
     const cb = e.target.closest('.chkbtn');
     if (cb) {
       const id = Number(li.dataset.id);
@@ -2244,7 +2348,7 @@
         if (q.value) { q.value = ''; S.histIdx = -1; } else if (!$('results').hidden || !$('cands').hidden || !$('note').hidden) resetView();
         return;
       }
-      if (!$('results').hidden && (!isTyping(t) || t.tagName === 'SELECT')) { e.preventDefault(); goBack(); return; }
+      if ((!$('results').hidden || (info.isOpen() && !info.embedded())) && (!isTyping(t) || t.tagName === 'SELECT')) { e.preventDefault(); goBack(); return; }
       if (!isTyping(t) || t.tagName === 'SELECT') { e.preventDefault(); focusBox(true); return; }
       return;
     }
@@ -2311,9 +2415,11 @@
       case 'v': if (S.list === $('cands-list')) { e.preventDefault(); toggleBreak(); } break;
       case 's': if (S.list === $('cands-list') && curItem()) { e.preventDefault(); checkCurrent(); } break;
       case 'u': if (S.list === $('cands-list') && curItem()) { e.preventDefault(); openOutlet(Number(curItem().dataset.id), curItem()); } break;
-      case 'Backspace': if (!$('results').hidden) { e.preventDefault(); goBack(); } break;
-      case 'e': copyCode(e); break;
-      case 'm': copyModel(e); break;
+      case 'Backspace': if (!$('results').hidden || (info.isOpen() && !info.embedded())) { e.preventDefault(); goBack(); } break;
+      case 'i': e.preventDefault(); detailsButton(); break;
+      // the open details have their own Copy buttons; the product behind them is not what is on screen
+      case 'e': if (!info.isOpen() || info.embedded()) copyCode(e); break;
+      case 'm': if (!info.isOpen() || info.embedded()) copyModel(e); break;
       default:
     }
   });
@@ -2340,6 +2446,7 @@
       $('appver').textContent = ver ? `v${ver.replace(/^v/i, '')}` : '';
       $('appver').hidden = !ver;
       $('admin-link').hidden = cfg.admin !== true;
+      S.infoOk = cfg.info === true;
       if (Array.isArray(cfg.categories) && cfg.categories.length) {
         S.groups = cfg.categories.map((g) => ({ id: String(g.id), name: String(g.name), name_no: String(g.name_no || ''), items: (Array.isArray(g.items) ? g.items : []).map((c) => ({ id: String(c.id), name: String(c.name), name_no: String(c.name_no || '') })) }));
         for (const g of S.groups) for (const c of g.items) S.cats.set(c.id, c.name);
@@ -2365,6 +2472,7 @@
   S.ready.then(() => {
     S.vm = PriceValue.valueMode(hintIds(), []); updateSortUi();
     const { lq, spec } = parseLoc();
+    if (parseInfo()) { route(); return; }
     if (spec) { if (lq) { applySettings(lq); S.lq = lq; } showProduct(spec); } else if (lq) { applySettings(lq); search({ push: false }); }
   });
 })();

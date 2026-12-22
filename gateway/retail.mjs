@@ -869,6 +869,21 @@ export function searchResult(site, raw, offset = 0, brands = null) {
   return { site, status: 'ok', items, more, ...(bf && bf.length ? { brands: bf } : {}), ...(s.brandBy === 'name' ? { brandBy: 'name' } : {}) };
 }
 
+// ---- product info view (info.mjs) ----
+
+// One shop asked about one code, with the specs and the description.
+export function infoParams(site, ean, opts, fast) {
+  return { ...compareParams({ ean, sites: [site], mode: 'normal', prisjakt: false, fast }, opts), need: 'full' };
+}
+
+// Raw run of one shop -> { status, product? (the whole normalised product), retry_in_s? }.
+export function infoResult(site, raw) {
+  const s = raw && raw.sites ? raw.sites[site] : null;
+  if (!s || s.status !== 'ok') return { status: s && UI_STATUSES.has(s.status) ? s.status : 'error', ...pauseFields(s) };
+  const p = s.detail ? normalizeDetail(site, s.detail) : null;
+  return p ? { status: 'ok', product: { ...p, url: shopUrl(site, p.url) } } : { status: 'not_found' };
+}
+
 // ---- tool handlers ----
 
 // One browser run for validated params -> { raw, rawTextChars } | { error, rawTextChars }.

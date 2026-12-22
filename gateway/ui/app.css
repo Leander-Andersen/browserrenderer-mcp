@@ -449,3 +449,57 @@ body { padding-bottom: 28px; }
 .adv-grid input[type="text"] { width: 100%; font-size: 16px; }
 .line #adv-btn { border-left: 0; white-space: nowrap; }
 @media (max-width: 720px) { .line #adv-btn { flex: 1 1 0; border-left: 2px solid var(--line); border-top: 0; } }
+
+/* product details ("What is this?") */
+.cand .dbtn { grid-column: 1; justify-self: start; min-height: 30px; padding: 0 10px; background: var(--field); border: 2px solid var(--line); font: 800 13px var(--font); }
+.cand .dbtn:hover { background: var(--head); }
+.pinfo-noshop { margin: 0 0 14px; padding-top: 12px; border-top: 3px solid var(--line); font-weight: 700; }
+.pinfo { scroll-margin-top: 8px; }
+.pinfo-top { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); grid-template-areas: "pics id"; gap: 16px; align-items: start; }
+.pinfo-top:has(> .pinfo-pics[hidden]) { grid-template-areas: "id id"; }
+.pinfo-pics { grid-area: pics; }
+.pinfo-id { grid-area: id; }
+.pinfo-pics, .pinfo-id { min-width: 0; }
+.pinfo-fig { margin: 0; }
+.pinfo-big { display: block; width: 100%; height: 340px; object-fit: contain; background: #fff; border: 2px solid var(--line); padding: 8px; }
+.pinfo-thumbs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.pinfo-thumb { width: 60px; height: 60px; min-height: 0; padding: 2px; background: #fff; border: 2px solid var(--line); }
+.pinfo-thumb img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.pinfo-thumb[aria-pressed="true"] { border-width: 5px; padding: 0; }
+.pinfo-name { font-size: 22px; line-height: 1.25; text-transform: none; letter-spacing: 0; overflow-wrap: anywhere; }
+.pinfo-name:focus-visible { outline-offset: 4px; }
+.pinfo-from { font-size: 12px; font-weight: 600; color: var(--muted); }
+p.pinfo-from { margin: 4px 0 0; }
+.pinfo-facts { margin: 12px 0 0; border: 2px solid var(--line); background: var(--field); }
+.pinfo-facts dt { padding: 8px 12px 0; }
+.pinfo-facts dd { margin: 0; padding: 2px 12px 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; border-bottom: 1px solid var(--line-soft); }
+.pinfo-facts dd:last-child { border-bottom: 0; }
+.pinfo-val { font-weight: 700; overflow-wrap: anywhere; min-width: 0; user-select: text; }
+.pinfo-val.mono { font: 800 18px var(--mono); font-variant-numeric: tabular-nums; }
+.pinfo-codes { list-style: none; margin: 0; padding: 0; width: 100%; }
+.pinfo-codes li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 2px 0; }
+.pinfo-act { margin-top: 12px; }
+.pinfo-act button { max-width: 100%; overflow-wrap: anywhere; }
+.pinfo-sec { margin-top: 22px; }
+h3.pinfo-h { font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; margin: 0 0 8px; padding-bottom: 4px; border-bottom: 2px solid var(--line); }
+h3.pinfo-h .pinfo-from { text-transform: none; letter-spacing: 0; }
+.pinfo-desc { margin: 0; max-width: 70ch; overflow-wrap: anywhere; }
+.pinfo-block { margin-top: 10px; }
+.pinfo-table { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 10px; font-size: 14px; background: var(--field); }
+.pinfo-table caption { text-align: left; font-weight: 800; padding: 4px 0; }
+.pinfo-table th, .pinfo-table td { border: 1px solid var(--line-soft); padding: 5px 8px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.pinfo-table th { width: 42%; font-weight: 600; background: var(--head); }
+.catpanel.pinfo-block .pinfo-table { margin: 0 12px 12px; width: calc(100% - 24px); }
+.pinfo-sources { list-style: none; margin: 0; padding: 0; font-weight: 600; font-size: 14px; }
+.pinfo-sources li { padding: 4px 0; border-bottom: 1px solid var(--line-soft); }
+.pinfo-attr { margin: 14px 0 0; font-size: 12px; font-weight: 600; }
+.pinfo-ph { background: repeating-linear-gradient(135deg, var(--hatch) 0 6px, transparent 6px 12px); border: 2px dashed var(--line-soft); }
+.pinfo-ph.skelbox { height: 340px; }
+.pinfo-ph.skelline { height: 20px; margin: 10px 12px; }
+@media (max-width: 720px) {
+  .pinfo-top, .pinfo-top:has(> .pinfo-pics[hidden]) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "id" "pics"; }
+  .pinfo-top:has(> .pinfo-pics[hidden]) { grid-template-areas: "id"; }
+  .pinfo-big, .pinfo-ph.skelbox { height: 260px; }
+  .pinfo-table th { width: 50%; hyphens: auto; }
+  .cand .dbtn { min-height: 36px; }
+}
