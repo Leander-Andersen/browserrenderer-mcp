@@ -1,12 +1,18 @@
-// Product info view ("What is this?"). Loaded before app.js; app.js opens it.
+// Product info view: what a product is. Loaded before app.js; app.js opens it.
 //   ProductInfo.merge(lines, code)  what the sources said, one field at a time (pure)
-//   ProductInfo.create(deps)        the view: open({ code?, brand?, model?, embedded? }), close()
+//   ProductInfo.create(deps)        the view: open({ code?, brand?, model?, embedded?, from?, fresh?, lookup? }), close()
+// With lookup (a scanned or typed code) the view also holds the prices: lookup = { mount(node), line(o), end({ failed, known }),
+// unmount() }. The view reads the stream and hands every line on; what the price part shows is up to app.js.
 // Everything shown comes from outside: textContent only, and pictures only from the gateway's own media address.
 (function (root) {
   'use strict';
 
-  const ORDER = ['icecat', 'shop:elkjop', 'shop:komplett', 'shop:proshop', 'shop:power'];
-  const LABELS = { icecat: 'Icecat', 'shop:elkjop': 'Elkjøp', 'shop:komplett': 'Komplett', 'shop:proshop': 'Proshop', 'shop:power': 'Power' };
+  const SHOP_IDS = ['shop:elkjop', 'shop:komplett', 'shop:proshop', 'shop:power'];
+  const ORDER = ['icecat', 'openfacts', ...SHOP_IDS, 'kassalapp', 'upcitemdb'];
+  const LABELS = { icecat: 'Icecat', openfacts: 'Open Facts', 'shop:elkjop': 'Elkjøp', 'shop:komplett': 'Komplett', 'shop:proshop': 'Proshop', 'shop:power': 'Power', kassalapp: 'Kassalapp', upcitemdb: 'UPCitemdb' };
+  const EATEN = new Set(['food', 'beauty', 'petfood']); // no model number and no manual to look for
+  const OLD_MS = 5 * 60000; // an answer older than this says when it was checked
+  const QUIET_MS = 200; // an answer that comes at once must not blink through placeholders
   const isShop = (id) => id.startsWith('shop:');
   const rank = (id) => { const i = ORDER.indexOf(id); return i < 0 ? ORDER.length : i; };
   const g14 = (c) => String(c).replace(/\D/g, '').padStart(14, '0');
@@ -30,7 +36,17 @@
     }
   }
 
-  // Lines in the order they arrived -> everything the view shows. Order of preference: Icecat, the shops, then the fallbacks.
+  // How long ago an ISO time was, or '' when it is recent.
+  function ago(at, now) {
+    const ms = now - Date.parse(at);
+    if (!(ms > OLD_MS)) return '';
+    const min = Math.floor(ms / 60000);
+    if (min < 60) return `${min} min ago`;
+    if (min < 2880) return `${Math.floor(min / 60)} h ago`;
+    return `${Math.floor(min / 1440)} days ago`;
+  }
+
+  // Lines in the order they arrived -> everything the view shows. Order of preference: ORDER.
   function merge(lines, code) {
     const ok = lines.filter((l) => l.status === 'ok' && l.info).map((l, i) => ({ l, i }))
       .sort((a, b) => rank(a.l.source) - rank(b.l.source) || a.i - b.i).map((x) => x.l);
@@ -117,6 +133,7 @@
       box.replaceChildren();
       box.hidden = false;
       box.classList.toggle('embedded', !!spec.embedded);
+      box.classList.toggle('lookup', !!spec.lookup);
       const parts = {};
       const add = (parent, name, cls, tag = 'div') => { parts[name] = el(tag, cls); parent.append(parts[name]); return parts[name]; };
       if (!spec.embedded) {
@@ -134,12 +151,18 @@
       id.append(h);
       parts.name = h;
       add(id, 'from', 'pinfo-from', 'p');
-      add(id, 'facts', 'pinfo-facts', 'dl');
-      add(id, 'act', 'pinfo-act');
+      if (spec.lookup) add(id, 'byline', 'pinfo-byline', 'p'); // the facts come after the prices
+      else { add(id, 'facts', 'pinfo-facts', 'dl'); add(id, 'act', 'pinfo-act'); }
       top.append(id);
       add(top, 'pics', 'pinfo-pics'); // after the name in the document; to its left on a wide screen
       box.append(top);
       add(box, 'state', 'foot', 'p');
+      add(box, 'age', 'pinfo-age', 'p');
+      if (spec.lookup) {
+        spec.lookup.mount(add(box, 'price', 'pinfo-price'));
+        add(box, 'facts', 'pinfo-facts', 'dl');
+        add(box, 'act', 'pinfo-act');
+      }
       add(box, 'desc', 'pinfo-sec');
       add(box, 'specs', 'pinfo-sec');
       add(box, 'docs', 'pinfo-sec');
@@ -148,11 +171,14 @@
       return parts;
     }
 
+    // Only places that were asked: their lines, and while the answer runs those the plan says are asked next.
     const lineList = () => {
       const got = new Map(cur.lines.map((l) => [l.source, l]));
-      for (const id of cur.expect) if (!got.has(id)) got.set(id, { source: id, label: LABELS[id], status: cur.done ? 'error' : 'wait' });
+      if (!cur.done) for (const id of cur.expect) if (!got.has(id)) got.set(id, { source: id, label: LABELS[id] || id, status: cur.failed ? 'error' : 'wait' });
       return [...got.values()].sort((a, b) => rank(a.source) - rank(b.source));
     };
+    const kind = () => (cur.plan && cur.plan.kind) || (cur.lines.find((l) => l.source === 'openfacts' && l.status === 'ok') || {}).kind || '';
+    const eaten = () => EATEN.has(kind());
 
     function renderPics(m) {
       const imgs = m.images.filter((x) => x.url.startsWith('/ui/api/media?') && !cur.bad.has(x.url));
@@ -188,13 +214,19 @@
 
     function renderIdentity(m) {
       const s = cur.spec;
-      const model = (m.mpn && m.mpn.value) || s.model || '';
+      const model = eaten() ? '' : (m.mpn && m.mpn.value) || s.model || '';
       const brand = (m.brand && m.brand.value) || s.brand || '';
       const busy = !cur.done && !cur.failed;
       const title = (m.name && m.name.value) || (busy ? 'Looking it up' : [s.brand, s.model].filter(Boolean).join(' ') || deps.format(s.code).text);
       if (cur.parts.name.textContent !== title) cur.parts.name.textContent = title;
       part('from', m.name ? m.name.source : '', (node) => { if (m.name) node.textContent = `Name from ${m.name.source}`; });
-      part('facts', [m.brand, m.mpn, m.category, m.codes, busy && !m.known], (node) => {
+      if (s.lookup) {
+        const line = [brand, model && `Model ${model}`].filter(Boolean).join(' · ');
+        part('byline', line, (node) => { if (line) node.textContent = line; });
+      }
+      // a code that no shop table shows gets its barcode here
+      const bars = s.lookup && s.code && cur.done && !(cur.plan && cur.plan.prices === 'shops' && m.known) ? deps.format(s.code) : null;
+      part('facts', [m.brand, m.mpn, m.category, m.codes, busy && !m.known, eaten(), bars], (node) => {
         const row = (name, ...kids) => { const dt = el('dt', 'cap', name); const dd = el('dd'); dd.append(...kids); node.append(dt, dd); };
         const from = (t) => el('span', 'pinfo-from', t);
         const copy = (text, what, key) => {
@@ -216,11 +248,16 @@
           }
           row(m.codes.length > 1 ? 'Codes' : 'Code', ul);
         }
+        if (bars && root.Barcode) {
+          const svg = el('div', 'barcode');
+          root.Barcode.render(svg, bars.text, bars.label);
+          if (svg.childNodes.length) row('Barcode', svg);
+        }
         if (busy && !m.known) node.append(el('div', 'pinfo-ph skelline'), el('div', 'pinfo-ph skelline'));
       });
-      // "no shop had it" is only known once every shop has answered
-      const shopsIn = cur.done || lineList().every((l) => !isShop(l.source) || l.status !== 'wait');
-      const show = !!model && !m.hadShop && shopsIn;
+      // "no shop had it" is only known at the end, and only worth saying where shops sell such things
+      const elsewhere = s.lookup && cur.plan && cur.plan.prices !== 'shops';
+      const show = !!model && !m.hadShop && cur.done && !elsewhere;
       part('act', [show, brand, model], (node) => {
         if (!show) return;
         const b = button('secondary', `Search shops for ${model}`, () => deps.search(searchText(brand, model)));
@@ -264,7 +301,9 @@
             continue;
           }
           const d = el('details', 'catpanel pinfo-block');
-          if (cur.open.has(block.id) || (m.blocks.length === 1 && !cur.shut.has(block.id))) d.open = true;
+          // the ingredients of food are the details: the first list is open unless it is a shop's
+          const lead = m.blocks.length === 1 || (eaten() && block === m.blocks[0]);
+          if (cur.open.has(block.id) || (lead && !cur.shut.has(block.id))) d.open = true;
           const sum = el('summary', '', `${block.label} specifications (${block.count})`);
           sum.dataset.key = block.id;
           sum.addEventListener('click', () => {
@@ -277,15 +316,27 @@
     }
 
     function renderDocs(m) {
-      const about = { brand: (m.brand && m.brand.value) || cur.spec.brand || '', model: (m.mpn && m.mpn.value) || cur.spec.model || '' };
+      // without a brand and a model there is nothing to search the web for a manual with
+      const about = eaten() ? { brand: '', model: '' } : { brand: (m.brand && m.brand.value) || cur.spec.brand || '', model: (m.mpn && m.mpn.value) || cur.spec.model || '' };
       // "No manual found" only once every source has answered.
-      const food = cur.lines.some((l) => l.source === 'openfoodfacts' && l.status === 'ok'); // food has no manual to look for
-      const show = Boolean(root.ProductDocs) && ((cur.done && !food) || m.docs.length > 0);
+      const show = Boolean(root.ProductDocs) && ((cur.done && !eaten() && (m.known || !cur.spec.code)) || m.docs.length > 0);
       part('docs', [m.docs, about, show, cur.done], (node) => {
         const made = show ? root.ProductDocs.render(m.docs, { ...about, done: cur.done }) : null;
         if (!made) return;
         if (!made.querySelector('h2, h3, h4')) node.append(heading('Documents'));
         node.append(made);
+      });
+    }
+
+    function renderAge() {
+      const times = cur.lines.map((l) => l.at).filter((t) => t && !Number.isNaN(Date.parse(t))).sort((a, b) => Date.parse(a) - Date.parse(b));
+      const text = cur.done && times.length ? ago(times[0], Date.now()) : '';
+      part('age', text, (node) => {
+        if (!text) return;
+        const b = button('secondary', 'Refresh', () => open({ ...cur.spec, fresh: true }));
+        b.dataset.key = 'refresh';
+        b.title = 'Ask the sources again instead of using saved answers';
+        node.append(el('span', '', `Checked ${text}`), b);
       });
     }
 
@@ -295,14 +346,21 @@
       let state = '';
       if (cur.failed) state = cur.failed;
       else if (!cur.done) state = waiting ? `Asking: ${lines.length - waiting} of ${lines.length} sources have answered` : 'Asking more sources';
-      else if (!m.known) {
+      else if (!(cur.known ?? m.known)) {
         const sure = lines.every((l) => l.status === 'not_found');
-        state = sure ? 'No source knows this product. Check the code for a typo, or search the shops by name.' : 'No source could say what this is. See each source below.';
+        if (!sure) state = 'No source could say what this is. See each source below.';
+        else state = cur.spec.code ? 'Nobody knows this code. Check it for a typo.' : 'No source knows this product. Check the code for a typo, or search the shops by name.';
       }
-      part('state', [state, cur.failed], (node) => {
+      const lost = cur.done && !cur.failed && !(cur.known ?? m.known) && !!cur.spec.code;
+      part('state', [state, cur.failed, lost], (node) => {
         if (!state) return;
         node.append(state);
         if (cur.failed) node.append(' ', button('secondary', 'Try again', () => open(cur.spec)));
+        if (lost) { // the last places to look
+          const code = cur.spec.code;
+          node.append(' ', link(`https://www.gs1.org/services/verified-by-gs1/results?gtin=${g14(code)}`, 'Look it up at GS1'),
+            ' · ', link(`https://duckduckgo.com/?q=${encodeURIComponent(code)}`, 'Search the web for the code'));
+        }
       });
       part('sources', [lines.map((l) => [l.source, l.status, l.retry_in_s]), m.links], (node) => {
         if (!lines.length) return;
@@ -329,6 +387,7 @@
       renderDescription(m);
       renderSpecs(m);
       renderDocs(m);
+      renderAge();
       renderSources(m);
       part('attr', m.attribution, (node) => { if (m.attribution) node.textContent = `Icecat data: ${m.attribution}`; });
       box.setAttribute('aria-busy', String(!cur.done && !cur.failed));
@@ -336,9 +395,29 @@
 
     function summary() {
       const m = merge(cur.lines, cur.spec.code || '');
-      if (!m.known) return 'No source could say what this is';
+      if (!m.known) return cur.spec.code ? 'Nobody knows this code' : 'No source could say what this is';
       const who = cur.lines.filter((l) => l.status === 'ok').map((l) => l.label);
       return `${m.name ? m.name.value : 'Product found'}. Found at ${who.join(', ')}`;
+    }
+
+    // The search form stays above the product: start at the product, unless the user has scrolled since.
+    function toTop(me) {
+      if (me.spec.embedded || me.settled || (me.y !== null && Math.abs(window.scrollY - me.y) > 2)) return;
+      box.scrollIntoView();
+      me.y = window.scrollY;
+    }
+
+    function take(me, o) {
+      if (o.done) { me.done = true; if (typeof o.known === 'boolean') me.known = o.known; }
+      else if (o.plan && typeof o.plan === 'object') {
+        me.plan = o.plan;
+        for (const x of Array.isArray(o.plan.ask) ? o.plan.ask : []) {
+          const ids = x === 'shops' ? SHOP_IDS : [SHOP_IDS.includes(`shop:${x}`) ? `shop:${x}` : String(x)];
+          for (const id of ids) if (!me.expect.includes(id)) me.expect.push(id);
+        }
+      } else if (o.source) me.lines = [...me.lines.filter((l) => l.source !== o.source), o];
+      else return;
+      if (me.spec.lookup) me.spec.lookup.line(o);
     }
 
     async function load(me) {
@@ -348,6 +427,9 @@
       if (s.brand && BRAND_OK.test(s.brand)) params.brand = s.brand;
       if (s.model && MODEL_OK.test(s.model)) params.model = s.model;
       if (s.embedded) params.sites = ''; // the shops were just asked
+      if (s.from) params.from = s.from;
+      if (s.fresh) params.fresh = '1';
+      s.fresh = false; // Refresh asks again once, not on every later rerun
       try {
         const res = await deps.fetch(params, me.ctl.signal);
         if (!res.ok) {
@@ -356,9 +438,9 @@
         }
         await deps.read(res, (o) => {
           if (cur !== me) return;
-          if (o.done) me.done = true;
-          else if (o.source) me.lines = [...me.lines.filter((l) => l.source !== o.source), o];
+          take(me, o);
           render();
+          if (merge(me.lines, s.code || '').name) { toTop(me); me.settled = true; }
         });
         if (cur !== me) return;
         if (!me.done) me.failed = 'The answer was cut off.';
@@ -366,30 +448,38 @@
         if (cur !== me || me.ctl.signal.aborted) return;
         me.failed = e && e.message ? e.message : 'The lookup failed.';
       }
+      box.classList.remove('quiet');
       render();
+      toTop(me);
       deps.say(me.failed || summary());
+      if (s.lookup) s.lookup.end({ failed: !!me.failed, known: me.known ?? merge(me.lines, s.code || '').known });
     }
 
     function open(spec) {
       close();
-      const expect = spec.code && !spec.embedded ? ORDER : ['icecat'];
-      cur = { spec, expect, lines: [], done: false, failed: '', ctl: new AbortController(), sigs: {}, bad: new Set(), pic: '', open: new Set(), shut: new Set() };
+      // what the server asks first; the plan lines add the rest
+      const expect = spec.code && !spec.from ? ['icecat', 'openfacts'] : ['icecat'];
+      cur = { spec, expect, plan: null, known: undefined, lines: [], done: false, failed: '', y: null, settled: false, ctl: new AbortController(), sigs: {}, bad: new Set(), pic: '', open: new Set(), shut: new Set() };
+      box.classList.add('quiet');
+      const me = cur;
+      setTimeout(() => { if (cur === me) box.classList.remove('quiet'); }, QUIET_MS);
       cur.parts = frame(spec);
       render();
       // the search form and the filter panels stay above: start at the details
-      if (!spec.embedded) { box.scrollIntoView(); cur.parts.name.focus({ preventScroll: true }); }
+      if (!spec.embedded) { toTop(cur); cur.parts.name.focus({ preventScroll: true }); }
       deps.say('Looking up the product');
       load(cur);
     }
     function close() {
       if (cur) cur.ctl.abort();
+      if (cur && cur.spec.lookup) cur.spec.lookup.unmount(); // before the box is emptied: the price part may be borrowed
       cur = null;
       box.hidden = true;
       box.replaceChildren();
     }
 
-    return { open, close, isOpen: () => !!cur, embedded: () => !!(cur && cur.spec.embedded) };
+    return { open, close, render, isOpen: () => !!cur, embedded: () => !!(cur && cur.spec.embedded), lookup: () => !!(cur && cur.spec.lookup) };
   }
 
-  root.ProductInfo = { create, merge, stateText, searchText, BRAND_OK, MODEL_OK };
+  root.ProductInfo = { create, merge, stateText, searchText, ago, BRAND_OK, MODEL_OK };
 }(typeof window !== 'undefined' ? window : globalThis));

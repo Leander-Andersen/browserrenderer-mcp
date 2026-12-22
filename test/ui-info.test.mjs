@@ -1,5 +1,6 @@
 // The product details view in a real browser (needs playwright-core and a Chromium; skipped without), and its merge
-// rules, which run without one.
+// rules, which run without one. /ui/api/info is stood in by the protocol in the header of gateway/info.mjs; the shop
+// comparison and the search are the real routes over the shop mock.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -8,7 +9,6 @@ import vm from 'node:vm';
 import { once } from 'node:events';
 import { createRequire } from 'node:module';
 import { createUi } from '../gateway/ui.mjs';
-import { createInfo } from '../gateway/info.mjs';
 import { checkMock, CATALOGUE } from './helpers/check-mock.mjs';
 
 let chromium = null;
@@ -66,24 +66,38 @@ const ICE = {
   link: 'https://coc.icecat.biz/x', attribution: 'Database Right data-sheet 2026 Icecat. All rights reserved.',
 };
 
+// What the server sends for one request: Icecat, then (for a code, unless sites is empty) the shops that have it.
+function infoLines(params, answer) {
+  const code = params.get('code') || '';
+  const g14 = code ? code.padStart(14, '0') : '';
+  const r = answer({ g14, model: params.get('model') || '' });
+  const info = r.info && { ...r.info, images: r.info.images.map((_, i) => `/ui/api/media?id=${i}`), docs: r.info.docs.map((d, i) => ({ ...d, url: `/ui/api/media?id=d${i}` })) };
+  const lines = [{ source: 'icecat', label: 'Icecat', status: r.status, ...(info ? { info } : {}) }];
+  const sold = code === A.ean && params.get('sites') !== '';
+  if (sold) {
+    lines.push({ plan: { kind: 'electronics', prices: 'shops', ask: ['shop:komplett', 'shop:proshop'] } });
+    const product = (site) => ({ name: A.name, brand: A.brand, mpn: 'NA352/00', ean: A.ean, price: 990, url: `https://www.${site}.no/p/1` });
+    for (const [site, label] of [['komplett', 'Komplett'], ['proshop', 'Proshop']]) {
+      const specGroups = site === 'komplett' ? [{ name: 'Specifications', rows: [['Volume', '9 l'], ['Colour', 'Black']] }] : [];
+      lines.push({ source: `shop:${site}`, label, status: 'ok', info: { name: A.name, gtins: [A.ean], specGroups, images: [], docs: [] }, offer: { site, status: 'ok', product: product(site) } });
+    }
+  }
+  return [...lines, { done: true, known: sold || r.status === 'ok' }];
+}
+
 // icecat: (q) => answer
 async function withPage(fn, opts = {}) {
   const up = checkMock({ lag: opts.lag || 0 });
-  const call = up.call.bind(up);
-  up.call = async (slot, name, args) => { // Komplett product pages get a spec table
-    const r = await call(slot, name, args);
-    r.content[0].text = r.content[0].text.replace('"md":{}', '"md":{"specs":[["Volume","9 l"],["Colour","Black"]]}');
-    return r;
-  };
-  const registered = [];
   const media = {
-    register: (x) => { if (x.kind === 'doc') return `/ui/api/media?id=d${registered.length}`; registered.push(x.url); return `/ui/api/media?id=${registered.indexOf(x.url)}`; },
     handle: async (params, ctx) => { ctx.res.writeHead(200, { 'content-type': 'image/svg+xml' }); ctx.res.end(PIC(Number(params.get('id')))); },
   };
-  const asked = [];
   const answer = opts.icecat || ((q) => (q.g14 === A.ean.padStart(14, '0') || q.g14 === UNKNOWN.padStart(14, '0') || q.model ? { status: 'ok', info: q.g14 === UNKNOWN.padStart(14, '0') ? { ...ICE, name: 'Widget 2000', brand: 'Acme', mpn: 'WD-2000', gtins: [UNKNOWN] } : ICE } : { status: 'not_found' }));
-  const icecat = { id: 'icecat', label: 'Icecat', lookup: async (q) => { asked.push(q); return answer(q); } };
-  const info = createInfo({ media, meter: { run: (id, f) => f() }, icecat });
+  const info = {
+    handle(params, ctx) {
+      ctx.res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+      ctx.res.end(infoLines(params, answer).map((l) => `${JSON.stringify(l)}\n`).join(''));
+    },
+  };
   const ui = createUi({ ui: { enabled: true, authOff: true }, upstream: up, log: () => {}, info, media });
   const urls = [];
   const srv = http.createServer((req, res) => {
@@ -103,7 +117,7 @@ async function withPage(fn, opts = {}) {
     page.on('pageerror', (e) => errors.push(String(e)));
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
     await page.goto(base + (opts.path || ''));
-    await fn(page, { up, asked, urls, base });
+    await fn(page, { up, urls, base });
     assert.deepEqual(errors, [], 'no page errors or console errors');
   } finally { await browser.close(); srv.closeAllConnections(); srv.close(); }
 }
@@ -127,6 +141,7 @@ test('details from a result row: everything with its source, Back returns to the
     await page.click(`${rowA} .dbtn`);
     await loaded(page);
     assert.equal(new URL(page.url()).search, `?info=${A.ean}`);
+    assert.equal(h.urls.find((u) => u.startsWith('/ui/api/info')), `/ui/api/info?code=${A.ean}&from=shops`);
     assert.equal(await shown(page, 'cands'), false);
     assert.equal(await page.evaluate(() => document.activeElement.id), 'pinfo-h');
     assert.match(await text(page, '#pinfo-h'), /3000 series/);
@@ -167,7 +182,9 @@ test('details from a result row: everything with its source, Back returns to the
 
 test('details from the product view; reload of ?info= works and Back still leads home to the product', { skip }, async () => {
   await withPage(async (page) => {
-    await search(page, A.ean);
+    await search(page, 'airfryer');
+    await settled(page);
+    await page.click(`${rowA} .name`); // a product from the list: the shop comparison first, with the Details button
     await page.waitForFunction(() => /Cheapest/.test(document.querySelector('#rows').textContent));
     await page.click('#details');
     await loaded(page);
@@ -178,7 +195,7 @@ test('details from the product view; reload of ?info= works and Back still leads
     assert.equal(await shown(page, 'recent'), false);
     await page.goBack();
     await page.waitForFunction(() => !document.querySelector('#results').hidden && document.querySelector('#pinfo').hidden);
-    assert.equal(new URL(page.url()).search, `?q=${A.ean}`);
+    assert.equal(new URL(page.url()).search + new URL(page.url()).hash, `?q=airfryer#/p/${A.ean}`);
     await page.waitForSelector('#rows > li[data-state="ok"]');
     await page.keyboard.press('i');
     await loaded(page);
@@ -189,7 +206,6 @@ test('details from the product view; reload of ?info= works and Back still leads
 
 test('a code no shop has: the details open by themselves under the product, and offer a search by model', { skip }, async () => {
   await withPage(async (page, h) => {
-    await search(page, UNKNOWN);
     await page.waitForSelector('#pinfo.embedded[aria-busy="false"]');
     assert.equal(await text(page, '#note'), 'No shop returned this product.');
     assert.match(await text(page, '.pinfo-noshop'), new RegExp(`No shop had the code ${UNKNOWN}`));
@@ -204,7 +220,7 @@ test('a code no shop has: the details open by themselves under the product, and 
     await page.waitForFunction(() => /q=Acme/.test(location.search));
     await page.goBack();
     await page.waitForSelector('#pinfo.embedded[aria-busy="false"]');
-  });
+  }, { path: `#/p/${UNKNOWN}` }); // a product link: a typed code goes to the lookup view instead
 });
 
 test('nobody knows it, or a source fails: said plainly; a row without a code is looked up by brand and model', { skip }, async () => {

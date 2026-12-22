@@ -140,7 +140,7 @@ function productInfo(data, products, g14) {
     .filter((n) => typeof n.amount === 'number' && Number.isFinite(n.amount))
     .map((n) => [text(n.display_name, 120), `${n.amount} ${text(n.unit, 20)}`.trim()])
     .filter((x) => x[0]);
-  const ingredients = first((p) => plainText(p.ingredients ?? '', 2000));
+  const ingredients = first((p) => plainText(p.ingredients ?? '', 4000));
   const groups = [
     { name: 'Ingredients', rows: ingredients ? [['Ingredients', ingredients]] : [] },
     { name: 'Allergens', rows: [['Contains', having('YES')], ['May contain', having('CAN_CONTAIN_TRACES')]].filter((x) => x[1]) },

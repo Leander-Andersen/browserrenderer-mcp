@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="referrer" content="no-referrer">
-<title>Price compare</title>
+<title>Look up</title>
 <link rel="icon" type="image/svg+xml" href="/ui/icon.svg">
 <script src="/ui/theme.js"></script>
 <link rel="stylesheet" href="/ui/app.css">
@@ -25,12 +25,16 @@
 <body>
 <main class="wrap">
   <header class="top">
-    <h1>Price compare</h1>
+    <h1>Look up</h1>
     <span class="top-links"><span id="theme-ctl" class="theme" role="group" aria-label="Colour theme"></span>
     <button type="button" id="help-btn" class="link-btn" aria-haspopup="dialog" aria-controls="help" title="Keyboard shortcuts (?)">Shortcuts <kbd>?</kbd></button></span>
   </header>
 
   <form id="search" role="search" autocomplete="off">
+    <div id="kind" class="seg kind" role="radiogroup" aria-label="Search words in" title="What typed words are searched in (Alt+G)" hidden>
+      <button type="button" role="radio" aria-checked="true" tabindex="0" data-kind="el">Electronics</button>
+      <button type="button" role="radio" aria-checked="false" tabindex="-1" data-kind="food">Groceries</button>
+    </div>
     <div class="field wide" id="qbox">
       <label class="cap" for="q">Search</label>
       <div class="line">
@@ -154,6 +158,15 @@
     </div>
   </section>
 
+  <section id="groc" class="groc" aria-labelledby="groc-h" hidden>
+    <div class="sec-head"><h2 id="groc-h">Groceries</h2></div>
+    <ul id="groc-list" class="list" aria-label="Groceries"></ul>
+    <div class="more-line">
+      <button type="button" id="groc-more" class="secondary" title="Load more matches (l)" hidden>Load more</button>
+      <p id="groc-foot" class="foot"></p>
+    </div>
+  </section>
+
   <section id="results" class="results" aria-labelledby="prod-name" hidden>
     <div class="backbar"><button type="button" id="back" class="link-btn" title="Back to the results (Esc, Backspace or Alt+Left)">&larr; Back to results <kbd>Esc</kbd></button></div>
     <div class="info">
@@ -239,6 +252,7 @@
       <dt><kbd>Alt</kbd>+<kbd>S</kbd></dt><dd>Cycle the sort: best match, price, discount, value (also remembered for the next search). Every sort also has a button in the Sort bar right above the results, and the Price and Discount headings of a product sort its shops</dd>
       <dt><kbd>Alt</kbd>+<kbd>T</kbd></dt><dd>Cycle the code type</dd>
       <dt><kbd>Alt</kbd>+<kbd>P</kbd></dt><dd>Prisjakt on or off</dd>
+      <dt><kbd>Alt</kbd>+<kbd>G</kbd></dt><dd>Search words in electronics or groceries (the switch above the search box; arrow keys on it do the same). A product code shows what it is and then its prices, whichever is chosen</dd>
       <dt><kbd>Alt</kbd>+<kbd>E</kbd></dt><dd>Fast Elkjøp on or off (when the server allows it; on until you turn it off)</dd>
       <dt><kbd>Alt</kbd>+<kbd>O</kbd></dt><dd>Outlet only on or off: used and demo units instead of new products (Komplett has none; Elkjøp needs Fast Elkjøp)</dd>
       <dt><kbd>↓</kbd> <kbd>↑</kbd> <kbd>j</kbd> <kbd>k</kbd></dt><dd>Move between rows or matches</dd>
@@ -248,14 +262,14 @@
       <dt><kbd>s</kbd></dt><dd>Check again: look the product of the row up at the shops that did not list it (the button under the row's price chips does the same). The page does this by itself for the first rows of a search and in the product view; the key and the button repeat it. By EAN when a shop gave one, then by model number, and only an exact EAN or model match counts. New chips are dashed and marked with a check</dd>
       <dt><kbd>u</kbd></dt><dd>Every outlet copy of the match (store, condition, price, saving). In the list: <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Enter</kbd> opens the shop page, <kbd>Esc</kbd> closes</dd>
       <dt><kbd>Backspace</kbd> <kbd>Esc</kbd> <kbd>Alt</kbd>+<kbd>&larr;</kbd></dt><dd>From a product, back to the search results exactly as they were (also the browser's Back button)</dd>
-      <dt><kbd>l</kbd></dt><dd>Load more matches (also <kbd>Enter</kbd> on the Load more button)</dd>
+      <dt><kbd>l</kbd></dt><dd>Load more matches or groceries (also <kbd>Enter</kbd> on the Load more button)</dd>
       <dt><kbd>c</kbd></dt><dd>Copy the price of the row</dd>
       <dt><kbd>e</kbd></dt><dd>Copy the code (EAN / GTIN)</dd>
       <dt><kbd>m</kbd></dt><dd>Copy the model number</dd>
       <dt><kbd>i</kbd></dt><dd>Details of the match or product: what it is, model number, codes, pictures, specifications and documents (the Details button). <kbd>Esc</kbd> goes back</dd>
       <dt><kbd>?</kbd></dt><dd>This help</dd>
     </dl>
-    <p class="foot">Nothing here is keyboard only. Every shortcut has a button or control on the page: the shop, code type, Prisjakt and Fast Elk&oslash;p controls, the Sort bar above the results, the Brand list with its Clear, Show all and filter box, History for earlier searches, Copy buttons on the code, the model and every shop row, Details, Load more, Check other shops / Check again on every row that lacks a shop, Back and Shortcuts. The shortcut is in each control's tooltip.</p>
+    <p class="foot">Nothing here is keyboard only. Every shortcut has a button or control on the page: the Electronics or Groceries switch, the shop, code type, Prisjakt and Fast Elk&oslash;p controls, the Sort bar above the results, the Brand list with its Clear, Show all and filter box, History for earlier searches, Copy buttons on the code, the model and every shop row, Details, Load more, Check other shops / Check again on every row that lacks a shop, Back and Shortcuts. The shortcut is in each control's tooltip.</p>
   </div>
 </div>
 <span id="appver" hidden aria-label="App version"></span>
