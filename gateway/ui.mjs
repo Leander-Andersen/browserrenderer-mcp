@@ -402,7 +402,7 @@ export function createUi({ ui, upstream, log, elkDirect = false, admin = false, 
     const api = { '/ui/api/compare': 'compare', '/ui/api/lookup': 'lookup', '/ui/api/search': 'search', '/ui/api/outlet': 'outlet', '/ui/api/config': 'config', '/ui/api/info': 'info', '/ui/api/media': 'media' }[p];
     if (!api) return plain(res, 404, 'not found');
     if (!sameOrigin(req)) return plain(res, 403, 'forbidden');
-    if (api === 'config') return sendJson(res, 200, { elkDirect, outlet: true, version, admin, categories: categoryTree() });
+    if (api === 'config') return sendJson(res, 200, { elkDirect, outlet: true, version, admin, info: Boolean(info), categories: categoryTree() });
     // Pictures come many at a time and never reach a shop, so they do not count against the search limit.
     if (api === 'media') {
       try { return await mediaApi(req, res, url.searchParams, started); } catch (e) {
