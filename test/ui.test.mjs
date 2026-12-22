@@ -559,7 +559,7 @@ test('gateway process: Host check applies to the UI too; auth on without a heade
 test('gateway process: BRMCP_UI_AUTH=off on a non-loopback bind refuses to start; on loopback it warns', async () => {
   const bad = await runGateway({ BRMCP_UI_AUTH: 'off', BRMCP_BIND: '0.0.0.0' });
   try {
-    await wait(300);
+    for (let i = 0; i < 200 && bad.child.exitCode === null; i++) await wait(50); // a busy machine starts node slowly
     assert.equal(bad.child.exitCode, 78);
     assert.match(bad.err(), /BRMCP_UI_AUTH=off is only allowed with BRMCP_BIND=127\.0\.0\.1/);
   } finally { await bad.stop(); }
