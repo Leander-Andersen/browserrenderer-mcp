@@ -221,6 +221,14 @@ test('nobody knows it, or a source fails: said plainly; a row without a code is 
   }, { path: '?info=&brand=Acme&model=X1', icecat: () => ({ status }) });
 });
 
+test('no document at any source: the web search for the manual is offered once everyone has answered', { skip }, async () => {
+  await withPage(async (page) => {
+    await loaded(page);
+    assert.match(await text(page, '#pinfo .idocs'), /No manual found/);
+    assert.match(await page.getAttribute('#pinfo .idocs-none a', 'href'), /^https:\/\/duckduckgo\.com\/\?q=Acme%20X1/);
+  }, { path: '?info=&brand=Acme&model=X1', icecat: () => ({ status: 'not_found' }) });
+});
+
 test('phone and desktop widths: no sideways scrolling; documents come from ProductDocs', { skip }, async () => {
   for (const width of [390, 1280]) {
     await withPage(async (page) => {

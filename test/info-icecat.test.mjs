@@ -115,3 +115,15 @@ test('redirects stay on the host; too large and too slow answers are errors', as
 test('plainText drops tags and decodes entities', () => {
   assert.equal(plainText('<b>To &amp; fro</b><br><br>x&#229;&nbsp;y &bogus; a<3', 100), 'To & fro xå y &bogus; a<3');
 });
+
+test('a cancelled lookup is not counted as an error, a refused token says so without showing it', async () => {
+  const gone = new AbortController();
+  gone.abort();
+  const s1 = createIcecat({ cfg: { token: 'SECRET' }, fetchImpl: async (u, o) => { o.signal.throwIfAborted(); } });
+  assert.deepEqual(await s1.lookup(ask('8720389032998', { signal: gone.signal })), { status: 'error', skipped: true });
+  const s2 = createIcecat({ cfg: { token: 'SECRET' }, fetchImpl: async () => new Response('{"StatusCode":2}', { status: 401 }) });
+  const r = await s2.lookup(ask('8720389032998'));
+  assert.equal(r.status, 'error');
+  assert.match(r.error, /check the token/);
+  assert.doesNotMatch(JSON.stringify(r), /SECRET/);
+});

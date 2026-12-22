@@ -503,3 +503,5 @@ h3.pinfo-h .pinfo-from { text-transform: none; letter-spacing: 0; }
   .pinfo-table th { width: 50%; hyphens: auto; }
   .cand .dbtn { min-height: 36px; }
 }
+/* focused by the page itself when the details open, so no focus frame */
+.pinfo-name:focus, .pinfo-name:focus-visible { outline: none; }
