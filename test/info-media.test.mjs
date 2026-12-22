@@ -263,10 +263,15 @@ test('a restart keeps the ids and clears left temp files; the list is bounded', 
 
 test('the cache stays under its limit (least recently used go first) and old files are fetched again', async (t) => {
   const dir = tmpDir(t);
-  let clock = Date.now();
-  const s = await serve(t, { dataDir: dir, now: () => clock, limits: { cache: 2500 }, fetchImpl: async () => reply(PDF(1000), 'application/pdf') });
+  // the real clock, because reading a file moves its access time on the disk too; `ahead` ages the files
+  let ahead = 0;
+  const s = await serve(t, { dataDir: dir, now: () => Date.now() + ahead, limits: { cache: 2500 }, fetchImpl: async () => reply(PDF(1000), 'application/pdf') });
   const urls = [1, 2, 3].map((n) => s.media.register({ url: `${DOC}?n=${n}`, source: 'icecat', kind: 'doc' }));
-  const get = async (i, files) => { clock += 1000; await s.get(urls[i]); await until(() => !tmpFiles(dir).length && binFiles(dir).length === files); };
+  const get = async (i, files) => {
+    await new Promise((r) => setTimeout(r, 40));
+    await s.get(urls[i]);
+    await until(() => !tmpFiles(dir).length && binFiles(dir).length === files);
+  };
   await get(0, 1);
   await get(1, 2);
   await get(0, 2); // used again: number 2 is now the oldest
@@ -274,7 +279,7 @@ test('the cache stays under its limit (least recently used go first) and old fil
   assert.equal(s.calls.length, 3);
   await get(0, 2);
   assert.equal(s.calls.length, 3);
-  clock += 31 * 24 * 3600 * 1000;
+  ahead = 31 * 24 * 3600 * 1000;
   await get(0, 2);
   assert.equal(s.calls.length, 4);
 });
