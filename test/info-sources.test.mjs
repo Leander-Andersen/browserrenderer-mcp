@@ -14,13 +14,10 @@ function setup(answer, opts = {}) {
   const sources = Object.fromEntries(createExtraSources({ fetchImpl, log: (m) => logs.push(m), ...opts }).map((s) => [s.id, s]));
   return { sources, calls, logs };
 }
-const IDS = ['upcitemdb', 'openfoodfacts', 'openproductsfacts'];
+const IDS = ['openfacts', 'upcitemdb'];
 
-test('three fallback sources, in order', () => {
-  const list = createExtraSources({ cfg: {} });
-  assert.deepEqual(list.map((s) => [s.id, s.label, s.fallback]), [
-    ['upcitemdb', 'UPCitemdb', true], ['openfoodfacts', 'Open Food Facts', true], ['openproductsfacts', 'Open Products Facts', true],
-  ]);
+test('two sources', () => {
+  assert.deepEqual(createExtraSources({ cfg: {} }).map((s) => [s.id, s.label]), [['openfacts', 'Open Facts'], ['upcitemdb', 'UPCitemdb']]);
 });
 
 test('UPCitemdb: found, without offers or shop pictures', async () => {
@@ -63,11 +60,21 @@ const FOOD = {
   },
 };
 
-test('Open Food Facts: found, Norwegian texts first, nutrients per 100 g, ODbL credit', async () => {
+const to = (location) => new Response(null, { status: 302, headers: { location } });
+const SISTERS = [
+  ['world.openbeautyfacts.org', 'beauty', 'Open Beauty Facts'],
+  ['world.openpetfoodfacts.org', 'petfood', 'Open Pet Food Facts'],
+  ['world.openproductsfacts.org', 'product', 'Open Products Facts'],
+];
+
+test('Open Facts: one request, Norwegian texts first, nutrients per 100 g, ODbL credit', async () => {
   const { sources, calls } = setup(() => reply(FOOD));
-  const r = await sources.openfoodfacts.lookup(q());
+  const r = await sources.openfacts.lookup(q());
   assert.equal(r.status, 'ok');
-  assert.match(calls[0].url, /^https:\/\/world\.openfoodfacts\.org\/api\/v2\/product\/3017620422003\.json\?fields=code,product_name/);
+  assert.deepEqual([r.kind, r.label], ['food', 'Open Food Facts']);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /^https:\/\/world\.openfoodfacts\.org\/api\/v2\/product\/3017620422003\.json\?product_type=all&fields=code,product_type,product_name/);
+  assert.match(calls[0].url, /allergens_tags,traces_tags$/);
   assert.equal(calls[0].init.headers['user-agent'], USER_AGENT);
   assert.match(USER_AGENT, /^browserrenderer-mcp\/\d+\.\d+\.\d+ \(https:\/\/github\.com\/[^@ ]+\)$/);
   const i = cleanInfo(r.info);
@@ -81,24 +88,55 @@ test('Open Food Facts: found, Norwegian texts first, nutrients per 100 g, ODbL c
   ]);
 });
 
-test('Open Products Facts: found, a picture from another host is dropped', async () => {
-  const { sources, calls } = setup(() => reply({ code: CODE, status: 1, product: { product_name: 'Batteries', image_front_url: 'https://evil.example/a.jpg' } }));
-  const r = await sources.openproductsfacts.lookup(q());
-  assert.equal(calls[0].url, 'https://world.openproductsfacts.org/api/v2/product/3017620422003.json');
-  assert.equal(r.status, 'ok');
-  assert.deepEqual(r.info.images, []);
-  assert.equal(r.info.attribution, 'Open Products Facts (ODbL)');
+test('Open Facts: allergens and traces in readable words', async () => {
+  const product = { ...FOOD.product, allergens_tags: ['en:milk', 'en:sesame-seeds', 'en:milk', 7], traces_tags: ['fr:fruits-a-coque'] };
+  const r = await setup(() => reply({ ...FOOD, product })).sources.openfacts.lookup(q());
+  assert.deepEqual(r.info.specGroups.find((g) => g.name === 'Allergens').rows, [['Contains', 'Milk, Sesame seeds'], ['May contain', 'Fruits a coque']]);
 });
 
-test('open databases: unknown code, wrong code in the answer, empty entry, 429', async () => {
-  for (const id of ['openfoodfacts', 'openproductsfacts']) {
-    const one = async (body, status) => (await setup(() => reply(body, status)).sources[id].lookup(q()));
-    assert.equal((await one({ code: CODE, status: 0, status_verbose: 'product not found' }, 404)).status, 'not_found');
-    assert.equal((await one({ code: CODE, status: 0 })).status, 'not_found');
-    assert.equal((await one({ ...FOOD, code: '4006381333931' })).status, 'not_found');
-    assert.equal((await one({ code: CODE, status: 1, product: {} })).status, 'not_found');
-    assert.equal((await one('slow down', 429)).status, 'limit');
+test('Open Facts: a redirect to a sister database names it, with its own pictures and link', async () => {
+  for (const [host, kind, label] of SISTERS) {
+    const image = `https://${host.replace('world.', 'images.')}/a.jpg`;
+    const { sources, calls } = setup((url) => (new URL(url).host === host
+      ? reply({ code: CODE, status: 1, product: { product_name: 'Thing', image_front_url: image } })
+      : to(url.replace('world.openfoodfacts.org', host))));
+    const r = await sources.openfacts.lookup(q());
+    assert.deepEqual([r.status, r.kind, r.label], ['ok', kind, label]);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1].init.redirect, 'manual');
+    assert.equal(r.info.link, `https://${host}/product/${CODE}`);
+    assert.equal(r.info.attribution, `${label} (ODbL)`);
+    assert.deepEqual(r.info.images, [image]);
   }
+});
+
+test('Open Facts: the kind is what they say it is; a picture from another database is dropped', async () => {
+  const product = { product_name: 'Soap', product_type: 'beauty', image_front_url: 'https://images.openbeautyfacts.org/a.jpg' };
+  const r = await setup(() => reply({ code: CODE, status: 1, product })).sources.openfacts.lookup(q());
+  assert.equal(r.kind, 'beauty');
+  assert.deepEqual(r.info.images, []);
+  const odd = await setup(() => reply({ code: CODE, status: 1, product: { ...product, product_type: 'spaceship' } })).sources.openfacts.lookup(q());
+  assert.equal(odd.kind, 'food');
+});
+
+test('Open Facts: redirects stay among the four hosts, over https, two at most', async () => {
+  for (const location of ['https://evil.example/x', 'http://world.openbeautyfacts.org/x', 'https://openbeautyfacts.org/x', 'https://world.openbeautyfacts.org:444/x', 'https://u:p@world.openbeautyfacts.org/x']) {
+    const { sources, calls } = setup(() => to(location));
+    assert.equal((await sources.openfacts.lookup(q())).error, 'redirect to another site', location);
+    assert.equal(calls.length, 1);
+  }
+  const loop = setup((url) => to(url.includes('openfoodfacts') ? url.replace('openfoodfacts', 'openbeautyfacts') : url.replace('openbeautyfacts', 'openfoodfacts')));
+  assert.equal((await loop.sources.openfacts.lookup(q())).error, 'too many redirects');
+  assert.equal(loop.calls.length, 3);
+});
+
+test('Open Facts: unknown code, wrong code in the answer, empty entry, 429', async () => {
+  const one = async (body, status) => (await setup(() => reply(body, status)).sources.openfacts.lookup(q()));
+  assert.equal((await one({ code: CODE, status: 0, status_verbose: 'product not found' }, 404)).status, 'not_found');
+  assert.equal((await one({ code: CODE, status: 0 })).status, 'not_found');
+  assert.equal((await one({ ...FOOD, code: '4006381333931' })).status, 'not_found');
+  assert.equal((await one({ code: CODE, status: 1, product: {} })).status, 'not_found');
+  assert.deepEqual(await one('slow down', 429), { status: 'limit', retryMs: 60000 });
 });
 
 test('every source: bad JSON, too large, network error, foreign redirect', async () => {
@@ -122,10 +160,10 @@ test('every source: bad JSON, too large, network error, foreign redirect', async
 test('a redirect on the same host is followed, a loop is not', async () => {
   let n = 0;
   const once = setup((url) => (n++ ? reply(FOOD) : new Response(null, { status: 301, headers: { location: `${new URL(url).pathname}?moved=1` } })));
-  assert.equal((await once.sources.openfoodfacts.lookup(q())).status, 'ok');
+  assert.equal((await once.sources.openfacts.lookup(q())).status, 'ok');
   assert.equal(once.calls[1].init.redirect, 'manual');
   const loop = setup((url) => new Response(null, { status: 301, headers: { location: url } }));
-  assert.equal((await loop.sources.openfoodfacts.lookup(q())).error, 'too many redirects');
+  assert.equal((await loop.sources.openfacts.lookup(q())).error, 'too many redirects');
   assert.equal(loop.calls.length, 3);
 });
 
