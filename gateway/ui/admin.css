@@ -32,3 +32,10 @@ table.log { border-collapse: collapse; width: 100%; font-size: 13px; background:
 table.log th, table.log td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line-soft); vertical-align: top; overflow-wrap: anywhere; }
 table.log th { background: var(--head); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
 table.log td.mono { font-family: var(--mono); }
+/* Product info sources: one card each, two columns when there is room. */
+.sources { display: grid; margin-top: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 8px; }
+.source { border: 2px solid var(--line); background: var(--field); min-width: 0; }
+.source .setting-head { padding: 8px 12px; border-bottom: 2px solid var(--line); }
+.source h3 { margin: 0; font-size: 16px; }
+.source .badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.source .kv { border: 0; grid-template-columns: 140px 1fr; }

@@ -26,3 +26,19 @@ test('retail pool settings: defaults and clamping', () => {
     process.env.BRMCP_RETAIL_WORKERS = 'many'; assert.throws(() => loadConfig());
   } finally { for (const k of keys) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; } }
 });
+
+test('product info settings: on by default, off, daily limit clamped, token checked without repeating it', () => {
+  const load = (env = {}) => loadConfig({ env: { BRMCP_HOSTNAME: 'x.example', BRMCP_GATEWAY_DATA_DIR: '/nonexistent', ...env }, log: () => {} }).info;
+  assert.deepEqual(load().enabled, { icecat: true, upcitemdb: true, openfoodfacts: true, openproductsfacts: true });
+  assert.deepEqual(load().limits, { upcitemdb: 90 });
+  const off = load({ BRMCP_INFO_ICECAT: 'off', BRMCP_INFO_UPCITEMDB: 'off', BRMCP_INFO_OPENFACTS: 'off', BRMCP_INFO_UPCITEMDB_PER_DAY: '0' });
+  assert.deepEqual(off.enabled, { icecat: false, upcitemdb: false, openfoodfacts: false, openproductsfacts: false });
+  assert.deepEqual(off.limits, { upcitemdb: 0 });
+  assert.equal(load({ BRMCP_INFO_UPCITEMDB_PER_DAY: '5000' }).limits.upcitemdb, 100);
+  assert.throws(() => load({ BRMCP_INFO_UPCITEMDB_PER_DAY: '-1' }), /BRMCP_INFO_UPCITEMDB_PER_DAY/);
+  assert.throws(() => load({ BRMCP_INFO_UPCITEMDB: 'yes' }), /BRMCP_INFO_UPCITEMDB must be on or off/);
+  assert.equal(load({ BRMCP_ICECAT_TOKEN: '"abc-123"' }).icecat.token, 'abc-123');
+  for (const bad of ['SECRET with space', `SECRET${'x'.repeat(200)}`, 'SECRET\u00e6', 'SECRET\tx']) {
+    assert.throws(() => load({ BRMCP_ICECAT_TOKEN: bad }), (e) => /BRMCP_ICECAT_TOKEN/.test(e.message) && !e.message.includes('SECRET'));
+  }
+});

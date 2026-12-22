@@ -50,6 +50,37 @@
       ['MCP sessions', s.sessions === null || s.sessions === undefined ? 'n/a' : String(s.sessions)],
     ];
     for (const [k, v] of rows) { dl.append(el('dt', '', k), el('dd', '', v)); }
+    renderSources(s.sources || []);
+  }
+  const utc = (iso) => (typeof iso === 'string' ? iso.replace('T', ' ').replace(/\.\d+Z$/, 'Z') : '');
+  function renderSources(sources) {
+    const root = $('adm-sources');
+    root.replaceChildren();
+    for (const s of sources) {
+      const card = el('div', 'source');
+      card.dataset.source = s.id;
+      const head = el('div', 'setting-head');
+      const badges = el('span', 'badges');
+      badges.append(el('span', s.on ? 'badge admin' : 'badge', s.on ? 'on' : 'off'));
+      badges.append(el('span', s.configured ? 'badge' : 'badge pend', s.configured ? 'set up' : 'not set up'));
+      if (s.paused) badges.append(el('span', 'badge pend', 'paused, limit reached'));
+      head.append(el('h3', 'setting-name', s.label), badges);
+      const dl = el('dl', 'kv');
+      const rows = [
+        ['Asked today', s.limit === null ? `${s.today} (no daily limit)` : `${s.today} of ${s.limit} allowed`],
+        ['Found today', String(s.ok)],
+        ['Not found today', String(s.notFound)],
+      ];
+      if (s.restricted) rows.push(['Restricted today', String(s.restricted)]);
+      rows.push(
+        ['Errors today', String(s.errors)],
+        ['Hit rate, 30 days', s.answered30 ? `${Math.round((100 * s.found30) / s.answered30)} % (${s.found30} of ${s.answered30})` : 'no answers yet'],
+        ['Last error', s.lastError ? `${s.lastError.message} (${utc(s.lastError.at)})` : 'none'],
+      );
+      for (const [k, v] of rows) dl.append(el('dt', '', k), el('dd', '', v));
+      card.append(head, dl);
+      root.append(card);
+    }
   }
   function fmtUptime(sec) {
     if (typeof sec !== 'number') return 'n/a';
@@ -76,6 +107,7 @@
       if (s.group !== group) {
         group = s.group;
         box = el('section', 'group');
+        box.id = `adm-${group.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
         const head = el('div', 'sec-head');
         head.append(el('h2', '', group));
         box.append(head);
@@ -176,7 +208,7 @@
     $('adm-log-empty').hidden = changes.length > 0;
     for (const c of changes) {
       const tr = el('tr');
-      const t = typeof c.time === 'string' ? c.time.replace('T', ' ').replace(/\.\d+Z$/, 'Z') : '';
+      const t = utc(c.time);
       tr.append(el('td', 'mono', t), el('td', '', show(c.email)), el('td', '', show(c.action)), el('td', 'mono', show(c.setting)), el('td', 'mono', show(c.old)), el('td', 'mono', show(c.new)));
       body.append(tr);
     }

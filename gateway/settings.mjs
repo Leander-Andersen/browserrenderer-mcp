@@ -31,6 +31,14 @@ export const SETTINGS = [
     help: 'Default max_chars for browser_page_text. 1 to 200000.' },
   { env: 'BRMCP_FIND_CHARS', key: 'findChars', group: 'Token footprint', label: 'Find characters', type: 'int', def: 6000, min: 1, max: 200000, restart: true,
     help: 'Default max_chars for browser_find. 1 to 200000.' },
+  { env: 'BRMCP_INFO_ICECAT', key: 'infoIcecat', group: 'Product info', label: 'Icecat lookups', type: 'bool', def: true, restart: true,
+    help: 'Ask Open Icecat about a product. Also needs a token or shop name in notify.env.' },
+  { env: 'BRMCP_INFO_UPCITEMDB', key: 'infoUpcitemdb', group: 'Product info', label: 'UPCitemdb lookups', type: 'bool', def: true, restart: true,
+    help: 'Ask upcitemdb.com when no first source knew a product code.' },
+  { env: 'BRMCP_INFO_OPENFACTS', key: 'infoOpenfacts', group: 'Product info', label: 'Open Food Facts and Open Products Facts lookups', type: 'bool', def: true, restart: true,
+    help: 'Ask the two open product databases when no first source knew a product code.' },
+  { env: 'BRMCP_INFO_UPCITEMDB_PER_DAY', key: 'infoUpcitemdbPerDay', group: 'Product info', label: 'UPCitemdb lookups per day', type: 'int', def: 90, min: 0, max: 100, clamp: true, restart: true,
+    help: 'Most UPCitemdb lookups in one day. Their free service allows 100. 0 = never ask. 0 to 100.' },
 ];
 export const SETTING_BY_ENV = new Map(SETTINGS.map((d) => [d.env, d]));
 
