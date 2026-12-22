@@ -416,7 +416,7 @@ export function createMedia({ dataDir, fetchImpl = (...a) => fetch(...a), now = 
     } finally {
       ctx.res.off('close', onClose);
     }
-    ctx.log(`source=${entry.source} kind=${entry.kind}`);
+    ctx.log(` source=${entry.source} kind=${entry.kind}`);
   }
 
   return { register, handle, flush };

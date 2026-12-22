@@ -277,8 +277,12 @@
     }
 
     function renderDocs(m) {
-      part('docs', m.docs, (node) => {
-        const made = m.docs.length && root.ProductDocs ? root.ProductDocs.render(m.docs, { brand: (m.brand && m.brand.value) || cur.spec.brand || '', model: (m.mpn && m.mpn.value) || cur.spec.model || '' }) : null;
+      const about = { brand: (m.brand && m.brand.value) || cur.spec.brand || '', model: (m.mpn && m.mpn.value) || cur.spec.model || '' };
+      // "No manual found" only once every source has answered.
+      const food = cur.lines.some((l) => l.source === 'openfoodfacts' && l.status === 'ok'); // food has no manual to look for
+      const show = Boolean(root.ProductDocs) && ((cur.done && !food) || m.docs.length > 0);
+      part('docs', [m.docs, about, show, cur.done], (node) => {
+        const made = show ? root.ProductDocs.render(m.docs, { ...about, done: cur.done }) : null;
         if (!made) return;
         if (!made.querySelector('h2, h3, h4')) node.append(heading('Documents'));
         node.append(made);

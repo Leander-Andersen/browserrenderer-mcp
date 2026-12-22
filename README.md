@@ -345,7 +345,7 @@ Scanning (`gateway/ui/scan.js`, tests in `test/ui-scan.test.mjs`):
 
 ## Product info
 
-The price page can show what a product is: maker, model number, other codes, specifications and, where a source has
+The Details button (or `i`) on a result or an open product shows what it is: maker, model number, other codes, specifications and, where a source has
 them, pictures and documents. The gateway asks outside databases itself (no browser involved). This is for the page
 only.
 

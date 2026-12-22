@@ -142,13 +142,15 @@ export function createIcecat({ cfg = {}, fetchImpl = fetch, log = () => {}, time
       body = O(JSON.parse(await readCapped(res, maxBytes)));
     } catch (e) {
       // the error text may hold the url, so only its kind is logged
+      if (q.signal?.aborted) return { status: 'error', skipped: true }; // the user left: not Icecat's fault
       log(`info icecat error=${timeout.aborted ? 'timeout' : String(e && e.name).slice(0, 20)}${res ? ` http=${res.status}` : ''}`);
-      return { status: 'error' };
+      return { status: 'error', error: timeout.aborted ? 'timeout' : res ? 'bad answer' : 'could not connect' };
     }
     if (!res.ok || body.msg !== 'OK' || !body.data) {
       const status = CODES[body.StatusCode] || 'error';
-      if (status === 'error') log(`info icecat error=answer http=${res.status} code=${Number(body.StatusCode) || 0}`);
-      return { status };
+      if (status !== 'error') return { status };
+      log(`info icecat error=answer http=${res.status} code=${Number(body.StatusCode) || 0}`);
+      return { status, error: res.status === 401 || res.status === 403 ? `refused (HTTP ${res.status}), check the token` : `HTTP ${res.status}` };
     }
     const info = parse(O(body.data), new Date(now()).getUTCFullYear());
     // Asked by code, the answer must list that code; an empty list is trusted (the lookup was by code).

@@ -1,5 +1,5 @@
 // The documents block of the product info view.
-// ProductDocs.render(docs, { brand, model }) -> an element, or null when there is nothing to show.
+// ProductDocs.render(docs, { brand, model, done? }) -> (done: false = sources are still answering) an element, or null when there is nothing to show.
 //   docs = [{ type, title, lang, url, size, source }], url = the local media url, source = the source's label
 // ProductDocs.arrange(docs) and .searchUrl(brand, model) are the parts without DOM (test/info-docs.test.mjs).
 (function (root) {
@@ -116,7 +116,7 @@
         box.append(b);
       }
     }
-    if ((brand || model) && !shown.some((d) => d.type === 'manual')) {
+    if ((brand || model) && !(about && about.done === false) && !shown.some((d) => d.type === 'manual')) {
       const p = el('p', 'idocs-none', 'No manual found. ');
       const a = el('a', 'open', 'Search the web for the manual');
       a.href = searchUrl(brand, model);
