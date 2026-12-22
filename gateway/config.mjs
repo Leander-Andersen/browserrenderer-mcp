@@ -87,8 +87,14 @@ export function loadConfig({ env: envIn = process.env, log = (m) => console.erro
   const settingSources = resolveSettings(env, readOverrides(overridesFile, log), log);
   const editable = Object.fromEntries(SETTINGS.map((d) => [d.key, settingSources[d.env].value]));
 
+  // Product info sources. The keys belong in notify.env, which the browser user cannot read.
+  const icecatLang = str('BRMCP_ICECAT_LANG', 'no').toLowerCase();
+  if (!/^[a-z]{2}(-[a-z]{2})?$/.test(icecatLang)) throw new Error('BRMCP_ICECAT_LANG must be a language code such as no or en');
+  const info = { icecat: { token: str('BRMCP_ICECAT_TOKEN'), shopname: str('BRMCP_ICECAT_SHOPNAME'), lang: icecatLang } };
+
   return {
     ui,
+    info,
     admin,
     settingSources,
     overridesFile,
