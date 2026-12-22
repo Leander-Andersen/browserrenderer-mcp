@@ -26,7 +26,8 @@
 <main class="wrap">
   <header class="top">
     <h1>Price compare</h1>
-    <button type="button" id="help-btn" class="link-btn" aria-haspopup="dialog" aria-controls="help" title="Keyboard shortcuts (?)">Shortcuts <kbd>?</kbd></button>
+    <span class="top-links"><span id="theme-ctl" class="theme" role="group" aria-label="Colour theme"></span>
+    <button type="button" id="help-btn" class="link-btn" aria-haspopup="dialog" aria-controls="help" title="Keyboard shortcuts (?)">Shortcuts <kbd>?</kbd></button></span>
   </header>
 
   <form id="search" role="search" autocomplete="off">
@@ -36,7 +37,7 @@
         <input id="q" name="q" type="text" inputmode="search" enterkeyhint="search" spellcheck="false" autocapitalize="off" autocorrect="off" maxlength="300" placeholder="Product code, article number, shop URL or text">
         <button type="button" id="hist-btn" class="secondary" aria-haspopup="true" aria-expanded="false" aria-controls="hist-pop" title="Recent searches (or press the up arrow in the box)" disabled>History <span aria-hidden="true">&#9662;</span></button>
         <button type="button" id="adv-btn" class="secondary" aria-expanded="false" aria-controls="adv-panel" title="Build a search with all / any / none of these words or an exact phrase">Advanced</button>
-        <button type="submit" class="primary" title="Search (Enter)">Search</button>
+        <button type="submit" class="primary act act-search" title="Search (Enter)">Search</button>
       </div>
       <ul id="hist-pop" class="pop" aria-label="Recent searches" hidden></ul>
     </div>
@@ -87,7 +88,7 @@
         <span class="cap">Used / demo</span>
         <span class="checkbox"><input type="checkbox" id="out"><span>Outlet only</span></span>
       </label>
-      <button type="button" id="cam" class="secondary" hidden>Scan barcode</button>
+      <button type="button" id="cam" class="secondary act act-scan" hidden>Scan barcode</button>
     </div>
   </form>
 
@@ -182,7 +183,7 @@
         <div class="val big" id="model-val">&#8212;</div>
       </div>
       <div class="box b-name">
-        <div class="box-head"><span class="cap">Product name</span><button type="button" class="copy" id="details" title="What this product is: model, codes, pictures, specifications (i)">Details <kbd>i</kbd></button></div>
+        <div class="box-head"><span class="cap">Product name</span><button type="button" class="copy act act-details" id="details" title="What this product is: model, codes, pictures, specifications (i)">Details <kbd>i</kbd></button></div>
         <h2 class="val name" id="prod-name">Looking up</h2>
       </div>
       <div class="box b-best">
