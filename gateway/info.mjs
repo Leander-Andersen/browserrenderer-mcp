@@ -9,15 +9,35 @@
 //   info-meter.mjs    per source on/off, daily counters, last error; every outside lookup goes through meter.run()
 //   info-media.mjs    pictures and PDFs served through the gateway (GET /ui/api/media?id=...)
 //
-// Source: { id, label, fallback?: true, lookup(q) -> Promise<{ status, info? }> }
+//   info-store.mjs    answers kept on disk and shared by everyone (7 days Icecat, 30 days the open databases, 6 hours
+//                     Kassalapp, 1 day "not found"); shop answers stay in the 10 minute memory of ui.mjs
+//   info-kassalapp.mjs  grocery prices
+//
+// Identify first, then ask only where the product can be sold. A code goes through these steps:
+//   1. identify   Open Facts (one request covers food, beauty, pet food and other products) and Icecat, side by side
+//   2. by kind    food | beauty | petfood -> Kassalapp            product -> Kassalapp, then the shops if it has nothing
+//                 electronics (Icecat ok or restricted) -> the shops
+//                 unknown -> Kassalapp, then the shops, then UPCitemdb, one step at a time, stopping at the first hit
+//
+// Source: { id, label, lookup(q) -> Promise<{ status, info?, kind?, label?, prices? }> }
 //   q = { digits, g14, search, brand, model, signal }   (a code, or brand + model, or both; missing ones are '')
 //   status = 'ok' | 'not_found' | 'restricted' (brand not in the free plan) | 'off' | 'setup' (no key) | 'limit' | 'error'
 //   The shop lines of this file can also say 'blocked' (bot check; retry_in_s while the shop is paused) and 'timeout'.
 //   An 'ok' answer to a code lookup must be for exactly that code; a similar product is 'not_found'.
-// Info: see cleanInfo(). Doc: { type, title, lang, url, size }, type one of DOC_TYPES.
-// Line sent to the page: { source, label, status, info? } and last { done: true }; every url of a picture or
-// document is replaced by the local media url, or dropped when the media store refuses its host.
+//   Open Facts (id 'openfacts') adds kind 'food' | 'beauty' | 'petfood' | 'product' and the label of the database that knew it.
+// Info: see cleanInfo(). Doc: { type, title, lang, url, size }, type one of DOC_TYPES. Price: see info-kassalapp.mjs.
+//
+// Lines sent to the page (NDJSON):
+//   { source, label, status, info?, at?, prices?, offer? }
+//        at = ISO time the source answered; prices = Kassalapp's list; offer = a shop's { site, status, product } exactly as
+//        /ui/api/compare sends it, so the page needs no second request for the price. Every url of a picture or document is
+//        replaced by the local media url, or dropped when the media store refuses its host.
+//   { plan: { kind, prices, ask } }
+//        kind = 'food' | 'beauty' | 'petfood' | 'product' | 'electronics' | 'unknown'; prices = 'grocery' | 'shops' | 'none';
+//        ask = the source ids asked next. Sent after step 1 and again whenever the next step is another place; the last one counts.
+//   { done: true, known }   last; known = some source knew the product
 // GET /ui/api/info?code=<GTIN> | brand=&model=  [&sites=elkjop,power (empty: ask no shop)] [&fast=0|1]
+//        [&from=shops (picked from a shop's list: electronics, skip Open Facts and Kassalapp)] [&fresh=1 (ask again, not the saved answers)]
 import { randomBytes } from 'node:crypto';
 import { cleanText } from './retail-page.mjs';
 import { checkGtin, infoParams, infoResult, SITE_NAMES } from './retail.mjs';

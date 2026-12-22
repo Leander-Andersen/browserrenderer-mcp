@@ -53,7 +53,7 @@ test('admin page: renders, saves, resets, logs, restart button', { skip }, async
     page.on('dialog', (d) => d.accept());
     await page.goto(`${base}/admin`);
     await page.waitForSelector('[data-env="BRMCP_RETAIL_WORKERS"]');
-    assert.equal(await page.locator('.setting').count(), 16);
+    assert.equal(await page.locator('.setting').count(), 18);
     assert.match(await page.textContent('#adm-status'), /1\.2\.3/);
     assert.equal(await page.isDisabled('#adm-restart-idle'), false);
     assert.equal((await page.textContent('#adm-restart-idle')).trim(), 'Restart gateway');

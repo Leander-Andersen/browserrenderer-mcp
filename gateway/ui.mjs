@@ -32,6 +32,9 @@ const STATIC = {
   '/ui/scan-worker.js': ['scan-worker.js', 'text/javascript; charset=utf-8'], // dedicated worker running the zxing decode off the main thread
   '/ui/zxing.LICENSE.txt': ['zxing.LICENSE.txt', 'text/plain; charset=utf-8'],
   '/ui/query.js': ['query.js', 'text/javascript; charset=utf-8'],
+  '/ui/theme.js': ['theme.js', 'text/javascript; charset=utf-8'],
+  '/ui/grocery.js': ['grocery.js', 'text/javascript; charset=utf-8'],
+  '/ui/grocery.css': ['grocery.css', 'text/css; charset=utf-8'],
   '/ui/info.js': ['info.js', 'text/javascript; charset=utf-8'],
   '/ui/info-docs.js': ['info-docs.js', 'text/javascript; charset=utf-8'],
   '/ui/info-docs.css': ['info-docs.css', 'text/css; charset=utf-8'],
@@ -46,7 +49,7 @@ export const CACHE_MAX = 200;
 export const NOT_FOUND_MS = 1800000; // a shop's "not found" for one product code is remembered this long
 
 // opts: { ui: cfg.ui, upstream: { call(slot, name, args, extra) }, log, now?, fetchImpl?, dir? }
-export function createUi({ ui, upstream, log, elkDirect = false, admin = false, version = null, events = null, guard = null, info = null, media = null, now = Date.now, fetchImpl, dir = new URL('./ui/', import.meta.url) }) {
+export function createUi({ ui, upstream, log, elkDirect = false, admin = false, version = null, events = null, guard = null, info = null, media = null, grocery = null, now = Date.now, fetchImpl, dir = new URL('./ui/', import.meta.url) }) {
   const verifier = ui.authOff ? null : createAccessVerifier({ team: ui.team, aud: ui.aud, fetchImpl, now });
   const files = new Map();
   const loadFile = (name) => {
@@ -373,6 +376,11 @@ export function createUi({ ui, upstream, log, elkDirect = false, admin = false, 
     const ctx = ctxFor('media', req, res, started);
     return media ? media.handle(params, ctx) : ctx.fail(404, 'not found');
   };
+  const groceryApi = (req, res, params, started) => {
+    const ctx = ctxFor('grocery', req, res, started);
+    if (!grocery) return ctx.fail(404, 'not found');
+    return grocery.handle(params, { ...ctx, json: (status, body) => { sendJson(res, status, body); apiLog('grocery', status, started); } });
+  };
 
   function acquire() {
     if (active >= MAX_CONCURRENT) return false;
@@ -400,10 +408,10 @@ export function createUi({ ui, upstream, log, elkDirect = false, admin = false, 
       if (!body) return plain(res, 404, 'not found');
       return send(res, 200, body, st[1], { 'cache-control': 'no-cache' });
     }
-    const api = { '/ui/api/compare': 'compare', '/ui/api/lookup': 'lookup', '/ui/api/search': 'search', '/ui/api/outlet': 'outlet', '/ui/api/config': 'config', '/ui/api/info': 'info', '/ui/api/media': 'media' }[p];
+    const api = { '/ui/api/compare': 'compare', '/ui/api/lookup': 'lookup', '/ui/api/search': 'search', '/ui/api/outlet': 'outlet', '/ui/api/config': 'config', '/ui/api/info': 'info', '/ui/api/media': 'media', '/ui/api/grocery': 'grocery' }[p];
     if (!api) return plain(res, 404, 'not found');
     if (!sameOrigin(req)) return plain(res, 403, 'forbidden');
-    if (api === 'config') return sendJson(res, 200, { elkDirect, outlet: true, version, admin, info: Boolean(info), categories: categoryTree() });
+    if (api === 'config') return sendJson(res, 200, { elkDirect, outlet: true, version, admin, info: Boolean(info), grocery: Boolean(grocery && grocery.ready), categories: categoryTree() });
     // Pictures come many at a time and never reach a shop, so they do not count against the search limit.
     if (api === 'media') {
       try { return await mediaApi(req, res, url.searchParams, started); } catch (e) {
@@ -417,7 +425,7 @@ export function createUi({ ui, upstream, log, elkDirect = false, admin = false, 
     if (hits.length >= MAX_PER_MINUTE) return fail(res, api, started, 429, 'Rate limit reached, try again shortly');
     hits.push(t);
     try {
-      return await { compare, lookup, search, outlet: outletApi, info: infoApi }[api](req, res, url.searchParams, started);
+      return await { compare, lookup, search, outlet: outletApi, info: infoApi, grocery: groceryApi }[api](req, res, url.searchParams, started);
     } catch (e) {
       log(`ui api=${api} error=${String(e && e.message).slice(0, 80)}`);
       if (!res.headersSent) return fail(res, api, started, 500, 'internal error');

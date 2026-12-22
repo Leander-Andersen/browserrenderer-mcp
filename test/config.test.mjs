@@ -29,11 +29,11 @@ test('retail pool settings: defaults and clamping', () => {
 
 test('product info settings: on by default, off, daily limit clamped, token checked without repeating it', () => {
   const load = (env = {}) => loadConfig({ env: { BRMCP_HOSTNAME: 'x.example', BRMCP_GATEWAY_DATA_DIR: '/nonexistent', ...env }, log: () => {} }).info;
-  assert.deepEqual(load().enabled, { icecat: true, upcitemdb: true, openfoodfacts: true, openproductsfacts: true });
-  assert.deepEqual(load().limits, { upcitemdb: 90 });
+  assert.deepEqual(load().enabled, { icecat: true, upcitemdb: true, openfoodfacts: true, openproductsfacts: true, openfacts: true, kassalapp: true });
+  assert.deepEqual(load().limits, { upcitemdb: 90, kassalapp: 320 });
   const off = load({ BRMCP_INFO_ICECAT: 'off', BRMCP_INFO_UPCITEMDB: 'off', BRMCP_INFO_OPENFACTS: 'off', BRMCP_INFO_UPCITEMDB_PER_DAY: '0' });
-  assert.deepEqual(off.enabled, { icecat: false, upcitemdb: false, openfoodfacts: false, openproductsfacts: false });
-  assert.deepEqual(off.limits, { upcitemdb: 0 });
+  assert.deepEqual(off.enabled, { icecat: false, upcitemdb: false, openfoodfacts: false, openproductsfacts: false, openfacts: false, kassalapp: true });
+  assert.deepEqual(off.limits, { upcitemdb: 0, kassalapp: 320 });
   assert.equal(load({ BRMCP_INFO_UPCITEMDB_PER_DAY: '5000' }).limits.upcitemdb, 100);
   assert.throws(() => load({ BRMCP_INFO_UPCITEMDB_PER_DAY: '-1' }), /BRMCP_INFO_UPCITEMDB_PER_DAY/);
   assert.throws(() => load({ BRMCP_INFO_UPCITEMDB: 'yes' }), /BRMCP_INFO_UPCITEMDB must be on or off/);
