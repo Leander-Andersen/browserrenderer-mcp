@@ -297,6 +297,9 @@ with the shortcut in its tooltip. The product view draws a scannable barcode (in
 `BarcodeDetector`. It reuses the `product_lookup` / `product_compare` code, so nothing about
 the shops is duplicated.
 
+With a Kassalapp key it also searches groceries by name (see Grocery search under Product info). The page follows the
+system's light or dark theme; choosing one of them on the page is remembered in a cookie named `theme`.
+
 It is disabled until you set both values, and it is only reachable through Cloudflare
 Access: the gateway verifies the `Cf-Access-Jwt-Assertion` JWT (RS256, issuer, audience,
 expiry) on every request to `/` and `/ui/`, and answers 403 otherwise. `/mcp` is untouched.
@@ -317,7 +320,7 @@ expiry) on every request to `/` and `/ui/`, and answers 403 otherwise. `/mcp` is
    then `systemctl restart browserrenderer-mcp`. The gateway log says `ui enabled` (or
    `ui disabled (...)` when a value is missing).
 
-Limits: 2 API requests at once and 60 per minute (429 beyond that), results cached for 10
+Limits: 2 API requests at once and 240 per minute (429 beyond that), results cached for 10
 minutes. The page's API calls run in the gateway's own upstream browser session, separate
 from the MCP sessions. `BRMCP_UI_AUTH=off` exists for local testing only and is refused
 unless the gateway listens on `127.0.0.1`. The page is served with a strict
@@ -345,46 +348,92 @@ Scanning (`gateway/ui/scan.js`, tests in `test/ui-scan.test.mjs`):
 
 ## Product info
 
-The Details button (or `i`) on a result or an open product shows what it is: maker, model number, other codes, specifications and, where a source has
-them, pictures and documents. The gateway asks outside databases itself (no browser involved). This is for the page
-only.
+The Details button (or `i`) on a result or an open product shows what it is: maker, model number, other codes,
+specifications and, where a source has them, pictures, documents and grocery prices. The gateway asks outside
+databases itself (no browser involved). This is for the page only.
+
+### Identify first, then ask only the relevant places
+
+For a product code the gateway first finds out what the product is (Open Facts and Open Icecat, side by side) and then
+asks only the places that can sell it. Nothing needs to be clicked.
+
+| What it turned out to be | Who is asked next |
+| --- | --- |
+| Food, cosmetics or pet food | Kassalapp |
+| Another everyday product | Kassalapp, then the shops if Kassalapp has nothing |
+| Electronics or appliances (known to Icecat) | the shops |
+| Unknown | Kassalapp, then the shops, then UPCitemdb, one at a time, stopping at the first that knows it |
+
+A product picked from a shop's list counts as electronics, so Open Facts and Kassalapp are skipped. A search by
+brand and model number cannot use the sources that only know codes. An answer to a code is used only when it is for
+exactly that code.
+
+### Sources
 
 | Source | What it knows | Key | Limit |
 | --- | --- | --- | --- |
+| [Open Food](https://world.openfoodfacts.org), Beauty, Pet Food and Products Facts | what an everyday product is; ingredients and nutrition where known. One request covers all four | none | 15 lookups a minute |
 | [Open Icecat](https://icecat.biz) | electronics and appliances: specifications, pictures, documents | free account | none set here |
-| [UPCitemdb](https://www.upcitemdb.com) | names, brands and model numbers for all kinds of goods | none | their free service allows 100 a day and a few a minute; the gateway stops at 90 a day |
-| [Open Food Facts](https://world.openfoodfacts.org) | food: quantity, ingredients, nutrition | none | none set here |
-| [Open Products Facts](https://world.openproductsfacts.org) | other everyday goods | none | none set here |
+| [Kassalapp](https://kassal.app) | Norwegian grocery prices, ingredients, allergens, nutrition | free account | 60 a minute and 10 000 a month; the gateway stops at 320 a day. Free plan is for non-commercial use only |
+| [UPCitemdb](https://www.upcitemdb.com) | names, brands and model numbers for all kinds of goods | none | 100 a day and 6 a minute; the gateway stops at 90 a day |
 
-Icecat is asked first. The other three are asked only when no first source knew the product, and only for a product
-code (they cannot search by brand and model). An answer is used only when it is for exactly that code. UPCitemdb's
-shop offers and pictures are dropped. When a source says its limit is reached it is left alone: UPCitemdb until the
-next day, the others for 10 minutes.
+When a source says its limit is reached it is left alone for a while (UPCitemdb until the next day, Kassalapp until
+its monthly quota resets when that is what ran out). UPCitemdb's shop offers and pictures are dropped, and so are
+Kassalapp's pictures, since they do not own the rights to them.
+
+Kassalapp prices are listed per store chain, cheapest first. Their answers can hold prices that are years old; a
+price more than 30 days old (or without a date) is marked as old and listed after the current ones.
+
+### Grocery search
+
+With a Kassalapp key the page can also search groceries by name (3 to 100 characters, 24 results a page, up to 20
+pages). Search results carry no price date. Answers are saved for 6 hours.
+
+### Saved answers
+
+Answers are kept and shared by everyone who uses the page, so the same product is not asked for again. They are
+stored under `lookups` in the gateway data directory and hold product data and, for the grocery search, the search
+words. Nothing about who asked, and no user data.
+
+| Answer | Kept for |
+| --- | --- |
+| Icecat | 7 days |
+| Open Facts and UPCitemdb | 30 days |
+| Kassalapp (product and search) | 6 hours |
+| "not found" | 1 day |
+
+Shop answers are only held in memory for 10 minutes.
 
 **Licences.** Nothing from the product info sources is returned by the MCP tools: the Open Icecat licence (OPL 1.4,
-section 10) restricts using its data with AI, so the data stays on the page a person reads. Data from Open Food Facts
-and Open Products Facts is under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/) and is shown with that
-credit and a link to the product.
+section 10) restricts using its data with AI, so the data stays on the page a person reads. Data from the Open Facts
+databases is under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/) and is shown with that credit and a
+link to the product. Kassalapp does not require a credit; the page links to it anyway.
 
-**What is sent out:** only the product code, or brand and model number. The open databases also get a `User-Agent`
-with the app name, version and the address of this repository, as they ask. No account data, search history or
-address of yours is added (the sources do see the gateway's public IP address).
+**What is sent out:** only the product code, brand and model number, or the grocery search words. The requests also
+carry a `User-Agent` with the app name, version and the address of this repository, as the open databases ask, and
+Kassalapp gets your key. No account data, search history or address of yours is added (the sources do see the
+gateway's public IP address).
 
 **Settings** (env file or admin page, restart needed): `BRMCP_INFO_ICECAT`, `BRMCP_INFO_UPCITEMDB`,
-`BRMCP_INFO_OPENFACTS` (both open databases), all `on` by default, `BRMCP_INFO_UPCITEMDB_PER_DAY` (0 to 100, default
-90) and, in the env file only, `BRMCP_ICECAT_LANG` (default `no`). Daily counters for the last 30 days, used for the
-hit rate on the admin page, are kept in `info-meter.json` in the gateway data directory. Days are Norwegian days.
+`BRMCP_INFO_OPENFACTS` (all four Open Facts databases), `BRMCP_INFO_KASSALAPP`, all `on` by default,
+`BRMCP_INFO_UPCITEMDB_PER_DAY` (0 to 100, default 90), `BRMCP_INFO_KASSALAPP_PER_DAY` (default 320) and, in the env
+file only, `BRMCP_ICECAT_LANG` (default `no`). Daily counters for the last 30 days, used for the hit rate on the admin
+page, are kept in `info-meter.json` in the gateway data directory. Days are Norwegian days.
 
-**Icecat token.** Create a free Open Icecat account at [icecat.biz](https://icecat.biz) and copy the API token from
-your profile page. Add these lines to `/etc/browserrenderer-mcp/notify.env` (readable only by root and the gateway):
+**Keys** go in `/etc/browserrenderer-mcp/notify.env` (readable only by root and the gateway), followed by
+`systemctl restart browserrenderer-gateway`. An upgrade keeps your old `notify.env`, so on an existing installation
+new lines are not there yet: add them yourself. Keys cannot be set or read on the admin page.
 
 ```
-BRMCP_ICECAT_TOKEN=<your token>
 BRMCP_ICECAT_SHOPNAME=<your Icecat user name>
+BRMCP_ICECAT_TOKEN=<optional token>
+BRMCP_KASSALAPP_TOKEN=<your Kassalapp key>
 ```
 
-then `systemctl restart browserrenderer-gateway`. An upgrade keeps your old `notify.env`, so on an existing
-installation the two lines are not there yet: add them yourself. The token cannot be set or read on the admin page.
+- Icecat: create a free account at [icecat.biz](https://icecat.biz). The user name alone is enough for Open Icecat.
+  A token, if you want one, is under MyIcecat > [Access Tokens](https://icecat.biz/myIcecat/accessTokens).
+- Kassalapp: create an account at [kassal.app/register](https://kassal.app/register) and make a key at
+  [kassal.app/profil/api](https://kassal.app/profil/api).
 
 ## Admin page
 
@@ -399,7 +448,8 @@ API under `/admin/api/`). The env file and the CLI keep working exactly as befor
   `BRMCP_RETAIL_WORKERS`, `BRMCP_RETAIL_QUEUE_MAX`, `BRMCP_RETAIL_QUEUE_WAIT_MS`, `BRMCP_ELKJOP_DIRECT`,
   `BRMCP_MAX_SESSIONS`, `BRMCP_SESSION_EVICT_IDLE_MS`, `BRMCP_SESSION_IDLE_MS`, `BRMCP_SNAPSHOT_MODE`,
   `BRMCP_SCREENSHOT_SCALE`, `BRMCP_MAX_RESULT_CHARS`, `BRMCP_PAGE_TEXT_CHARS`, `BRMCP_FIND_CHARS`,
-  `BRMCP_INFO_ICECAT`, `BRMCP_INFO_UPCITEMDB`, `BRMCP_INFO_OPENFACTS`, `BRMCP_INFO_UPCITEMDB_PER_DAY`. Ranges and
+  `BRMCP_INFO_ICECAT`, `BRMCP_INFO_UPCITEMDB`, `BRMCP_INFO_OPENFACTS`, `BRMCP_INFO_UPCITEMDB_PER_DAY`,
+  `BRMCP_INFO_KASSALAPP`, `BRMCP_INFO_KASSALAPP_PER_DAY`. Ranges and
   validation are the ones the env file uses (one table, `gateway/settings.mjs`). All of them need a gateway restart.
 - Read-only values (set them in `/etc/browserrenderer-mcp/browserrenderer-mcp.env`): hostname, bind, port, Access team,
   AUD tags (truncated), auth state, profile mode, executable path, no-sandbox, identity file path, navigation timeout,
@@ -550,7 +600,7 @@ connector runs on another host, and firewall the port so only that host can conn
 `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_SECURITY` (`starttls` | `tls` | `none`, the last
 only for a localhost host), `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`, `MAIL_TO` (the only
 recipient), `ALERT_LINK_PREFIXES` (semicolon-separated), `ALERT_MAX_PER_DAY` (20). Ships
-with empty values (alerts off). The same file holds the Icecat keys, see Product info above. smtp2go works: `mail.smtp2go.com`, 587 or 2525 with
+with empty values (alerts off). The same file holds the Icecat and Kassalapp keys, see Product info above. smtp2go works: `mail.smtp2go.com`, 587 or 2525 with
 `starttls`, or 465 with `tls`. After editing: `systemctl restart browserrenderer-gateway`.
 The postinst resets the file to `root:brgateway` mode 0640 on every configure; keep it
 that way.
