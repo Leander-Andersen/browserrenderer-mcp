@@ -1,6 +1,6 @@
-// Per source: on/off, an optional daily limit, counters per day and the last error. Every outside lookup goes
-// through run().
-// deps: { cfg: { enabled, limits, icecat }, dataDir, now?, log?, debounceMs? }
+// Per source: on/off, an optional daily limit, a limit per minute, counters per day and the last error. Every
+// outside lookup goes through run().
+// deps: { cfg: { enabled, limits, perMinute?, icecat, kassalapp }, dataDir, now?, log?, debounceMs? }
 //   run(id, fn) -> fn()'s { status, info? }, or { status: 'off' | 'limit' } without calling it; never throws ({ status: 'error' })
 //   view() -> one row per source for the admin page (never a key)
 //   flush() writes pending counters at once (shutdown)
@@ -13,7 +13,9 @@ import { writeJsonAtomic } from './state.mjs';
 export const METER_FILE = 'info-meter.json';
 export const KEEP_DAYS = 30;
 export const PAUSE_MS = 10 * 60 * 1000;
-export const SOURCE_LABELS = { icecat: 'Icecat', upcitemdb: 'UPCitemdb', openfoodfacts: 'Open Food Facts', openproductsfacts: 'Open Products Facts' };
+export const SOURCE_LABELS = { icecat: 'Icecat', openfacts: 'Open Facts databases', kassalapp: 'Kassalapp', upcitemdb: 'UPCitemdb' };
+// A little under what each service allows in a minute, so that many users together stay within it.
+export const PER_MINUTE = { openfacts: 14, upcitemdb: 5, kassalapp: 55 };
 
 // UPCitemdb's allowance is per day, so running out of it closes the source until tomorrow.
 const PAUSE_REST_OF_DAY = new Set(['upcitemdb']);
@@ -28,7 +30,9 @@ const count = (v) => (Number.isSafeInteger(v) && v > 0 ? v : 0);
 export function createMeter({ cfg = {}, dataDir, now = Date.now, log = () => {}, debounceMs = 2000 } = {}) {
   const file = dataDir ? path.join(dataDir, METER_FILE) : null;
   const dayOf = (t) => osloDay.format(new Date(t));
-  const secrets = [cfg.icecat?.token, cfg.icecat?.shopname].filter((s) => typeof s === 'string' && s);
+  const isKey = (s) => typeof s === 'string' && s !== '';
+  const secrets = [cfg.icecat?.token, cfg.icecat?.shopname, cfg.kassalapp?.token].filter(isKey);
+  const hasKey = { icecat: () => isKey(cfg.icecat?.token) || isKey(cfg.icecat?.shopname), kassalapp: () => isKey(cfg.kassalapp?.token) };
   // Error words come from the sources; a url or a key must never end up in them.
   const words = (s) => {
     let t = String(s);
@@ -90,6 +94,9 @@ export function createMeter({ cfg = {}, dataDir, now = Date.now, log = () => {},
 
   const isOn = (id) => cfg.enabled?.[id] !== false;
   const limitOf = (id) => (Number.isInteger(cfg.limits?.[id]) ? cfg.limits[id] : null);
+  const perMinute = (id) => (Number.isInteger(cfg.perMinute?.[id]) ? cfg.perMinute[id] : PER_MINUTE[id] ?? null);
+  const calls = {}; // id -> times of the calls in the last minute
+  const lastMinute = (id) => (calls[id] = (calls[id] ?? []).filter((t) => now() - t < 60000));
   const isPaused = (id) => {
     const p = state.paused[id];
     return Boolean(p) && (p.day === dayOf(now()) || p.until > now());
@@ -111,6 +118,12 @@ export function createMeter({ cfg = {}, dataDir, now = Date.now, log = () => {},
       const c = counters(day, id);
       const limit = limitOf(id);
       if (isPaused(id) || (limit !== null && c.asked >= limit)) return { status: 'limit' };
+      // Too many this minute: nothing is sent, and the source is not paused.
+      const recent = lastMinute(id);
+      const max = perMinute(id);
+      if (max !== null && recent.length >= max) return { status: 'limit' };
+      const at = now();
+      recent.push(at);
       c.asked++; // counted before the answer, so lookups in flight cannot pass the limit together
       let r;
       try {
@@ -122,6 +135,8 @@ export function createMeter({ cfg = {}, dataDir, now = Date.now, log = () => {},
       const { error, skipped, retryMs, ...answer } = r;
       if (skipped || answer.status === 'off' || answer.status === 'setup') {
         c.asked--;
+        const i = calls[id].indexOf(at);
+        if (i >= 0) calls[id].splice(i, 1);
       } else {
         if (Object.hasOwn(COUNTED, answer.status)) c[COUNTED[answer.status]]++;
         if (answer.status === 'error') noteError(id, error || 'failed');
@@ -152,7 +167,7 @@ export function createMeter({ cfg = {}, dataDir, now = Date.now, log = () => {},
       }
       return {
         id, label, on: isOn(id),
-        configured: id !== 'icecat' || secrets.length > 0,
+        configured: hasKey[id]?.() ?? true,
         today: t.asked ?? 0, limit: limitOf(id), paused: isPaused(id),
         ok: t.ok ?? 0, notFound: t.notFound ?? 0, restricted: t.restricted ?? 0, errors: t.errors ?? 0,
         found30: month.ok, answered30: month.answered,

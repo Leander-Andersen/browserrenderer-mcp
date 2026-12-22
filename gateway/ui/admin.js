@@ -51,6 +51,12 @@
     ];
     for (const [k, v] of rows) { dl.append(el('dt', '', k), el('dd', '', v)); }
     renderSources(s.sources || []);
+    renderSaved(s.saved);
+  }
+  function renderSaved(v) {
+    const p = $('adm-saved');
+    p.hidden = !v;
+    if (v) p.textContent = `Saved answers: ${v.entries}, ${(v.bytes / 1048576).toFixed(1)} MB. Answered from here: today ${v.hitsToday}, last 30 days ${v.hits30}.`;
   }
   const utc = (iso) => (typeof iso === 'string' ? iso.replace('T', ' ').replace(/\.\d+Z$/, 'Z') : '');
   function renderSources(sources) {

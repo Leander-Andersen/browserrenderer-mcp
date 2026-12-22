@@ -450,7 +450,7 @@ test('product info sources: rows in the status, settings for on/off, and never t
   const meter = createMeter({ cfg: cfg.info, dataDir: dir, log: () => {} });
   await meter.run('icecat', async () => ({ status: 'error', error: `bad token ${TOKEN} at https://live.icecat.biz/api?app_key=${TOKEN}` }));
   await meter.run('upcitemdb', async () => ({ status: 'ok', info: {} }));
-  const admin = createAdmin({ cfg, log: () => {}, fetchImpl, stats: () => ({ sources: meter.view().map((r) => ({ ...r, token: TOKEN })) }) });
+  const admin = createAdmin({ cfg, log: () => {}, fetchImpl, stats: () => ({ sources: meter.view().map((r) => ({ ...r, token: TOKEN })), saved: { entries: 3, bytes: 2048, hitsToday: 1, hits30: 4, token: TOKEN } }) });
   const srv = http.createServer((req, res) => admin.handle(req, res, new URL(req.url, 'http://x')).catch(() => res.end()));
   srv.listen(0, '127.0.0.1');
   await once(srv, 'listening');
@@ -466,11 +466,12 @@ test('product info sources: rows in the status, settings for on/off, and never t
     const post = await fetch(`${base}/admin/api/set`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ setting: 'BRMCP_ICECAT_TOKEN', value: 'x' }) });
     assert.equal(post.status, 400, 'the token cannot be set here');
     const status = await (await fetch(`${base}/admin/api/status`, { headers })).json();
-    assert.deepEqual(status.sources.map((s) => s.id), ['icecat', 'upcitemdb', 'openfoodfacts', 'openproductsfacts']);
+    assert.deepEqual(status.sources.map((s) => s.id), ['icecat', 'openfacts', 'kassalapp', 'upcitemdb']);
     assert.equal(status.sources[0].configured, true);
     assert.equal(status.sources[0].errors, 1);
-    assert.equal(status.sources[1].limit, 90);
-    assert.equal(status.sources[1].ok, 1);
+    assert.equal(status.sources[3].limit, 90);
+    assert.equal(status.sources[3].ok, 1);
+    assert.deepEqual(status.saved, { entries: 3, bytes: 2048, hitsToday: 1, hits30: 4 }, 'named fields only');
     assert.ok(!('token' in status.sources[0]), 'named fields only');
   } finally { srv.closeAllConnections(); srv.close(); }
 });
