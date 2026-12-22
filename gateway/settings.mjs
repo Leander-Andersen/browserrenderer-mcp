@@ -39,6 +39,10 @@ export const SETTINGS = [
     help: 'Ask the two open product databases when no first source knew a product code.' },
   { env: 'BRMCP_INFO_UPCITEMDB_PER_DAY', key: 'infoUpcitemdbPerDay', group: 'Product info', label: 'UPCitemdb lookups per day', type: 'int', def: 90, min: 0, max: 100, clamp: true, restart: true,
     help: 'Most UPCitemdb lookups in one day. Their free service allows 100. 0 = never ask. 0 to 100.' },
+  { env: 'BRMCP_INFO_KASSALAPP', key: 'infoKassalapp', group: 'Product info', label: 'Kassalapp lookups', type: 'bool', def: true, restart: true,
+    help: 'Ask kassal.app for grocery prices. Also needs a token in notify.env.' },
+  { env: 'BRMCP_INFO_KASSALAPP_PER_DAY', key: 'infoKassalappPerDay', group: 'Product info', label: 'Kassalapp lookups per day', type: 'int', def: 320, min: 0, max: 100000, clamp: true, restart: true,
+    help: 'Most Kassalapp lookups in one day. Their free plan allows 10000 a month, about 320 a day. 0 = never ask.' },
 ];
 export const SETTING_BY_ENV = new Map(SETTINGS.map((d) => [d.env, d]));
 

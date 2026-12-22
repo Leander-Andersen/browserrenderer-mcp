@@ -95,10 +95,15 @@ export function loadConfig({ env: envIn = process.env, log = (m) => console.erro
   if (icecatToken && !/^[\x21-\x7e]{1,200}$/.test(icecatToken)) {
     throw new Error('BRMCP_ICECAT_TOKEN must be printable characters without spaces, at most 200');
   }
+  const kassalappToken = str('BRMCP_KASSALAPP_TOKEN');
+  if (kassalappToken && !/^[\x21-\x7e]{1,400}$/.test(kassalappToken)) {
+    throw new Error('BRMCP_KASSALAPP_TOKEN must be printable characters without spaces, at most 400');
+  }
   const info = {
+    kassalapp: { token: kassalappToken },
     icecat: { token: icecatToken, shopname: str('BRMCP_ICECAT_SHOPNAME'), lang: icecatLang },
-    enabled: { icecat: editable.infoIcecat, upcitemdb: editable.infoUpcitemdb, openfoodfacts: editable.infoOpenfacts, openproductsfacts: editable.infoOpenfacts },
-    limits: { upcitemdb: editable.infoUpcitemdbPerDay },
+    enabled: { icecat: editable.infoIcecat, upcitemdb: editable.infoUpcitemdb, openfoodfacts: editable.infoOpenfacts, openproductsfacts: editable.infoOpenfacts, openfacts: editable.infoOpenfacts, kassalapp: editable.infoKassalapp },
+    limits: { upcitemdb: editable.infoUpcitemdbPerDay, kassalapp: editable.infoKassalappPerDay },
   };
 
   return {

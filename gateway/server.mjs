@@ -28,6 +28,9 @@ import { createInfo } from './info.mjs';
 import { createExtraSources } from './info-sources.mjs';
 import { createMeter } from './info-meter.mjs';
 import { createMedia } from './info-media.mjs';
+import { createStore } from './info-store.mjs';
+import { createKassalapp } from './info-kassalapp.mjs';
+import { createGrocery } from './grocery.mjs';
 
 const INSTRUCTIONS =
   'Read pages with browser_page_text; find elements and refs with browser_find. browser_snapshot returns a compact outline by default ' +
@@ -82,12 +85,15 @@ const shopGuard = createShopGuard({ ...shopGuardOptions(process.env), log });
 // Product info view: outside product databases, asked by the gateway itself (no browser), for the page only.
 const infoMeter = createMeter({ cfg: cfg.info, dataDir: cfg.dataDir, log });
 const infoMedia = createMedia({ dataDir: cfg.dataDir, log });
-const info = createInfo({ cfg: cfg.info, media: infoMedia, meter: infoMeter, extraSources: createExtraSources({ cfg: cfg.info, log }), log });
-const ui = createUi({ ui: cfg.ui, upstream: uiUpstream, log, info, media: infoMedia, guard: shopGuard, elkDirect: cfg.elkjopDirect, admin: cfg.admin.enabled, version: VERSION, events });
+const infoStore = createStore({ dataDir: cfg.dataDir, log });
+const kassalapp = createKassalapp({ cfg: cfg.info.kassalapp, log });
+const grocery = createGrocery({ kassalapp, meter: infoMeter, store: infoStore, log });
+const info = createInfo({ cfg: cfg.info, media: infoMedia, meter: infoMeter, store: infoStore, kassalapp, extraSources: createExtraSources({ cfg: cfg.info, log }), log });
+const ui = createUi({ ui: cfg.ui, upstream: uiUpstream, log, info, media: infoMedia, grocery, guard: shopGuard, elkDirect: cfg.elkjopDirect, admin: cfg.admin.enabled, version: VERSION, events });
 // Admin page (/admin, its own Access application). Exit code 75 after "Apply and restart": systemd restarts on failure.
 const admin = createAdmin({
   cfg, version: VERSION, log, exit: (code) => shutdown(code),
-  stats: () => ({ pool: uiUpstream.stats(), sessions: sessions.size, sources: infoMeter.view() }),
+  stats: () => ({ pool: uiUpstream.stats(), sessions: sessions.size, sources: infoMeter.view(), saved: infoStore.view() }),
 });
 if (cfg.admin.enabled) log(cfg.admin.authOff ? 'WARNING: admin auth is OFF (BRMCP_ADMIN_AUTH=off, loopback only)' : 'admin enabled');
 if (!cfg.ui.enabled) log('ui disabled (BRMCP_ACCESS_TEAM/BRMCP_ACCESS_AUD not set)');
@@ -393,6 +399,7 @@ function shutdown(code = 0) {
   log('shutting down');
   clearInterval(reaper);
   infoMeter.flush();
+  infoStore.flush();
   httpServer.close();
   Promise.allSettled([...sessions.values()].map((s) => s.cleanup()).concat(uiUpstream.closeAll())).finally(() => process.exit(code));
   setTimeout(() => process.exit(code), 5000).unref();
