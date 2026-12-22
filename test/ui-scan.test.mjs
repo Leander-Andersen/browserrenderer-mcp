@@ -720,3 +720,63 @@ test('Camera: with only single-shot focus a tap refocuses without a point', { sk
     await page.click('#scan-stop');
   }, { init: camInit });
 });
+
+// ---- the scanner as a full-screen dialog ----
+const boxes = (page) => page.evaluate(() => {
+  const r = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return { top: b.top, left: b.left, right: b.right, bottom: b.bottom, w: b.width, h: b.height }; };
+  return { W: document.documentElement.clientWidth, H: innerHeight, scan: r('#scan'), video: r('#video'), stop: r('#scan-stop'), torch: r('#scan-torch'), caps: r('#scan-caps'), hint: r('#scan-h'), over: document.getElementById('scan').scrollHeight - document.getElementById('scan').clientHeight };
+});
+
+test('Scanner: covers the screen at phone and landscape sizes, with the filters open and the page scrolled; nothing is cut off', { skip }, async () => {
+  for (const viewport of [{ width: 360, height: 640 }, { width: 390, height: 844 }, { width: 844, height: 390 }, { width: 640, height: 360 }, { width: 1280, height: 800 }]) {
+    await withPage(async (page) => {
+      await page.evaluate(() => { for (const d of document.querySelectorAll('details')) { d.hidden = false; d.open = true; } document.body.style.minHeight = '3000px'; });
+      await page.evaluate(fakeCamera(Array(120).fill('0').join('')));
+      await page.evaluate(trackCaps({ torch: true, focusMode: ['single-shot'] }));
+      await page.waitForFunction(() => !document.getElementById('cam').hidden);
+      await page.locator('#cam').scrollIntoViewIfNeeded();
+      await page.evaluate(() => window.scrollBy(0, 120));
+      await page.locator('#cam').dispatchEvent('click');
+      await page.waitForFunction(() => document.getElementById('scan-caps').textContent !== '');
+      const b = await boxes(page);
+      const at = `${viewport.width}x${viewport.height} ${JSON.stringify(b)}`;
+      assert.ok(b.scan.top === 0 && b.scan.left === 0 && b.scan.w >= b.W && b.scan.h >= b.H - 0.5, at);
+      for (const k of ['video', 'stop', 'torch', 'caps', 'hint']) assert.ok(b[k].w > 0 && b[k].top >= 0 && b[k].left >= 0 && b[k].right <= b.W + 0.5 && b[k].bottom <= b.H + 0.5, `${k} inside ${at}`);
+      assert.ok(b.over <= 0, `no scrolling inside: ${at}`);
+      assert.ok(Math.abs(b.video.w - b.video.h) <= 1 && b.video.w >= 200, `square ${at}`);
+      assert.ok(Math.abs((b.video.top + b.video.bottom) / 2 - b.H / 2) <= 12, `centred ${at}`);
+      if (viewport.height > viewport.width) assert.ok(b.stop.top >= b.video.bottom && b.torch.top >= b.video.bottom, `buttons below ${at}`);
+      else assert.ok(b.stop.left >= b.video.right || b.stop.top >= b.video.bottom, `buttons clear of the picture ${at}`);
+      // the shade around the aim box stays inside the picture (it must not grey out the hint and the buttons)
+      assert.equal(await page.$eval('.scan-view', (e) => getComputedStyle(e).overflow), 'hidden');
+      // nothing on the page is drawn above it
+      assert.equal(await page.evaluate(() => [[2, 2], [innerWidth / 2, innerHeight / 2], [2, innerHeight - 2]].every(([x, y]) => !!document.elementFromPoint(x, y).closest('#scan'))), true);
+      await page.click('#scan-stop');
+    }, { init: camInit, viewport });
+  }
+});
+
+test('Scanner: a dialog that takes the focus and gives it back; the page is inert and does not scroll; Esc and Cancel stop the camera', { skip }, async () => {
+  await withPage(async (page) => {
+    const state = () => page.evaluate(() => ({
+      open: !document.getElementById('scan').hidden, focus: document.activeElement.id,
+      overflow: getComputedStyle(document.documentElement).overflowY, inert: document.querySelector('main').inert,
+    }));
+    await openCam(page, { torch: true });
+    assert.deepEqual(await page.$eval('#scan', (e) => [e.getAttribute('role'), e.getAttribute('aria-modal'), e.getAttribute('aria-labelledby')]), ['dialog', 'true', 'scan-h']);
+    assert.deepEqual(await state(), { open: true, focus: 'scan-stop', overflow: 'hidden', inert: true });
+    for (let i = 0; i < 4; i++) { await page.keyboard.press('Tab'); assert.ok(await page.evaluate(() => document.activeElement === document.body || !!document.activeElement.closest('#scan')), 'focus stays inside'); }
+    await page.evaluate(() => document.activeElement.blur());
+    await page.keyboard.press('?');
+    await page.keyboard.press('/');
+    assert.equal(await page.$eval('#help', (e) => e.hidden), true, 'no shortcuts behind the scanner');
+    await page.keyboard.press('Escape');
+    assert.deepEqual(await state(), { open: false, focus: 'cam', overflow: 'visible', inert: false });
+    assert.equal(await page.evaluate(() => window.__tracks.length), 1, 'camera stopped by Esc');
+    await page.click('#cam');
+    await page.waitForSelector('#scan:not([hidden])');
+    await page.click('#scan-stop');
+    assert.deepEqual(await state(), { open: false, focus: 'cam', overflow: 'visible', inert: false });
+    assert.equal(await page.evaluate(() => window.__tracks.length), 2);
+  }, { init: camInit });
+});

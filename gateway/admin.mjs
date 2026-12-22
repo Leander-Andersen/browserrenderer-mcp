@@ -28,6 +28,7 @@ const STATIC = {
   '/admin/admin.js': ['admin.js', 'text/javascript; charset=utf-8'],
   '/admin/admin.css': ['admin.css', 'text/css; charset=utf-8'],
   '/admin/app.css': ['app.css', 'text/css; charset=utf-8'],
+  '/admin/theme.js': ['theme.js', 'text/javascript; charset=utf-8'],
 };
 const SOURCE_FIELDS = ['id', 'label', 'on', 'configured', 'today', 'limit', 'paused', 'ok', 'notFound', 'restricted', 'errors', 'found30', 'answered30', 'lastError'];
 const SAVED_FIELDS = ['entries', 'bytes', 'hitsToday', 'hits30'];

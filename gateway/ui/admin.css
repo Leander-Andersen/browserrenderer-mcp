@@ -1,5 +1,4 @@
 /* Admin page: extends app.css (same palette, blocky borders). */
-.top-links { display: flex; gap: 12px; align-items: center; }
 .ver { font: 600 12px var(--mono); color: var(--muted); }
 .kv { display: grid; grid-template-columns: max-content 1fr; margin: 0; border: 2px solid var(--line); background: var(--field); }
 .kv dt, .kv dd { margin: 0; padding: 6px 12px; border-bottom: 1px solid var(--line-soft); min-width: 0; overflow-wrap: anywhere; }

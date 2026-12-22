@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="referrer" content="no-referrer">
 <title>Price compare</title>
@@ -26,7 +26,8 @@
 <main class="wrap">
   <header class="top">
     <h1>Price compare</h1>
-    <button type="button" id="help-btn" class="link-btn" aria-haspopup="dialog" aria-controls="help" title="Keyboard shortcuts (?)">Shortcuts <kbd>?</kbd></button>
+    <span class="top-links"><span id="theme-ctl" class="theme" role="group" aria-label="Colour theme"></span>
+    <button type="button" id="help-btn" class="link-btn" aria-haspopup="dialog" aria-controls="help" title="Keyboard shortcuts (?)">Shortcuts <kbd>?</kbd></button></span>
   </header>
 
   <form id="search" role="search" autocomplete="off">
@@ -36,7 +37,7 @@
         <input id="q" name="q" type="text" inputmode="search" enterkeyhint="search" spellcheck="false" autocapitalize="off" autocorrect="off" maxlength="300" placeholder="Product code, article number, shop URL or text">
         <button type="button" id="hist-btn" class="secondary" aria-haspopup="true" aria-expanded="false" aria-controls="hist-pop" title="Recent searches (or press the up arrow in the box)" disabled>History <span aria-hidden="true">&#9662;</span></button>
         <button type="button" id="adv-btn" class="secondary" aria-expanded="false" aria-controls="adv-panel" title="Build a search with all / any / none of these words or an exact phrase">Advanced</button>
-        <button type="submit" class="primary" title="Search (Enter)">Search</button>
+        <button type="submit" class="primary act act-search" title="Search (Enter)">Search</button>
       </div>
       <ul id="hist-pop" class="pop" aria-label="Recent searches" hidden></ul>
     </div>
@@ -87,7 +88,7 @@
         <span class="cap">Used / demo</span>
         <span class="checkbox"><input type="checkbox" id="out"><span>Outlet only</span></span>
       </label>
-      <button type="button" id="cam" class="secondary" hidden>Scan barcode</button>
+      <button type="button" id="cam" class="secondary act act-scan" hidden>Scan barcode</button>
     </div>
   </form>
 
@@ -113,22 +114,6 @@
     <ul id="brand-list" class="brand-list" role="group" aria-label="Brands"></ul>
     <p id="brand-empty" class="foot brand-empty" hidden></p>
   </details>
-
-  <div id="scan" class="scan" hidden>
-    <div class="scan-view">
-      <video id="video" playsinline muted></video>
-      <div class="scan-aim" aria-hidden="true"></div>
-      <div id="scan-ring" class="scan-ring" aria-hidden="true" hidden></div>
-    </div>
-    <div class="scan-bar">
-      <span>Line the barcode up inside the box.</span>
-      <span class="scan-btns">
-        <button type="button" id="scan-torch" class="secondary" aria-pressed="false" hidden>Light</button>
-        <button type="button" id="scan-stop" class="secondary">Cancel</button>
-      </span>
-    </div>
-    <p id="scan-caps" class="foot scan-caps"></p>
-  </div>
 
   <p id="note" class="note" hidden></p>
   <div id="live" class="vh" role="status" aria-live="polite" aria-atomic="true"></div>
@@ -182,7 +167,7 @@
         <div class="val big" id="model-val">&#8212;</div>
       </div>
       <div class="box b-name">
-        <div class="box-head"><span class="cap">Product name</span><button type="button" class="copy" id="details" title="What this product is: model, codes, pictures, specifications (i)">Details <kbd>i</kbd></button></div>
+        <div class="box-head"><span class="cap">Product name</span><button type="button" class="copy act act-details" id="details" title="What this product is: model, codes, pictures, specifications (i)">Details <kbd>i</kbd></button></div>
         <h2 class="val name" id="prod-name">Looking up</h2>
       </div>
       <div class="box b-best">
@@ -202,6 +187,22 @@
 
   <section id="pinfo" class="pinfo" aria-labelledby="pinfo-h" hidden></section>
 </main>
+
+<div id="scan" class="scan" role="dialog" aria-modal="true" aria-labelledby="scan-h" hidden>
+  <p id="scan-h" class="scan-hint">Line the barcode up inside the box.</p>
+  <div class="scan-view">
+    <video id="video" playsinline muted></video>
+    <div class="scan-aim" aria-hidden="true"></div>
+    <div id="scan-ring" class="scan-ring" aria-hidden="true" hidden></div>
+  </div>
+  <div class="scan-foot">
+    <p id="scan-caps" class="foot scan-caps"></p>
+    <div class="scan-btns">
+      <button type="button" id="scan-torch" class="secondary" aria-pressed="false" hidden>Light</button>
+      <button type="button" id="scan-stop" class="secondary">Cancel</button>
+    </div>
+  </div>
+</div>
 
 <div id="outlet" class="overlay" role="dialog" aria-modal="true" aria-labelledby="outlet-h" hidden>
   <div class="sheet wide">
