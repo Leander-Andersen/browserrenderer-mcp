@@ -1,4 +1,4 @@
-// Price compare page. All shop data is untrusted: it is only ever put into the page with
+// Lookup page: what a product is and what it costs. All shop data is untrusted: it is only ever put into the page with
 // textContent / createElement, never as HTML.
 (() => {
   'use strict';
@@ -123,6 +123,9 @@
     ocopies: [], ostate: new Map(), octl: null, ofrom: null, ocur: -1, orow: null, // the outlet panel
     fastOk: false,
     infoOk: false, // the server has product details (/ui/api/info)
+    groceryOk: false, // ... and the grocery search
+    in: store.get('in') === 'food' ? 'food' : '', // what typed words are searched in ('' = electronics)
+    gheld: null, // the grocery list while a product from it is open: { q, y, i }
     sel: new Set(), // checked leaf categories (unified ids)
     cats: new Map(), // unified id -> English name (all leaves the server offers)
     groups: [], // [{ id, name, items: [{ id, name }] }]
@@ -192,7 +195,7 @@
       ul.append(li);
     }
     renderHistBtn();
-    $('recent').hidden = S.recent.length === 0 || !$('results').hidden || !$('cands').hidden || !$('pinfo').hidden;
+    $('recent').hidden = S.recent.length === 0 || !$('results').hidden || !$('cands').hidden || !$('pinfo').hidden || !$('groc').hidden;
   }
   function remember(text) {
     S.recent = [text, ...S.recent.filter((s) => s !== text)].slice(0, RECENT_MAX);
@@ -220,7 +223,7 @@
   function clearProduct() {
     if (S.pctl) S.pctl.abort();
     S.pctl = null; S.rows = new Map(); S.pjRow = null; S.done = false; S.digits = '';
-    if (info.embedded()) info.close();
+    if (info.embedded() || info.lookup()) info.close();
     $('details').hidden = false;
     $('results').hidden = true; $('rows').replaceChildren(); $('prod-foot').textContent = ''; $('prod-recheck').hidden = true; S.pcheck = null;
   }
@@ -234,6 +237,7 @@
     closeOutlet(false);
     info.close(); S.under = null;
     clearProduct();
+    groceries.reset(); S.gheld = null;
     $('cands').hidden = true;
     $('cands-list').replaceChildren(); $('cands-status').replaceChildren();
     $('cands-foot').textContent = ''; $('sort-hint').hidden = true; $('brand-line').hidden = true;
@@ -506,9 +510,8 @@
   function setBackLabel() {
     $('back').firstChild.textContent = S.lq && detect(S.lq.q).kind === 'text' ? '← Back to results ' : '← Back ';
   }
-  async function compare(digits, ctl) {
-    setBackLabel();
-    S.digits = digits;
+  // An empty table: one row per shop, and Prisjakt's when it is ticked.
+  function shopRows() {
     S.rows = new Map(); S.pjRow = null; S.done = false; S.rsort = null; updateRowSortUi();
     const ul = $('rows');
     ul.replaceChildren();
@@ -518,6 +521,19 @@
       ul.append(li);
     }
     if (S.pj) { S.pjRow = { li: skeletonRow('prisjakt'), result: null }; ul.append(S.pjRow.li); }
+    return ul;
+  }
+  // The stream is over: a row that never got an answer says so, and the cheapest is marked. pjLater: Prisjakt is asked next.
+  function closeRows(pjLater) {
+    S.done = true;
+    for (const [site, r] of S.rows) if (!r.result) { r.result = { site, status: 'error' }; fillRow(r.li, site, r.result); }
+    if (S.pjRow && !S.pjRow.result && !pjLater) fillPrisjakt(S.pjRow.li, null);
+    markBest();
+  }
+  async function compare(digits, ctl) {
+    setBackLabel();
+    S.digits = digits;
+    const ul = shopRows();
     $('cands').hidden = true; $('results').hidden = false; $('recent').hidden = true;
     $('prod-foot').textContent = '';
     renderHeader();
@@ -546,13 +562,7 @@
         S.pjRow.result = o.prisjakt;
         fillPrisjakt(S.pjRow.li, o.prisjakt);
         renderHeader();
-      } else if (o.done) {
-        S.done = true;
-        for (const [site, r] of S.rows) if (!r.result) { r.result = { site, status: 'error' }; fillRow(r.li, site, r.result); }
-        if (S.pjRow && !S.pjRow.result) fillPrisjakt(S.pjRow.li, null);
-        markBest();
-        renderHeader();
-      }
+      } else if (o.done) closeRows(false);
     };
     for (;;) {
       const { value, done } = await reader.read();
@@ -562,17 +572,208 @@
       while ((i = buf.indexOf('\n')) >= 0) { handle(buf.slice(0, i)); buf = buf.slice(i + 1); }
     }
     if (buf.trim()) handle(buf);
-    if (!S.done) {
-      S.done = true;
-      for (const [site, r] of S.rows) if (!r.result) { r.result = { site, status: 'error' }; fillRow(r.li, site, r.result); }
-      markBest();
-    }
+    if (!S.done) closeRows(false);
     const best = [...S.rows.values()].some((r) => r.result && r.result.status === 'ok');
     if (!best) {
       if (S.under) S.under.noShop = true; else showNoShop(digits);
     }
     else { S.pcheck = { digits, ctl }; autoProduct(digits, ctl).catch(() => {}); }
   }
+
+  // ---- a scanned or typed code: what it is (the product view), then what it costs where such things are sold ----
+  // The view reads one stream; the server's plan line says which price part belongs under it.
+  const table = $('results'); // the shop table is lent to the product view and goes back before the view is emptied
+  const tableHome = [table.parentNode, table.nextElementSibling];
+  function lookupPrices(digits) {
+    let st = null; let wait = null; let groc = null;
+    const shopsPlanned = () => !!st.plan && st.plan.prices === 'shops';
+    function offer(site, o) {
+      const r = S.rows.get(site);
+      r.result = { ...o, site };
+      fillRow(r.li, site, r.result);
+      renderHeader();
+    }
+    function buildRows() {
+      if (st.rows) return;
+      st.rows = true;
+      shopRows();
+      for (const [site, o] of st.offers) offer(site, o);
+      renderHeader();
+    }
+    function render() {
+      const prices = st.plan ? st.plan.prices : '';
+      // nobody knows the code: no price part, unless Prisjakt has one
+      const lost = st.done && !st.known && !(S.pjRow && S.pjRow.result && typeof S.pjRow.result.low === 'number');
+      if (prices === 'shops' && !lost) buildRows();
+      wait.hidden = !!st.plan || st.done;
+      const food = prices === 'grocery' && !lost;
+      groc.hidden = !food;
+      if (food) {
+        const waiting = !st.done && !st.kstatus;
+        const sig = JSON.stringify([waiting, st.prices, st.kstatus]);
+        if (sig !== st.sig) {
+          st.sig = sig;
+          Grocery.renderPrices(groc, { waiting, failed: !['ok', 'not_found'].includes(st.kstatus), prices: st.prices, money });
+        }
+      }
+      table.hidden = !(prices === 'shops' && st.rows && !lost);
+      table.classList.toggle('no-model', ['food', 'beauty', 'petfood'].includes(st.plan && st.plan.kind));
+      if (table.hidden) { if (S.list === $('rows')) S.list = null; } else if (S.list !== $('rows')) { S.list = $('rows'); setCur(0, false); }
+    }
+    // Prisjakt's row is asked for separately, and only now: the server has the shops in memory.
+    async function prisjakt(ctl) {
+      let got = null;
+      try {
+        const res = await apiWait('/ui/api/compare', { code: digits, prisjakt: '1' }, ctl.signal);
+        if (res.ok) await readNdjson(res, (o) => { if ('prisjakt' in o) got = o.prisjakt; });
+      } catch { /* shown as not found */ }
+      if (ctl.signal.aborted || !S.pjRow) return;
+      S.pjRow.result = got;
+      fillPrisjakt(S.pjRow.li, got);
+      markBest();
+    }
+    async function followUp(ctl) {
+      if (S.pjRow) {
+        await prisjakt(ctl);
+        if (ctl.signal.aborted) return;
+        render();
+      }
+      if ([...S.rows.values()].some((r) => r.result && r.result.status === 'ok')) {
+        S.pcheck = { digits, ctl };
+        await autoProduct(digits, ctl);
+      }
+    }
+    return {
+      mount(node) {
+        st = { ctl: new AbortController(), plan: null, offers: new Map(), prices: [], kstatus: '', done: false, known: true, rows: false, sig: '' };
+        S.pctl = st.ctl; S.digits = digits; S.rows = new Map(); S.pjRow = null; S.done = false; S.pcheck = null;
+        wait = el('p', 'gp-state gp-wait', 'Looking for prices');
+        groc = el('section', 'gbox');
+        groc.setAttribute('aria-label', 'Grocery prices');
+        $('rows').replaceChildren(); $('prod-recheck').hidden = true; $('prod-foot').textContent = '';
+        $('details').hidden = true; // the details are already around the table
+        table.classList.add('in-lookup');
+        node.append(wait, groc, table);
+        render();
+      },
+      line(o) {
+        if (o.plan) st.plan = o.plan;
+        else if (o.source) {
+          if (o.source === 'kassalapp') { st.kstatus = o.status; if (Array.isArray(o.prices)) st.prices = o.prices; }
+          const site = o.source.startsWith('shop:') ? o.source.slice(5) : '';
+          if (SHOP_IDS.includes(site)) {
+            const got = o.offer && typeof o.offer === 'object' ? o.offer : { status: o.status === 'ok' ? 'error' : o.status, retry_in_s: o.retry_in_s };
+            st.offers.set(site, got);
+            if (st.rows) offer(site, got);
+          }
+        } else return; // the done line is handled by end()
+        render();
+      },
+      end({ failed, known }) {
+        st.done = true; st.known = failed || known;
+        // Prisjakt may know a code nobody else does, so its row is wanted even then
+        if (shopsPlanned() && (S.pj || st.known)) buildRows();
+        const more = !failed && shopsPlanned() && st.rows;
+        if (st.rows) closeRows(more);
+        render();
+        if (more) followUp(st.ctl).catch(() => {});
+      },
+      unmount() {
+        st.ctl.abort();
+        if (S.list === $('rows')) S.list = null;
+        table.classList.remove('in-lookup', 'no-model');
+        table.hidden = true;
+        tableHome[0].insertBefore(table, tableHome[1]);
+        $('details').hidden = false;
+      },
+    };
+  }
+  function showLookup(digits) {
+    closeOutlet(false);
+    $('cands').hidden = true; $('recent').hidden = true; $('groc').hidden = true;
+    S.list = null; S.cur = -1;
+    info.open({ code: digits, lookup: lookupPrices(digits) });
+  }
+
+  // ---- groceries by name ----
+  const groceries = Grocery.list({
+    section: $('groc'), list: $('groc-list'), more: $('groc-more'), foot: $('groc-foot'), money, say,
+    fetch: async (params, signal) => {
+      const res = await fetch(`/ui/api/grocery?${new URLSearchParams(params)}`, { signal, credentials: 'same-origin', headers: { accept: 'application/json' } });
+      if (res.status === 429) throw new Error('Too many searches at once. Wait a moment and try again.');
+      if (res.status === 403) throw new Error('Your session has expired. Reload the page to sign in again.');
+      return res;
+    },
+  });
+  async function searchGroceries(query, ctl) {
+    $('results').hidden = true; $('cands').hidden = true; $('recent').hidden = true;
+    const why = await groceries.search(query, ctl.signal);
+    if (ctl.signal.aborted) return;
+    if (why) { $('groc').hidden = true; note(why, true); q.focus(); return; }
+    useList($('groc-list'), false);
+    say(`${$('groc-list').children.length} matches. Use the arrow keys and Enter to choose.`);
+  }
+  async function moreGroceries() {
+    if ($('groc').hidden || !S.ctl) return;
+    const ctl = S.ctl;
+    await runSafe(async () => { const why = await groceries.more(ctl.signal); if (why) note(why, true); }, ctl);
+  }
+  function holdGroceries(i) {
+    S.gheld = { q: S.lq ? S.lq.q : '', y: window.scrollY, i };
+    $('groc').hidden = true; S.list = null; S.cur = -1;
+  }
+  async function chooseGrocery(li) {
+    const code = li.dataset.code;
+    if (!isCode(code)) { say('This product has no barcode to look it up with'); return; }
+    holdGroceries([...$('groc-list').children].indexOf(li));
+    navPush(S.lq, code);
+    await showProduct(code);
+  }
+  function restoreGroceries() {
+    const held = S.gheld;
+    S.gheld = null;
+    clearProduct(); note('');
+    applySettings(S.lq);
+    $('recent').hidden = true; $('groc').hidden = false;
+    S.list = $('groc-list');
+    const li = S.list.children[held.i];
+    window.scrollTo(0, held.y);
+    if (li) { S.navigated = true; setCur(held.i, false); li.focus({ preventScroll: true }); }
+    say('Back to the results');
+  }
+
+  // ---- Electronics | Groceries: what typed words are searched in ----
+  const inFood = () => S.groceryOk && S.in === 'food';
+  function updateKindUi() {
+    $('kind').hidden = !S.groceryOk;
+    for (const b of $('kind').querySelectorAll('button')) {
+      const on = (b.dataset.kind === 'food') === inFood();
+      b.setAttribute('aria-checked', String(on));
+      b.tabIndex = on ? 0 : -1;
+    }
+    document.body.classList.toggle('in-food', inFood());
+  }
+  function setKind(kind) {
+    if (!S.groceryOk || kind === S.in) return;
+    S.in = kind; store.set('in', kind);
+    updateKindUi();
+    say(`Searching in ${kind === 'food' ? 'groceries' : 'electronics'}`);
+    if (detect(q.value).kind === 'text') search();
+  }
+  $('kind').addEventListener('click', (e) => { const b = e.target.closest('button[data-kind]'); if (b) setKind(b.dataset.kind === 'food' ? 'food' : ''); });
+  $('kind').addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
+    e.preventDefault(); e.stopPropagation();
+    const kind = e.key === 'Home' ? '' : e.key === 'End' ? 'food' : S.in === 'food' ? '' : 'food';
+    setKind(kind);
+    $('kind').querySelector(`[data-kind="${kind || 'el'}"]`).focus();
+  });
+  $('groc-more').addEventListener('click', () => moreGroceries());
+  $('groc-list').addEventListener('click', (e) => { const li = e.target.closest('#groc-list > li'); if (li) chooseGrocery(li); });
+  $('groc-list').addEventListener('focusin', (e) => {
+    const li = e.target.closest && e.target.closest('#groc-list > li');
+    if (li) { S.navigated = true; setCur([...$('groc-list').children].indexOf(li), false); }
+  });
 
   // ---- text search: one merged candidate list over one or all shops ----
   const STATE_TEXT = { wait: 'searching', not_found: 'nothing found', no_category: 'Not sold here', no_outlet: 'no outlet items', fast_only: 'needs Fast Elkjøp', blocked: 'blocked', timeout: 'timed out', error: 'error' };
@@ -1388,6 +1589,7 @@
       if (lq.fast === true) p.set('fast', '1'); else if (lq.fast === false) p.set('fast', '0'); // no param: the viewer's own setting
       if (lq.out) p.set('out', '1');
       if (lq.grp === false) p.set('grp', '0');
+      if (lq.in === 'food') p.set('in', 'food');
       search = `?${p}`;
     }
     return location.pathname + search + (spec ? `#/p/${encodeURIComponent(spec)}` : '');
@@ -1413,7 +1615,7 @@
       lq: text.trim() ? {
         q: text, shop: shop && SHOP_NAME[shop] ? shop : 'all', cat: (p.get('cat') || '').split(',').filter(Boolean),
         brand: (p.get('brand') || '').split(',').map((x) => x.trim()).filter(brandOk).slice(0, BRAND_MAX),
-        sort: SORT_IDS.includes(p.get('sort')) ? p.get('sort') : 'best', pj: p.get('pj') === '1', fast: p.get('fast') === '1' ? true : p.get('fast') === '0' ? false : null, out: p.get('out') === '1', grp: p.get('grp') !== '0',
+        sort: SORT_IDS.includes(p.get('sort')) ? p.get('sort') : 'best', pj: p.get('pj') === '1', fast: p.get('fast') === '1' ? true : p.get('fast') === '0' ? false : null, out: p.get('out') === '1', grp: p.get('grp') !== '0', in: p.get('in') === 'food' ? 'food' : '',
       } : null,
     };
   }
@@ -1429,9 +1631,12 @@
     if (S.fastOk && lq.fast !== null) { S.fast = lq.fast; fastBox.checked = lq.fast; }
     S.out = lq.out === true; outBox.checked = S.out;
     S.grp = lq.grp !== false; updateGrpUi();
+    // the switch only means something for words: a code leaves it as it was
+    if (detect(lq.q).kind === 'text') S.in = lq.in === 'food' ? 'food' : '';
+    updateKindUi();
   }
   const bkeys = (a) => (a.brand || []).map((x) => x.toLowerCase()).sort();
-  const sameSearch = (a, b) => a && b && JSON.stringify([a.q, a.shop, a.cat, bkeys(a), a.pj, a.fast, !!a.out]) === JSON.stringify([b.q, b.shop, b.cat, bkeys(b), b.pj, b.fast, !!b.out]);
+  const sameSearch = (a, b) => a && b && JSON.stringify([a.q, a.shop, a.cat, bkeys(a), a.pj, a.fast, !!a.out, a.in || '']) === JSON.stringify([b.q, b.shop, b.cat, bkeys(b), b.pj, b.fast, !!b.out, b.in || '']);
 
   // The list stays in memory (its rows are only hidden) while a product is open.
   function holdList(id) {
@@ -1460,10 +1665,14 @@
     say('Back to the results');
     autoCheck();
   }
-  async function showProduct(spec) {
+  // asCode: show it as a looked-up code (also what a grocery row opens) instead of the shop comparison
+  async function showProduct(spec, { asCode = false } = {}) {
     if (S.merger && !$('cands').hidden) holdList();
+    if (!$('groc').hidden) holdGroceries(Math.max(0, S.cur));
     cancelChecks(); // an open product has the request slots; the list's checks go on when it is back
     clearProduct();
+    const grocery = !!S.lq && S.lq.in === 'food' && detect(S.lq.q).kind === 'text';
+    if ((asCode || grocery) && S.infoOk && /^\d{8,14}$/.test(spec) && isCode(spec)) { note(''); return showLookup(spec); }
     $('cands').hidden = true; $('recent').hidden = true;
     setBackLabel();
     const ctl = new AbortController(); S.pctl = ctl;
@@ -1500,7 +1709,7 @@
     say,
     copy,
     format: (code) => formatCode(code, S.ctype),
-    search: (text) => { q.value = text; search(); },
+    search: (text) => { S.in = ''; updateKindUi(); q.value = text; search(); }, // the button says shops
     back: () => goBack(),
   });
   // What a result row can be looked up by: its code, else brand and model.
@@ -1527,6 +1736,7 @@
   }
   function openDetails(spec, from) {
     if (!spec || info.isOpen()) return;
+    spec = { ...spec, from: 'shops' }; // picked from a shop's list: it is electronics
     closeOutlet(false);
     const n = $('note');
     S.under = { url: here(), y: window.scrollY, focus: from || document.activeElement, shown: UNDER.filter((id) => !$(id).hidden), list: S.list, note: n.hidden ? null : { text: n.textContent, bad: n.classList.contains('bad') } };
@@ -1593,6 +1803,7 @@
     }
     if (lq) {
       if (S.saved && S.merger && sameSearch(S.lq, lq)) { S.lq.sort = lq.sort; S.lq.grp = lq.grp; return restoreList(); }
+      if (S.gheld && sameSearch(S.lq, lq) && lq.q === S.gheld.q) return restoreGroceries();
       await S.ready;
       resetView();
       applySettings(lq);
@@ -1632,13 +1843,16 @@
     resetView();
     if (d.kind === 'error') { note(d.message, true); q.focus(); return; }
     remember(text.trim());
-    S.lq = { q: text.trim(), shop: S.shop, cat: [...S.sel].filter((id) => S.cats.has(id)), brand: S.bsel.filter(brandOk).slice(0, BRAND_MAX), sort: S.sort, pj: S.pj, fast: S.fastOk ? S.fast : null, out: S.out, grp: S.grp };
+    // before the config is in, the wish is kept; after it, only what the server can do
+    S.lq = { q: text.trim(), in: S.in === 'food' && (S.groceryOk || !S.configured) ? 'food' : '', shop: S.shop, cat: [...S.sel].filter((id) => S.cats.has(id)), brand: S.bsel.filter(brandOk).slice(0, BRAND_MAX), sort: S.sort, pj: S.pj, fast: S.fastOk ? S.fast : null, out: S.out, grp: S.grp };
     if (opts.push === false) navReplace(S.lq); else navPush(S.lq);
     const ctl = new AbortController(); S.ctl = ctl;
     q.blur();
     await runSafe(async () => {
-      if (d.kind === 'code') return compare(d.digits, ctl);
-      if (d.kind === 'text') return searchText(d.query, ctl);
+      await S.ready; // what the server offers decides the way
+      if (ctl.signal.aborted) return undefined;
+      if (d.kind === 'code') return S.infoOk ? showLookup(d.digits) : compare(d.digits, ctl);
+      if (d.kind === 'text') return inFood() ? searchGroceries(d.query, ctl) : searchText(d.query, ctl);
       note('Looking up the product...');
       // An article number needs a shop: with "All shops" selected it is looked up at the first one.
       const site = S.shop === 'all' ? SHOP_IDS[0] : S.shop;
@@ -1650,7 +1864,7 @@
       q.focus();
       return undefined;
     }, ctl);
-    if (!S.list && !$('note').hidden) q.focus();
+    if (!S.list && !$('note').hidden && !info.isOpen()) q.focus();
   }
 
   // ---- clipboard ----
@@ -1733,6 +1947,7 @@
     S.ctype = t; ctypeSel.value = t; store.set('ctype', t);
     say(`Code type ${CTYPE_LABEL[t]}`);
     if (S.digits) renderHeader();
+    info.render();
   }
   // ---- brand list: the brands of the current results (shop facets and loaded items), checkboxes, re-searches when changed ----
   // The pool only grows while the query and categories stay the same, so checking one brand does not shrink the list.
@@ -1809,7 +2024,7 @@
         const d = S.digits;
         if (!d || $('results').hidden || cam.active()) return;
         say(`Comparing again: ${what}`);
-        showProduct(d);
+        showProduct(d, { asCode: info.lookup() });
       }, 600);
     }
   }
@@ -1827,7 +2042,7 @@
   function clearBrands() { S.bsel = []; renderBrands(); say('Brands cleared'); brandSearchSoon(); }
   function openBrands() {
     const d = $('brand-panel');
-    if (d.hidden) return;
+    if (d.hidden || inFood()) return;
     d.open = true;
     const first = $('brand-list').querySelector('input') || (!$('brand-find').hidden && $('brand-filter')) || $('brand-panel').querySelector('summary');
     if (first) first.focus();
@@ -1991,7 +2206,7 @@
   }
   function openCats() {
     const d = $('cat-panel');
-    if (d.hidden) return;
+    if (d.hidden || inFood()) return;
     d.open = true;
     focusTreeItem(S.treeCur && S.treeCur.isConnected ? S.treeCur : $('cat-tree').querySelector('[role="treeitem"]'));
   }
@@ -2332,6 +2547,7 @@
     const li = curItem();
     if (!li) return;
     if (S.list === $('cands-list')) { chooseGroup(Number(li.dataset.id)); return; }
+    if (S.list === $('groc-list')) { chooseGrocery(li); return; }
     if (li.dataset.url) window.open(li.dataset.url, '_blank', 'noopener,noreferrer');
   }
 
@@ -2345,7 +2561,7 @@
       if (cam.active()) { e.preventDefault(); stopScan(); q.focus(); return; }
       if (t === q) {
         e.preventDefault();
-        if (q.value) { q.value = ''; S.histIdx = -1; } else if (!$('results').hidden || !$('cands').hidden || !$('note').hidden) resetView();
+        if (q.value) { q.value = ''; S.histIdx = -1; } else if (!$('results').hidden || !$('cands').hidden || !$('groc').hidden || info.lookup() || !$('note').hidden) resetView();
         return;
       }
       if ((!$('results').hidden || (info.isOpen() && !info.embedded())) && (!isTyping(t) || t.tagName === 'SELECT')) { e.preventDefault(); goBack(); return; }
@@ -2364,6 +2580,7 @@
       if (e.code === 'KeyS') { e.preventDefault(); cycleSort(); return; }
       if (e.code === 'KeyT') { e.preventDefault(); setCtype(CTYPES[(CTYPES.indexOf(S.ctype) + 1) % CTYPES.length]); return; }
       if (e.code === 'KeyP') { e.preventDefault(); setPj(!S.pj); return; }
+      if (e.code === 'KeyG') { e.preventDefault(); setKind(S.in === 'food' ? '' : 'food'); return; }
       if (e.code === 'KeyE') { e.preventDefault(); setFast(!S.fast); return; }
       if (e.code === 'KeyO') { e.preventDefault(); setOut(!S.out); return; }
       if (e.code === 'KeyC') { e.preventDefault(); openCats(); return; }
@@ -2399,7 +2616,7 @@
       case '?': e.preventDefault(); toggleHelp(true); break;
       case 'ArrowDown': case 'j': if (S.list) { e.preventDefault(); setCur(S.navigated ? S.cur + 1 : Math.max(S.cur, 0), true); } break;
       case 'ArrowUp': case 'k': if (S.list) { e.preventDefault(); if (S.cur <= 0 && e.key === 'ArrowUp') focusBox(true); else setCur(S.navigated ? S.cur - 1 : Math.max(S.cur, 0), true); } break;
-      case 'Enter': case 'o': if (S.list && (t === document.body || (t.parentElement && t.parentElement === S.list) || t.closest && t.closest('#rows, #cands-list'))) { e.preventDefault(); activate(); } break;
+      case 'Enter': case 'o': if (S.list && (t === document.body || (t.parentElement && t.parentElement === S.list) || t.closest && t.closest('#rows, #cands-list, #groc-list'))) { e.preventDefault(); activate(); } break;
       case 'ArrowLeft': case 'ArrowRight': {
         const li = S.list === $('cands-list') ? curItem() : null;
         if (li && li.dataset.lk.startsWith('s:') && (t === document.body || t.closest('#cands-list')) && serStep(li, e.key === 'ArrowRight' ? 1 : -1)) e.preventDefault();
@@ -2410,7 +2627,10 @@
         if (li && li.dataset.lk.startsWith('s:') && t.parentElement === S.list) { e.preventDefault(); serToggle(li); }
         break;
       }
-      case 'l': if (!$('cands').hidden && !$('more').hidden) { e.preventDefault(); loadMore(); } break;
+      case 'l':
+        if (!$('cands').hidden && !$('more').hidden) { e.preventDefault(); loadMore(); }
+        else if (!$('groc').hidden && !$('groc-more').hidden) { e.preventDefault(); moreGroceries(); }
+        break;
       case 'c': { const li = curItem(); if (li && li.dataset.price) { e.preventDefault(); copy(li.dataset.price, `price ${li.dataset.price}`); } break; }
       case 'v': if (S.list === $('cands-list')) { e.preventDefault(); toggleBreak(); } break;
       case 's': if (S.list === $('cands-list') && curItem()) { e.preventDefault(); checkCurrent(); } break;
@@ -2418,8 +2638,8 @@
       case 'Backspace': if (!$('results').hidden || (info.isOpen() && !info.embedded())) { e.preventDefault(); goBack(); } break;
       case 'i': e.preventDefault(); detailsButton(); break;
       // the open details have their own Copy buttons; the product behind them is not what is on screen
-      case 'e': if (!info.isOpen() || info.embedded()) copyCode(e); break;
-      case 'm': if (!info.isOpen() || info.embedded()) copyModel(e); break;
+      case 'e': if (!info.isOpen() || info.embedded() || info.lookup()) copyCode(e); break;
+      case 'm': if (!info.isOpen() || info.embedded() || info.lookup()) copyModel(e); break;
       default:
     }
   });
@@ -2447,6 +2667,8 @@
       $('appver').hidden = !ver;
       $('admin-link').hidden = cfg.admin !== true;
       S.infoOk = cfg.info === true;
+      S.groceryOk = cfg.grocery === true;
+      updateKindUi();
       if (Array.isArray(cfg.categories) && cfg.categories.length) {
         S.groups = cfg.categories.map((g) => ({ id: String(g.id), name: String(g.name), name_no: String(g.name_no || ''), items: (Array.isArray(g.items) ? g.items : []).map((c) => ({ id: String(c.id), name: String(c.name), name_no: String(c.name_no || '') })) }));
         for (const g of S.groups) for (const c of g.items) S.cats.set(c.id, c.name);
@@ -2462,7 +2684,7 @@
       $('fast-field').hidden = !S.fastOk;
     } catch { /* the page works without it */ }
   }
-  S.ready = loadConfig();
+  S.ready = loadConfig().then(() => { S.configured = true; });
   updateSortUi();
   renderBrands();
   renderRecent();
