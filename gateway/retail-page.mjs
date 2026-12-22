@@ -159,6 +159,25 @@ export function trimPowerOutlet(o) {
   };
 }
 
+// Documents and the main picture of one /api/v2/products or productlists item (power.no): the EU product sheet and
+// the manuals, as paths on the shop's media host. Only collected in full mode; -> { docs, image }.
+export function trimPowerDocs(p) {
+  const docs = [];
+  if (!p || typeof p !== 'object') return { docs, image: '' };
+  const fiche = cleanText(p.productFicheFileName, 300);
+  if (fiche) docs.push({ fiche: true, path: fiche });
+  for (const m of Array.isArray(p.productManuals) ? p.productManuals.slice(0, 30) : []) {
+    if (!m || typeof m !== 'object') continue;
+    const path = cleanText(m.filepath, 300);
+    if (path) docs.push({ path, title: cleanText(m.title, 120), kind: typeof m.manualType === 'number' ? m.manualType : 0, lang: cleanText(m.languageDisplayName, 20) });
+  }
+  const img = p.productImage && typeof p.productImage === 'object' ? p.productImage : {};
+  const jpgs = (Array.isArray(img.variants) ? img.variants : []).filter((v) => v && /\.(jpe?g|png|webp)$/i.test(v.filename || ''));
+  const pick = jpgs.find((v) => v.width === 600 && /\.jpe?g$/i.test(v.filename)) || jpgs[0];
+  const image = pick && img.basePath ? cleanText(img.basePath + '/' + pick.filename, 400) : '';
+  return { docs, image };
+}
+
 // Elkjøp outlet records carry a 16 character GTIN: "10" + the grade digit + the EAN-13 of the new product.
 // -> the EAN (digits) for those, the plain digits (14 at most) for anything else.
 export function elkEan(s) {
@@ -749,6 +768,18 @@ export async function retailMain(page, P) {
       }
       return rows;
     }, html).catch(() => []);
+    // The document links [href, label] and the main picture, from the fetched document (html) or the rendered one.
+    const docsOf = (tab2, html) => tab2.evaluate((h) => {
+      const doc = h === null ? document : new DOMParser().parseFromString(h, 'text/html');
+      const docs = [];
+      for (const a of doc.querySelectorAll('a[href^="/document/"]')) {
+        const s = a.querySelector('span');
+        docs.push([(a.getAttribute('href') || '').slice(0, 300), ((s || a).textContent || '').trim().slice(0, 120)]);
+        if (docs.length >= 40) break;
+      }
+      const og = doc.querySelector('meta[property="og:image"]');
+      return { docs, image: og ? (og.getAttribute('content') || '').slice(0, 400) : '' };
+    }, html).catch(() => ({}));
     // Fast path: the product document fetched on the shop's origin (no rendering). null = use the tab instead.
     const productFast = async (id) => {
       if (!(await warm(tab, base))) return undefined;
@@ -760,7 +791,7 @@ export async function retailMain(page, P) {
       if (!ld) return undefined;
       const sku = ld.sku || id;
       const [d] = await dyn([sku]);
-      return { id: sku, url: pg.u, ld, dyn: d, specs: full ? await specsOf(tab, pg.t) : [] };
+      return { id: sku, url: pg.u, ld, dyn: d, specs: full ? await specsOf(tab, pg.t) : [], ...(full ? await docsOf(tab, pg.t) : {}) };
     };
     const product = async (id) => {
       const fast = await productFast(id).catch(() => undefined);
@@ -788,7 +819,7 @@ export async function retailMain(page, P) {
           return rows;
         }).catch(() => []);
       }
-      return { id: sku, url: tab.url(), ld, dyn: d, specs };
+      return { id: sku, url: tab.url(), ld, dyn: d, specs, ...(full ? await docsOf(tab, null) : {}) };
     };
     if (q.kind === 'id') {
       const d = await product(q.value);
@@ -1418,14 +1449,21 @@ export async function retailMain(page, P) {
       return { status: r.status(), text: await r.text() };
     };
     const jsonOf = (t) => { try { return JSON.parse(t); } catch (e) { return null; } };
+    // Full mode: documents come with the same answers that list the products, so they are kept from those.
+    const extras = new Map();
+    const keep = (raws) => {
+      if (!full) return;
+      for (const x of Array.isArray(raws) ? raws : []) if (x && x.productId !== undefined) extras.set(cleanText(x.productId, 12), trimPowerDocs(x));
+    };
     const detailOf = async (api) => {
       const r = await get(base + '/product/p-' + ENC(api.id) + '/');
       const ld = trimLd(ldFromHtml(r.text)).find((p) => p.sku || p.name) || null;
-      return { status: 'ok', detail: { id: api.id, url: base + api.url, api, ld, specs: [] } };
+      return { status: 'ok', detail: { id: api.id, url: base + api.url, api, ld, specs: [], ...(extras.get(api.id) || {}) } };
     };
     if (q.kind === 'id') {
       const a = jsonOf((await get(base + '/api/v2/products?ids=' + ENC(q.value) + '&allowWebStatus8=true')).text);
       const api = Array.isArray(a) && a[0] ? trimPower(a[0]) : null;
+      keep(a);
       return api && api.title ? detailOf(api) : { status: 'not_found' };
     }
     if (q.o) {
@@ -1465,7 +1503,7 @@ export async function retailMain(page, P) {
       const js = [];
       for (let i = 0; i < catIds.length; i += 6) {
         const got = await Promise.all(catIds.slice(i, i + 6).map(async (id) => jsonOf((await get(powerUrl(base, q.value, id, Math.min(100, OFF + want), 0, q.sort, q.outletOnly, q.brands))).text)));
-        for (const j1 of got) if (j1 && Array.isArray(j1.products)) js.push(j1);
+        for (const j1 of got) if (j1 && Array.isArray(j1.products)) { js.push(j1); keep(j1.products); }
       }
       pBrands = pBrandsOf(js);
       const merged = mergeLists(js.map((x) => x.products.map(trimPower).filter((p) => p && p.title && p.id)), (p) => p.id);
@@ -1478,6 +1516,7 @@ export async function retailMain(page, P) {
       const r = await get(powerUrl(base, q.value, catIds[0], want, OFF, q.sort, q.outletOnly, q.brands));
       j = jsonOf(r.text);
       pBrands = pBrandsOf([j]);
+      keep(j && j.products);
       list = (j && Array.isArray(j.products) ? j.products : []).map(trimPower).filter((p) => p && p.title && p.id);
     }
     if (!list.length) return OFF > 0 ? { status: 'ok', items: [], more: false } : { status: 'not_found' };
@@ -1625,7 +1664,7 @@ export async function retailMain(page, P) {
   return res;
 }
 
-const EMBEDDED = [cleanText, gtin14, trimLd, ldFromHtml, trimElkDyn, trimPower, trimPowerOutlet, elkEan, parseKomplettMd, parsePrisjakt, mergeLists, brandKey, brandCanon, brandMatch, brandFacets, elkCatQuery, elkFacetFilter, algoliaBody, keyUntil, parseAlgolia, modelBase, komplettCatUrl, komplettBrandQ, proshopUrl, powerUrl, powerBrandQ, elkSortIndex, elkSortParam, elkAlgolia, elkStores, pageGet, norulesRetry, retailMain];
+const EMBEDDED = [cleanText, gtin14, trimLd, ldFromHtml, trimElkDyn, trimPower, trimPowerOutlet, trimPowerDocs, elkEan, parseKomplettMd, parsePrisjakt, mergeLists, brandKey, brandCanon, brandMatch, brandFacets, elkCatQuery, elkFacetFilter, algoliaBody, keyUntil, parseAlgolia, modelBase, komplettCatUrl, komplettBrandQ, proshopUrl, powerUrl, powerBrandQ, elkSortIndex, elkSortParam, elkAlgolia, elkStores, pageGet, norulesRetry, retailMain];
 
 // P: validated parameter object (see retail.mjs). Embedded values only ever go through JSON.stringify.
 export function buildRetailCode(P) {
