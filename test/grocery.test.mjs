@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { createGrocery, SAVE_MS } from '../gateway/grocery.mjs';
+import { createGrocery, SAVE_MS, PAGE_SIZE } from '../gateway/grocery.mjs';
 import { createStore } from '../gateway/info-store.mjs';
 import { createMeter } from '../gateway/info-meter.mjs';
 
@@ -41,7 +41,7 @@ test('answers, then serves the saved answer for 6 hours', async () => {
   later(SAVE_MS - 1);
   assert.deepEqual(await call('q=test+melk&page=1'), first);
   assert.equal(asked.length, 1);
-  await call('q=test+melk&page=2');
+  await call('q=test+melk&page=5');
   assert.equal(asked.length, 2);
   later(1);
   assert.equal((await call('q=test+melk')).body.at, '2026-12-22T18:00:00.000Z');
@@ -87,4 +87,32 @@ test('a client that goes away stops the search, and nothing is answered or saved
   assert.equal(await s.call('q=melk', res), null);
   assert.equal(signal.aborted, true);
   assert.equal(store.view().entries, 0);
+});
+
+const rows = (n, from = 0) => Array.from({ length: n }, (_, i) => ({ ...ITEM, name: `Vare ${from + i}` }));
+
+test('one upstream request feeds four pages; the fifth asks again', async () => {
+  const s = setup({ search: ({ page }) => ({ status: 'ok', items: rows(100, (page - 1) * 100), more: page < 2 }) });
+  const at = async (page) => {
+    const { body } = await s.call(`q=melk&page=${page}`);
+    return [body.items.length, body.items[0]?.name, body.more];
+  };
+  for (const page of [1, 2, 3, 4]) assert.deepEqual(await at(page), [PAGE_SIZE, `Vare ${(page - 1) * 25}`, true]);
+  assert.equal(s.asked.length, 1);
+  assert.deepEqual(await at(5), [25, 'Vare 100', true]);
+  assert.deepEqual(await at(8), [25, 'Vare 175', false]);
+  assert.deepEqual(s.asked.map((a) => a.page), [1, 2]);
+});
+
+test('short lists: the last one in pages of 25, one with more to come shared over four pages', async () => {
+  const last = setup({ search: () => ({ status: 'ok', items: rows(30), more: false }) });
+  const sizes = async (s) => {
+    const out = [];
+    for (const page of [1, 2, 3, 4]) { const { body } = await s.call(`q=melk&page=${page}`); out.push([body.items.length, body.more]); }
+    return out;
+  };
+  assert.deepEqual(await sizes(last), [[25, true], [5, false], [0, false], [0, false]]);
+  const dropped = setup({ search: () => ({ status: 'ok', items: rows(97), more: true }) });
+  assert.deepEqual(await sizes(dropped), [[25, true], [25, true], [25, true], [22, true]]);
+  assert.equal(last.asked.length + dropped.asked.length, 2);
 });

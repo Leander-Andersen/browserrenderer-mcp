@@ -3,10 +3,12 @@
 // deps: { cfg: { token }, fetchImpl?, log?, timeoutMs?, maxBytes?, now? }
 //   lookup(q)  a source as in info.mjs; an 'ok' answer also has prices: [Price]
 //   search({ text, page, signal }) -> { status, items?: [Item], more? }
+//        one upstream page of up to 100 rows, ranked (see rank); more = there is a next upstream page
 // Price: { store, code, price, unitPrice, date, url, old }   price and unitPrice in NOK or null, date 'YYYY-MM-DD' or '',
 //        old = the date is more than 30 days ago or missing (their answers keep prices that are years old).
 //        Order: current prices cheapest first, then old ones newest first, then rows without a price.
-// Item:  { code, name, brand, category, price, unitPrice, store }
+// Item:  { code, name, brand, category, price, unitPrice, store, date, old }   date and old as in Price, from the newest
+//        entry of the price history
 // The token only ever travels in the Authorization header: never in a url, a log line or an answer.
 import { cleanText, gtin14 } from './retail-page.mjs';
 import { checkGtin } from './retail.mjs';
@@ -14,7 +16,7 @@ import { plainText } from './info-icecat.mjs';
 import { MAX_BYTES, TIMEOUT_MS, USER_AGENT } from './info-sources.mjs';
 
 export const BASE = 'https://kassal.app/api/v1';
-export const PAGE_SIZE = 24;
+export const SEARCH_SIZE = 100;
 export const OLD_AFTER_DAYS = 30;
 const HOUR_MS = 3600000;
 const DAY_MS = 24 * HOUR_MS;
@@ -98,6 +100,8 @@ function failure(r, now) {
   return { status: 'error', error: r.status === 200 ? 'bad answer' : `HTTP ${r.status}` };
 }
 
+const isOld = (date, now) => !date || Math.floor(now / DAY_MS) - Date.parse(date) / DAY_MS > OLD_AFTER_DAYS;
+
 function priceRow(p, now) {
   const store = one(p.store);
   const code = text(store.code, 40);
@@ -105,10 +109,9 @@ function priceRow(p, now) {
   const cur = one(p.current_price);
   const price = money(cur.price);
   const date = price === null ? '' : dateOf(cur.date);
-  const old = !date || Math.floor(now / DAY_MS) - Date.parse(date) / DAY_MS > OLD_AFTER_DAYS;
   return {
     store: text(store.name, 80) || code, code, price, unitPrice: price === null ? null : money(cur.unit_price), date,
-    url: https(p.url) || https(store.url), old,
+    url: https(p.url) || https(store.url), old: isOld(date, now),
   };
 }
 
@@ -154,17 +157,41 @@ function productInfo(data, products, g14) {
   };
 }
 
-function item(p) {
+function item(p, now) {
   const g = checkGtin(typeof p.ean === 'string' ? p.ean : '');
   const name = text(p.name, 200);
   if (g.error || !name) return null;
   const cur = p.current_price;
   const price = money(typeof cur === 'number' ? cur : one(cur).price);
+  // The search answer has no date on the price itself; their history does, in no order we rely on.
+  const date = price === null ? '' : arr(p.price_history).reduce((max, h) => { const d = dateOf(obj(h).date); return d > max ? d : max; }, '');
   return {
     code: g.digits.length === 8 ? g.digits : g.search, name, brand: brandOf(p), category: categoryOf(p),
     price, unitPrice: price === null ? null : money(p.current_unit_price ?? one(cur).unit_price),
-    store: text(one(p.store).name, 80),
+    store: text(one(p.store).name, 80), date, old: isOld(date, now),
   };
+}
+
+const lower = (s) => s.normalize('NFC').toLowerCase();
+const wordsOf = (s) => lower(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+// How one search word is found in a name, best first. Norwegian compounds put the kind of thing last
+// ("lettmelk" is milk, "melkesjokolade" is chocolate), so an ending beats a beginning.
+const MATCHES = [(n, w) => n === w, (n, w) => n.endsWith(w), (n, w) => n.startsWith(w), (n, w) => n.includes(w)];
+const matchLevel = (names, word) => { const i = MATCHES.findIndex((m) => names.some((n) => m(n, word))); return i < 0 ? MATCHES.length : i; };
+
+// Their hits come in no useful order. Current prices first, then old, then none; then the name match (the worst
+// word decides); then names that begin with the first word; ties keep their order.
+function rank(items, searched) {
+  const words = wordsOf(searched);
+  const key = (i) => {
+    const names = wordsOf(i.name);
+    return [
+      i.price === null ? 2 : i.old ? 1 : 0,
+      Math.max(0, ...words.map((w) => matchLevel(names, w))),
+      words.length && lower(i.name).startsWith(words[0]) ? 0 : 1,
+    ];
+  };
+  return items.map((i) => ({ i, k: key(i) })).sort((a, b) => a.k[0] - b.k[0] || a.k[1] - b.k[1] || a.k[2] - b.k[2]).map((x) => x.i);
 }
 
 export function createKassalapp({ cfg = {}, fetchImpl = fetch, log = () => {}, timeoutMs = TIMEOUT_MS, maxBytes = MAX_BYTES, now = Date.now } = {}) {
@@ -207,16 +234,16 @@ export function createKassalapp({ cfg = {}, fetchImpl = fetch, log = () => {}, t
 
     async search({ text: words, page = 1, signal } = {}) {
       if (!token) return { status: 'setup' };
-      const query = new URLSearchParams({ search: words, size: String(PAGE_SIZE), page: String(page), unique: '1', exclude_without_ean: '1' });
+      const query = new URLSearchParams({ search: words, sort: 'date_desc', size: String(SEARCH_SIZE), page: String(page), unique: '1', exclude_without_ean: '1' });
       return call(`/products?${query}`, signal, (r) => {
         const body = obj(r.json);
         if (r.status !== 200 || !Array.isArray(body.data)) return failure(r, now());
         const items = new Map();
-        for (const i of body.data.map((p) => item(obj(p))).filter(Boolean)) {
+        for (const i of body.data.map((p) => item(obj(p), now())).filter(Boolean)) {
           const key = gtin14(i.code);
           if (!items.has(key)) items.set(key, i);
         }
-        return { status: 'ok', items: [...items.values()], more: Boolean(obj(body.links).next) };
+        return { status: 'ok', items: rank([...items.values()], words), more: Boolean(obj(body.links).next) };
       });
     },
   };

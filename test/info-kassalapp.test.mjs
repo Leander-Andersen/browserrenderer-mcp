@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { createKassalapp, PAGE_SIZE } from '../gateway/info-kassalapp.mjs';
+import { createKassalapp, SEARCH_SIZE } from '../gateway/info-kassalapp.mjs';
 import { cleanInfo } from '../gateway/info.mjs';
 
 const fixture = (n) => JSON.parse(fs.readFileSync(new URL(`./fixtures/kassalapp/${n}.json`, import.meta.url), 'utf8'));
@@ -176,12 +176,12 @@ test('search: items with a valid code, without duplicates, and whether there is 
   s.clean(r);
   const url = new URL(s.calls[0].url);
   assert.equal(url.pathname, '/api/v1/products');
-  assert.deepEqual(Object.fromEntries(url.searchParams), { search: 'test melk', size: String(PAGE_SIZE), page: '2', unique: '1', exclude_without_ean: '1' });
+  assert.deepEqual(Object.fromEntries(url.searchParams), { search: 'test melk', sort: 'date_desc', size: String(SEARCH_SIZE), page: '2', unique: '1', exclude_without_ean: '1' });
   assert.equal(r.status, 'ok');
   assert.equal(r.more, true);
   assert.deepEqual(r.items, [
-    { code: CODE, name: 'Testmelk 1l', brand: 'Testmerke', category: 'Melk', price: 29.5, unitPrice: 59, store: 'Meny' },
-    { code: '70900019', name: 'Liten testvare', brand: 'Testgården', category: '', price: null, unitPrice: null, store: '' },
+    { code: CODE, name: 'Testmelk 1l', brand: 'Testmerke', category: 'Melk', price: 29.5, unitPrice: 59, store: 'Meny', date: '2026-12-22', old: false },
+    { code: '70900019', name: 'Liten testvare', brand: 'Testgården', category: '', price: null, unitPrice: null, store: '', date: '', old: true },
   ]);
 });
 
@@ -197,4 +197,35 @@ test('search: empty, last page, failures', async () => {
   assert.deepEqual(await one({}, 422), { status: 'error', error: 'HTTP 422' });
   assert.deepEqual(await one({}, 429, { 'retry-after': '5' }), { status: 'limit', retryMs: 5000 });
   assert.deepEqual(await one({ nope: 1 }), { status: 'error', error: 'bad answer' });
+});
+
+const hit = (name, i, { price = 10, date = '2026-12-20', history } = {}) => {
+  const body = `200000000${String(i).padStart(3, '0')}`;
+  const sum = [...body].reverse().reduce((n, d, k) => n + Number(d) * (k % 2 ? 1 : 3), 0);
+  return { ean: `${body}${(10 - (sum % 10)) % 10}`, name, current_price: price, price_history: history ?? (date ? [{ price, date: `${date}T06:00:00+01:00` }] : []) };
+};
+const found = async (text, rows) => (await setup(() => reply({ data: rows, links: { next: null } })).k.search({ text })).items;
+
+test('search: dates come from the newest history entry, old after 30 days', async () => {
+  const items = await found('vare', [
+    hit('Vare a', 1, { history: [{ price: 1, date: '2023-01-01T00:00:00Z' }, { price: 2, date: '2026-12-01T00:00:00Z' }, { price: 3, date: 'x' }, null] }),
+    hit('Vare b', 2, { date: '2026-11-21' }),
+    hit('Vare c', 3, { date: '' }),
+    hit('Vare d', 4, { price: null }),
+  ]);
+  assert.deepEqual(items.map((i) => [i.name, i.date, i.old]), [
+    ['Vare a', '2026-12-01', false], ['Vare b', '2026-11-21', true], ['Vare c', '', true], ['Vare d', '', true],
+  ]);
+});
+
+test('search: ranked by price age, then name match, then beginning, then their order', async () => {
+  const names = async (text, rows) => (await found(text, rows.map((r, i) => hit(...(Array.isArray(r) ? [r[0], i, r[1]] : [r, i]))))).map((i) => i.name);
+  assert.deepEqual(await names('melk', [
+    'Kokosmelkpulver', 'Melkesjokolade', 'Lettmelk', 'Kokos melk', ['Melk uten pris', { price: null }], 'Melk 1l', ['Melk gammel', { date: '2023-01-01' }],
+    'Saft', 'Helmelk', 'Melkerull',
+  ]), ['Melk 1l', 'Kokos melk', 'Lettmelk', 'Helmelk', 'Melkesjokolade', 'Melkerull', 'Kokosmelkpulver', 'Saft', 'Melk gammel', 'Melk uten pris']);
+  // every word counts, and the worst one decides; upper case and Norwegian letters
+  assert.deepEqual(await names('R\u00d8DKAL \u00c4kta', [
+    'R\u00f8dkalsalat \u00e4kta', 'Surr\u00f8dkal \u00e4kta', '\u00c4kta r\u00f8dkal', 'R\u00d8DKAL, \u00c4KTA', 'R\u00f8dkal',
+  ]), ['R\u00d8DKAL, \u00c4KTA', '\u00c4kta r\u00f8dkal', 'Surr\u00f8dkal \u00e4kta', 'R\u00f8dkalsalat \u00e4kta', 'R\u00f8dkal']);
 });

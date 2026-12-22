@@ -386,8 +386,13 @@ price more than 30 days old (or without a date) is marked as old and listed afte
 
 ### Grocery search
 
-With a Kassalapp key the page can also search groceries by name (3 to 100 characters, 24 results a page, up to 20
-pages). Search results carry no price date. Answers are saved for 6 hours.
+With a Kassalapp key the page can also search groceries by name (3 to 100 characters, 25 results a page, up to 20
+pages). Each price has its date, taken from Kassalapp's price history, and is marked as old by the same 30 day rule.
+
+Kassalapp does not return hits in a useful order, so the gateway asks for 100 at a time, latest first, and ranks them:
+current prices before old ones and ones without a price, then by how the words match the name (a whole word, then the
+end of a word as in "lettmelk", then the start, then anywhere). The ranking is within those 100. One request covers
+four pages and is saved for 6 hours.
 
 ### Saved answers
 

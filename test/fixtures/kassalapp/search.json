@@ -33,7 +33,16 @@
     "url": "https://shop.example",
     "logo": ""
    },
-   "price_history": [],
+   "price_history": [
+    {
+     "price": 29.5,
+     "date": "2026-12-22T06:00:00.000000Z"
+    },
+    {
+     "price": 27,
+     "date": "2026-10-01T06:00:00.000000Z"
+    }
+   ],
    "allergens": [],
    "nutrition": [],
    "labels": [],
