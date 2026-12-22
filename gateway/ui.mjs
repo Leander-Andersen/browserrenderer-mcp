@@ -34,6 +34,7 @@ const STATIC = {
   '/ui/query.js': ['query.js', 'text/javascript; charset=utf-8'],
   '/ui/info.js': ['info.js', 'text/javascript; charset=utf-8'],
   '/ui/info-docs.js': ['info-docs.js', 'text/javascript; charset=utf-8'],
+  '/ui/info-docs.css': ['info-docs.css', 'text/css; charset=utf-8'],
   '/ui/app.css': ['app.css', 'text/css; charset=utf-8'],
   '/ui/icon.svg': ['icon.svg', 'image/svg+xml'],
 };

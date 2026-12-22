@@ -279,6 +279,55 @@ function elkPrice(dy, fallback) {
   return { price, before: pr && pr.discounted && typeof orig === 'number' && typeof price === 'number' && orig > price ? orig : null };
 }
 
+// ---- documents and the picture of a product (full mode only: the raw detail carries them only then) ----
+
+const ELK_LANGS = { no: 'no', norsk: 'no', en: 'en', engelsk: 'en', se: 'sv', svensk: 'sv', dk: 'da', dansk: 'da', fi: 'fi', finsk: 'fi' };
+const ELK_TYPES = [
+  [/sikkerhetsdatablad/i, 'safety'], [/produktdatablad|produktinformasjonsark/i, 'product_sheet'], [/energimerk/i, 'energy_label'],
+  [/installasjon|montering|hurtig|quick/i, 'other'], [/bruksanvisning|brukerveiledning|brukerhåndbok|manual/i, 'manual'], [/brosjyre|brochure/i, 'leaflet'],
+];
+// A title that only repeats the type says nothing: left empty.
+const plainTitle = (t) => (/^(bruksanvisning|product manual|produktdatablad|nordisk energimerke|sikkerhetsdatablad)( 1)?$/i.test(t) ? '' : t);
+
+// "Produktdatablad (engelsk)", "Bruksanvisning 1 Norsk", "Sikkerhetsdatablad SE" behind /document/<id>/<sku>/<name>.PDF.
+// The same file is on the shop's media host, which needs no visit to the shop.
+function elkDoc(row) {
+  if (!Array.isArray(row)) return null;
+  const m = /^\/document\/(dv_doc_[A-Za-z0-9_]{4,60})\//.exec(String(row[0]));
+  let label = T(row[1], 120);
+  if (!m || /vilkår/i.test(label)) return null;
+  let lang = '';
+  const tail = /\s*(?:\(([a-zæøå]+)\)|\s([a-zæøå]+))$/i.exec(label);
+  const word = tail ? (tail[1] || tail[2]).toLowerCase() : '';
+  if (Object.hasOwn(ELK_LANGS, word)) { lang = ELK_LANGS[word]; label = label.slice(0, tail.index); }
+  const type = (ELK_TYPES.find(([re]) => re.test(label)) || [null, 'other'])[1];
+  return { type, title: plainTitle(label), lang, url: `https://media.elkjop.com/assets/document/${m[1]}` };
+}
+
+const POWER_MEDIA = 'https://media.power-cdn.net';
+const POWER_LANGS = { norwegian: 'no', english: 'en', swedish: 'sv', danish: 'da', finnish: 'fi' };
+const powerUrlOf = (p) => (typeof p === 'string' && p.startsWith('/') && !p.startsWith('//') ? POWER_MEDIA + p : String(p || ''));
+// power.no manual kinds (from its own page code): 1 manual, 2 installation, 3 dimensions, 4 quick guide, 5 driver.
+function powerDoc(x) {
+  if (!x || typeof x !== 'object' || !x.path || x.kind === 5) return null;
+  const url = T(powerUrlOf(x.path), 500);
+  if (x.fiche) return { type: 'product_sheet', title: '', lang: '', url };
+  const title = T(x.title, 120);
+  let type = x.kind === 1 ? 'manual' : 'other';
+  if (/sikkerhet|safety/i.test(title)) type = 'safety';
+  else if (/service|reparasjon|repair|garanti|warranty/i.test(title)) type = 'other';
+  const lang = String(x.lang || '').toLowerCase();
+  return { type, title: plainTitle(title), lang: Object.hasOwn(POWER_LANGS, lang) ? POWER_LANGS[lang] : '', url };
+}
+
+// -> { docs?, images? }, each only when there is something.
+function shopExtras(rows, toDoc, image) {
+  const docs = (Array.isArray(rows) ? rows : []).slice(0, 40).map(toDoc).filter((d) => d && d.url.startsWith('https://'));
+  const seen = new Set();
+  const own = docs.filter((d) => !seen.has(d.url) && seen.add(d.url));
+  return { ...(own.length ? { docs: own } : {}), ...(image && image.startsWith('https://') ? { images: [T(image, 500)] } : {}) };
+}
+
 const NORMALIZERS = {
   elkjop(d) {
     const ld = d.ld || null;
@@ -309,6 +358,7 @@ const NORMALIZERS = {
       url: T(d.url, 400),
       specs: cleanSpecs(d.specs),
       description: T((ld && ld.description) || (dy && dy.desc), 700),
+      ...shopExtras(d.docs, elkDoc, String(d.image || '').replace('https://www.elkjop.no/image/', 'https://next-media.elkjop.com/image/')),
     };
   },
   komplett(d) {
@@ -377,6 +427,7 @@ const NORMALIZERS = {
       url: T(d.url, 400),
       specs: [],
       description: T(api.desc || (ld && ld.description), 700),
+      ...shopExtras(d.docs, powerDoc, d.image ? powerUrlOf(d.image) : ''),
     };
   },
 };

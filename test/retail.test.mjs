@@ -770,3 +770,45 @@ test('proshop: a no-results page answers not_found without waiting for the full 
   const out = await retailMain({ context: () => ctx }, P);
   assert.equal(out.sites.proshop.status, 'not_found');
 });
+
+// ---- product documents (full mode only) ----
+
+test('elkjop document links become typed documents on the media host', () => {
+  const p = normalizeDetail('elkjop', { id: '1', url: 'u', docs: fj('elkjop.documents.json'), image: 'https://www.elkjop.no/image/dv_web_D1/1/x.jpg' });
+  assert.deepEqual(p.docs.map((d) => [d.type, d.lang, d.title]), [
+    ['product_sheet', 'en', ''], ['energy_label', '', ''], ['product_sheet', 'en', ''], ['manual', 'no', ''],
+    ['manual', 'da', 'Bruksanvisning 2'], ['other', 'no', 'Installasjonsinstruksjon'], ['safety', 'sv', ''],
+  ]);
+  assert.equal(p.docs[0].url, 'https://media.elkjop.com/assets/document/dv_doc_D1800014212934');
+  assert.deepEqual(p.images, ['https://next-media.elkjop.com/image/dv_web_D1/1/x.jpg']);
+});
+
+const powerFull = async (need) => {
+  const item = fj('power.documents.json');
+  const asked = [];
+  const ctx = {
+    newPage: async () => ({ route: async () => {}, close: async () => {}, url: () => 'about:blank' }),
+    request: { get: async (u) => { asked.push(u); return { status: () => 200, text: async () => (u.includes('/api/') ? JSON.stringify([item]) : '') }; } },
+  };
+  const P = { sites: ['power'], kind: 'id', value: '4230288', need, prisjakt: false, perSiteMs: 2000, totalMs: 4000 };
+  const out = await retailMain({ context: () => ctx }, P);
+  return { detail: out.sites.power.detail, asked };
+};
+
+test('power: documents and the picture only in full mode, from the answers already fetched', async () => {
+  const full = await powerFull('full');
+  const normal = await powerFull('detail');
+  assert.equal(full.asked.length, 2, 'no extra request');
+  assert.deepEqual(full.asked, normal.asked);
+  assert.equal(normal.detail.docs, undefined);
+  assert.equal(normalizeDetail('power', normal.detail).docs, undefined);
+  const p = normalizeDetail('power', full.detail);
+  assert.deepEqual(p.docs.map((d) => [d.type, d.lang, d.title]), [
+    ['product_sheet', '', ''], ['other', 'en', 'Installation instruction'], ['manual', 'no', ''], ['other', 'no', 'Produktservice og -reparasjon'],
+  ]);
+  assert.equal(p.docs[0].url, 'https://media.power-cdn.net/documents/fiche/7073655002203/7073655002203_9_fiche_g.pdf');
+  assert.deepEqual(p.images, ['https://media.power-cdn.net/images/h-abc/products/4230288/4230288_1_600x600_w_g.jpg']);
+  // the MCP text does not change
+  assert.equal(formatProduct(p, 'full'), formatProduct({ ...p, docs: undefined, images: undefined }, 'full'));
+  assert.ok(!formatProduct(p, 'full').includes('power-cdn'));
+});

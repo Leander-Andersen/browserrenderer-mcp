@@ -1,0 +1,17 @@
+{
+  "productId": 4230288,
+  "title": "Point oppvaskmaskin",
+  "url": "/hvitevarer/oppvaskmaskin/point/p-4230288/",
+  "price": 3990,
+  "productFicheFileName": "/documents/fiche/7073655002203/7073655002203_9_fiche_g.pdf",
+  "productManuals": [
+    { "index": 6, "filepath": "/documents/manuals/7073655002203/7073655002203_6_manual_en.pdf", "title": "Installation instruction", "manualType": 2, "languageDisplayName": "English" },
+    { "index": 13, "filepath": "/documents/manuals/7073655002203/7073655002203_13_manual_no.pdf", "title": "Bruksanvisning", "manualType": 1, "languageDisplayName": "Norwegian" },
+    { "index": 2, "filepath": "/documents/manuals/7073655002203/7073655002203_2_manual_no.pdf", "title": "Produktservice og -reparasjon", "manualType": 1, "languageDisplayName": "Norwegian" },
+    { "index": 3, "filepath": "/documents/manuals/x/driver.zip", "title": "Driver", "manualType": 5, "languageDisplayName": "English" }
+  ],
+  "productImage": { "basePath": "/images/h-abc/products/4230288", "variants": [
+    { "filename": "4230288_1_1200x1200_t_g.webp", "width": 1200 },
+    { "filename": "4230288_1_600x600_w_g.jpg", "width": 600 }
+  ] }
+}

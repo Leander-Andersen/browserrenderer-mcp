@@ -1,0 +1,21 @@
+/* The documents block of the product info view (info-docs.js). Uses the colour variables of app.css. */
+.idocs h2 { margin-bottom: 8px; }
+.idocs-list { list-style: none; margin: 0; padding: 0; border: 2px solid var(--line); background: var(--field); }
+.idoc { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 8px 12px; }
+.idoc + .idoc { border-top: 2px solid var(--line); }
+.idoc-text { display: flex; flex-direction: column; flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.idoc-type { font-weight: 800; }
+.idoc-title { font-weight: 600; }
+.idoc-meta { font-size: 13px; color: var(--muted); }
+.idoc-act { display: flex; gap: 6px; }
+.idoc-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 96px; padding: 0 14px; border: 2px solid var(--line); background: var(--field); color: var(--ink); font-weight: 700; text-decoration: none; }
+.idoc-btn:hover { background: var(--head); }
+.idocs-more { margin-top: 8px; min-height: 44px; }
+.idocs-list + .idocs-none, .idocs-more + .idocs-none { margin-top: 10px; }
+.idocs-none { margin: 0; font-weight: 600; }
+.idocs-none a { display: inline-block; padding: 6px 0; }
+/* phone: the two buttons share the full width under the text */
+@media (max-width: 480px) {
+  .idoc-act { flex: 1 1 100%; }
+  .idoc-btn { flex: 1; }
+}
