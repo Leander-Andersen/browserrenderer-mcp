@@ -86,11 +86,9 @@ jobs:
         run: |
           (cd release && sha256sum -c SHA256SUMS)
           flags=()
-          title="browserrenderer-mcp $TAG"
           if [[ "$GITHUB_REF_NAME" == dev ]]; then
             flags+=(--prerelease --latest=false)
-            title="$title (PR)"
           fi
           gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --title "$title" "${flags[@]}" \
+            --target "$GITHUB_SHA" --title "$TAG" "${flags[@]}" \
             --notes "Built from $GITHUB_SHA. See INSTALL.md at this tag for upgrade instructions."
