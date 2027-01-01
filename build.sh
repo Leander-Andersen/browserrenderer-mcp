@@ -26,7 +26,8 @@ mkdir -p "$STAGE/usr/bin"
 ln -s /opt/browserrenderer-mcp/bin/brmcp-events "$STAGE/usr/bin/brmcp-events"
 cp packaging/etc/browserrenderer-mcp.env packaging/etc/notify.env "$STAGE/etc/browserrenderer-mcp/"
 cp packaging/systemd/browserrenderer-mcp.service packaging/systemd/browserrenderer-gateway.service "$STAGE/lib/systemd/system/"
-cp README.md packaging/etc/identity.example.json "$STAGE/usr/share/doc/browserrenderer-mcp/"
+cp install.sh "$STAGE/usr/bin/brmcp"
+cp README.md INSTALL.md packaging/etc/identity.example.json "$STAGE/usr/share/doc/browserrenderer-mcp/"
 # Always-current copy of the settings reference (the /etc one is a conffile and keeps admin edits on upgrade).
 cp packaging/etc/browserrenderer-mcp.env "$STAGE/usr/share/doc/browserrenderer-mcp/browserrenderer-mcp.env.default"
 sed "s/@VERSION@/$VERSION/" packaging/debian/control > "$STAGE/DEBIAN/control"
@@ -41,7 +42,7 @@ fi
 rm -f "$APP/node_modules/.package-lock.json"
 find "$STAGE" -type d -exec chmod 0755 {} +
 find "$STAGE" -type f -exec chmod 0644 {} +
-chmod 0755 "$APP/bin/brmcp-events" "$APP/bin/start.sh" "$APP/bin/install-bundled-chromium" "$APP/bin/identity.mjs" \
+chmod 0755 "$STAGE/usr/bin/brmcp" "$APP/bin/brmcp-events" "$APP/bin/start.sh" "$APP/bin/install-bundled-chromium" "$APP/bin/identity.mjs" \
   "$STAGE/DEBIAN/postinst" "$STAGE/DEBIAN/prerm" "$STAGE/DEBIAN/postrm"
 chmod 0640 "$STAGE/etc/browserrenderer-mcp/notify.env"
 for f in "$APP"/node_modules/.bin/*; do [ -e "$f" ] && chmod 0755 "$f" || true; done
