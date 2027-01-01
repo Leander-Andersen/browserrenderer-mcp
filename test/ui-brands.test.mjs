@@ -222,6 +222,8 @@ test('Brand selection survives a new query; URL, reload and Back round trips; th
     await searchFor(page, 'airfryer');
     await page.click('#brand-list label:has-text("Philips")');
     await page.waitForFunction(() => document.querySelector('#brand-line').textContent === 'Filtered: Philips' && document.querySelector('#more-label').textContent !== 'Searching');
+    // Missing-shop checks continue after the list is shown. Count calls once they finish.
+    await page.waitForSelector("#cands-list .chkbtn.busy", { state: "detached" });
     const rows = await rowNames(page);
     assert.ok(rows.length > 0 && rows.every((n) => /Philips/.test(n)));
     const nReq = reqs.length;
