@@ -1,0 +1,50 @@
+name: Feature request
+description: Suggest an improvement or new capability
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Describe the use case and who would benefit.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like to happen?
+      description: Describe the user-visible behavior or outcome, not just a preferred implementation.
+    validations:
+      required: true
+  - type: textarea
+    id: success_criteria
+    attributes:
+      label: How will we know this is done?
+      description: List observable outcomes or examples that would satisfy the request.
+      placeholder: |
+        - When ..., the user can ...
+        - Existing behavior ... should remain unchanged.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or workarounds
+      description: What have you considered or tried?
+    validations:
+      required: false
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Constraints or non-goals
+      description: Note compatibility needs, limitations, or anything this request should not change.
+    validations:
+      required: false
+  - type: textarea
+    id: ai_handoff
+    attributes:
+      label: Extra context for implementation
+      description: If known, mention relevant files, related issues, or tests to run. Technical implementation hints are optional.
+    validations:
+      required: false
