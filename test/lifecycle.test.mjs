@@ -1,0 +1,110 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const pkg = 'browserrenderer-mcp';
+const repo = 'Leander-Andersen/' + pkg;
+const digest = 'sha256:' + createHash('sha256').update('test package').digest('hex');
+function release(tag, prerelease, checksum = digest) {
+  return { tag_name: tag, prerelease, assets: [{ name: pkg + '_release_all.deb', digest: checksum }] };
+}
+
+// Limit PATH to the exact commands under test. Never run the host's apt or touch its package database.
+function fixture(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'brmcp-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const script = (name, body) => writeFileSync(join(dir, name), '#!/bin/sh\n' + body, { mode: 0o755 });
+  for (const cmd of ['cp', 'rm', 'mktemp', 'dirname', 'dpkg', 'sh', 'readlink']) symlinkSync('/usr/bin/' + cmd, join(dir, cmd));
+  symlinkSync(process.execPath, join(dir, 'node'));
+  script('id', 'echo 0');
+  script('dpkg-query', 'echo "$CURRENT"');
+  script('dpkg-deb', `
+    [ -s "$2" ] || exit 1
+    case "$3" in
+      Package) echo "$PACKAGE" ;;
+      Version) echo "$VERSION" ;;
+      Architecture) echo all ;;
+    esac`);
+  script('apt-get', 'echo "apt-get $*"; exit "$APT_EXIT"');
+  const mock = join(dir, 'fetch.mjs');
+  writeFileSync(mock, `
+    import { appendFileSync } from 'node:fs';
+    globalThis.fetch = async url => {
+      appendFileSync(process.env.LOG, url + '\\n');
+      if (url.startsWith('https://api.github.com/')) return Response.json(JSON.parse(process.env.RELEASES));
+      return new Response('test package');
+    };
+  `);
+  const deb = join(dir, 'local package.deb');
+  writeFileSync(deb, 'test package');
+  function run(args, overrides = {}, status = 0) {
+    const log = join(dir, 'requests');
+    writeFileSync(log, '');
+    const result = spawnSync('/bin/sh', ['install.sh', ...args], {
+      encoding: 'utf8',
+      env: {
+        PATH: dir, LOG: log, TMPDIR: dir, NODE_OPTIONS: '--import=' + mock, PACKAGE: pkg, VERSION: '0.10.1',
+        CURRENT: 'installed 0.10.0', APT_EXIT: '0', RELEASES: JSON.stringify(release('v0.10.1', false)),
+        ...overrides
+      }
+    });
+    const output = result.stdout + result.stderr + readFileSync(log, 'utf8');
+    assert.equal(result.status, status, output);
+    if (status && !overrides.APT_EXIT) assert.doesNotMatch(output, /apt-get /);
+    return output;
+  }
+  return { run, deb };
+}
+
+test('stable by default, installs a verified package and keeps local settings', t => {
+  const { run } = fixture(t);
+  const output = run(['install'], { CURRENT: '' });
+  assert.ok(output.includes('https://api.github.com/repos/' + repo + '/releases/latest'));
+  assert.ok(output.includes('https://github.com/' + repo + '/releases/download/v0.10.1/'));
+  assert.match(output, /apt-get -o Dpkg::Options::=--force-confold --no-remove install .*\.deb/);
+});
+
+test('prerelease opt-in and Debian ordering across a stable release', t => {
+  const { run } = fixture(t);
+  const releases = [release('v0.10.1', false), release('v0.10.1-pr.2', true), release('v0.10.1-pr.11', true)];
+  const options = { RELEASES: JSON.stringify(releases), VERSION: '0.10.1~pr.11' };
+  const args = ['upgrade', '--prerelease'];
+  assert.match(run(args, options), /releases\/download\/v0\.10\.1-pr\.11\//);
+  assert.match(run(args, { ...options, CURRENT: 'installed 0.10.1' }, 1), /Refusing downgrade/);
+  assert.match(run(['upgrade'], { CURRENT: 'installed 0.10.1~pr.2' }), /apt-get /);
+});
+
+test('reject unverified, mislabeled and wrong-channel remote packages before apt', t => {
+  const { run } = fixture(t);
+  for (const checksum of [null, 'sha256:' + '0'.repeat(64)]) {
+    assert.match(run(['upgrade'], { RELEASES: JSON.stringify(release('v0.10.1', false, checksum)) }, 1), /SHA-256/);
+  }
+  assert.match(run(['upgrade'], { VERSION: '0.10.2' }, 1), /differs/);
+  assert.match(run(['upgrade'], { RELEASES: JSON.stringify(release('v0.10.1-pr.2', true)) }, 1), /No matching/);
+});
+
+test('trusted local files, repeated upgrades, wrong packages, failed apt and uninstall', t => {
+  const { run, deb } = fixture(t);
+  const args = ['upgrade', '--deb', deb];
+  const result = run(args);
+  assert.match(result, /apt-get /);
+  assert.doesNotMatch(result, /github/);
+  assert.match(run(args, { VERSION: '0.10.0' }), /already installed/);
+  assert.match(run(args, { PACKAGE: 'wrong' }, 1), /Unexpected package/);
+  assert.match(run(args, { CURRENT: '' }, 1), /not installed/);
+  run(args, { APT_EXIT: '77' }, 77);
+  assert.equal(run(['uninstall']), 'apt-get remove browserrenderer-mcp\n');
+  run(['uninstall', '--purge'], {}, 1);
+  assert.match(run(['upgrade', '--source'], {}, 1), /managed by dpkg/);
+});
+
+test('check syntax of both installers and package builder', () => {
+  for (const path of ['install.sh', 'packaging/install-source.sh', 'build.sh']) {
+    const result = spawnSync('/bin/sh', ['-n', path]);
+    assert.equal(result.status, 0, result.stderr.toString());
+  }
+});
