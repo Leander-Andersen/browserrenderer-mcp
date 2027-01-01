@@ -37,6 +37,7 @@
 //        ask = the source ids asked next. Sent after step 1 and again whenever the next step is another place; the last one counts.
 //   { done: true, known }   last; known = some source knew the product
 // GET /ui/api/info?code=<GTIN> | brand=&model=  [&sites=elkjop,power (empty: ask no shop)] [&fast=0|1]
+//        [&category=electronics|grocery (manual code lookup instead of identification)]
 //        [&from=shops (picked from a shop's list: electronics, skip Open Facts and Kassalapp)] [&fresh=1 (ask again, not the saved answers)]
 import { randomBytes } from 'node:crypto';
 import { cleanText } from './retail-page.mjs';
@@ -89,7 +90,7 @@ const IDENTIFIED = new Set(['ok', 'restricted']); // Icecat knows the product
 const BRAND_RE = /^[\p{L}\p{N}][\p{L}\p{N} .&+'\u2019_-]{0,79}$/u;
 const MODEL_RE = /^[\p{L}\p{N}][\p{L}\p{N} ._/+()#-]{0,79}$/u;
 const STATUSES = new Set(['ok', 'not_found', 'restricted', 'off', 'setup', 'limit', 'error', 'blocked', 'timeout']);
-const PARAMS = new Set(['code', 'brand', 'model', 'sites', 'fast', 'from', 'fresh']);
+const PARAMS = new Set(['code', 'brand', 'model', 'sites', 'fast', 'from', 'fresh', 'category']);
 
 function parseQuery(params) {
   for (const k of params.keys()) if (!PARAMS.has(k)) return { error: `Unknown parameter: ${k.slice(0, 20)}` };
@@ -109,13 +110,17 @@ function parseQuery(params) {
   if (fast !== null && fast !== '0' && fast !== '1') return { error: 'fast must be 0 or 1' };
   const from = params.get('from');
   if (from !== null && from !== 'shops') return { error: 'from must be shops' };
+  const category = params.get('category');
+  if (category !== null && (!q.digits || from || !['electronics', 'grocery'].includes(category))) {
+    return { error: 'category must be electronics or grocery, with a code and without from' };
+  }
   const fresh = params.get('fresh');
   if (fresh !== null && fresh !== '0' && fresh !== '1') return { error: 'fresh must be 0 or 1' };
   const raw = params.get('sites');
   const asked = raw === null ? SITE_NAMES : raw.split(',').filter(Boolean);
   if (asked.some((x) => !SITE_NAMES.includes(x)) || new Set(asked).size !== asked.length) return { error: `sites must be a list of ${SITE_NAMES.join(', ')}` };
   // the shops are only asked by code
-  return { q, sites: q.digits ? SITE_NAMES.filter((x) => asked.includes(x)) : [], fast: fast === '1', fromShops: from === 'shops', fresh: fresh === '1' };
+  return { q, sites: q.digits ? SITE_NAMES.filter((x) => asked.includes(x)) : [], fast: fast === '1', category: from === 'shops' ? 'electronics' : category, fresh: fresh === '1' };
 }
 
 // A shop's product (normalizeDetail) -> Info.
@@ -227,7 +232,7 @@ export function createInfo({ cfg = {}, media, meter, store = null, kassalapp = n
   async function handle(params, ctx) {
     const v = parseQuery(params);
     if (v.error) return ctx.fail(400, v.error);
-    const { q, sites, fromShops } = v;
+    const { q, sites, category } = v;
     const { res, opts } = ctx;
     const direct = Boolean(v.fast && opts && opts.elkDirect);
     const codeKey = q.g14 || `${q.brand}|${q.model}`.toLowerCase();
@@ -396,7 +401,14 @@ export function createInfo({ cfg = {}, media, meter, store = null, kassalapp = n
         plan('none', []);
         return;
       }
-      if (fromShops) {
+      if (category === 'grocery') {
+        const open = openFacts && await askAndEmit(openFacts);
+        kind = open?.kind || 'product';
+        plan(kassalapp ? 'grocery' : 'none', kassalapp ? [kassalapp.id] : []);
+        if (kassalapp) await askAndEmit(kassalapp);
+        return;
+      }
+      if (category === 'electronics') {
         kind = 'electronics';
         plan(sites.length ? 'shops' : 'none', [ice.id, ...shopIds]);
         const [, shops] = await Promise.all([askIce(), askShops()]);
@@ -436,7 +448,7 @@ export function createInfo({ cfg = {}, media, meter, store = null, kassalapp = n
       res.flushHeaders?.();
       await steps();
       // Nobody knows the code: keep the shops' "not found" as long as the databases', so they are not all asked again soon.
-      if (!found && q.g14 && !ac.signal.aborted) {
+      if (!found && q.g14 && category !== 'grocery' && !ac.signal.aborted) {
         for (const site of sites) {
           if (ctx.cacheGet(compareKey(site))?.status === 'not_found' && !saved.get(shopKey(site))) saved.put(shopKey(site), { status: 'not_found' }, NOT_FOUND_SAVE_MS);
         }

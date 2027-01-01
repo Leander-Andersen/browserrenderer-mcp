@@ -1,6 +1,6 @@
 // Product info view: what a product is. Loaded before app.js; app.js opens it.
 //   ProductInfo.merge(lines, code)  what the sources said, one field at a time (pure)
-//   ProductInfo.create(deps)        the view: open({ code?, brand?, model?, embedded?, from?, fresh?, lookup? }), close()
+//   ProductInfo.create(deps)        the view: open({ code?, brand?, model?, embedded?, from?, category?, fresh?, lookup? }), close()
 // With lookup (a scanned or typed code) the view also holds the prices: lookup = { mount(node), line(o), end({ failed, known }),
 // unmount() }. The view reads the stream and hands every line on; what the price part shows is up to app.js.
 // Everything shown comes from outside: textContent only, and pictures only from the gateway's own media address.
@@ -178,7 +178,7 @@
       return [...got.values()].sort((a, b) => rank(a.source) - rank(b.source));
     };
     const kind = () => (cur.plan && cur.plan.kind) || (cur.lines.find((l) => l.source === 'openfacts' && l.status === 'ok') || {}).kind || '';
-    const eaten = () => EATEN.has(kind());
+    const eaten = () => cur.spec.category === 'grocery' || EATEN.has(kind());
 
     function renderPics(m) {
       const imgs = m.images.filter((x) => x.url.startsWith('/ui/api/media?') && !cur.bad.has(x.url));
@@ -428,6 +428,7 @@
       if (s.model && MODEL_OK.test(s.model)) params.model = s.model;
       if (s.embedded) params.sites = ''; // the shops were just asked
       if (s.from) params.from = s.from;
+      if (s.category) params.category = s.category;
       if (s.fresh) params.fresh = '1';
       s.fresh = false; // Refresh asks again once, not on every later rerun
       try {
@@ -458,7 +459,8 @@
     function open(spec) {
       close();
       // what the server asks first; the plan lines add the rest
-      const expect = spec.code && !spec.from ? ['icecat', 'openfacts'] : ['icecat'];
+      const expect = spec.category === 'grocery' ? ['openfacts'] : ['icecat'];
+      if (spec.code && !spec.from && !spec.category) expect.push('openfacts');
       cur = { spec, expect, plan: null, known: undefined, lines: [], done: false, failed: '', y: null, settled: false, ctl: new AbortController(), sigs: {}, bad: new Set(), pic: '', open: new Set(), shut: new Set() };
       box.classList.add('quiet');
       const me = cur;

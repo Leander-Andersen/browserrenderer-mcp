@@ -124,7 +124,7 @@
     fastOk: false,
     infoOk: false, // the server has product details (/ui/api/info)
     groceryOk: false, // ... and the grocery search
-    in: store.get('in') === 'food' ? 'food' : '', // what typed words are searched in ('' = electronics)
+    in: 'auto', // automatic identification for codes, electronics for words
     gheld: null, // the grocery list while a product from it is open: { q, y, i }
     sel: new Set(), // checked leaf categories (unified ids)
     cats: new Map(), // unified id -> English name (all leaves the server offers)
@@ -692,7 +692,8 @@
     closeOutlet(false);
     $('cands').hidden = true; $('recent').hidden = true; $('groc').hidden = true;
     S.list = null; S.cur = -1;
-    info.open({ code: digits, lookup: lookupPrices(digits) });
+    const category = S.in === 'food' ? 'grocery' : S.in === 'el' ? 'electronics' : undefined;
+    info.open({ code: digits, category, lookup: lookupPrices(digits) });
   }
 
   // ---- groceries by name ----
@@ -742,31 +743,38 @@
     say('Back to the results');
   }
 
-  // ---- Electronics | Groceries: what typed words are searched in ----
+  // Auto identifies product codes. For words it uses the existing electronics search.
+  const kinds = ['auto', 'el', 'food'];
   const inFood = () => S.groceryOk && S.in === 'food';
   function updateKindUi() {
-    $('kind').hidden = !S.groceryOk;
+    // Open Facts can identify grocery codes even without a Kassalapp key for name searches.
+    $('kind').hidden = !S.groceryOk && !(S.infoOk && detect(q.value).kind === 'code');
+    if ($('kind').hidden) S.in = 'auto';
     for (const b of $('kind').querySelectorAll('button')) {
-      const on = (b.dataset.kind === 'food') === inFood();
+      const on = b.dataset.kind === S.in;
       b.setAttribute('aria-checked', String(on));
       b.tabIndex = on ? 0 : -1;
     }
     document.body.classList.toggle('in-food', inFood());
   }
   function setKind(kind) {
-    if (!S.groceryOk || kind === S.in) return;
-    S.in = kind; store.set('in', kind);
+    if ($('kind').hidden || kind === S.in) return;
+    S.in = kind;
     updateKindUi();
-    say(`Searching in ${kind === 'food' ? 'groceries' : 'electronics'}`);
-    if (detect(q.value).kind === 'text') search();
+    // A product opened from a grocery list still has the list's words in the box.
+    if (info.lookup() && S.lq && q.value.trim() === S.lq.q) q.value = S.digits;
+    const d = detect(q.value);
+    if (d.kind === 'text' || d.kind === 'code') search();
   }
-  $('kind').addEventListener('click', (e) => { const b = e.target.closest('button[data-kind]'); if (b) setKind(b.dataset.kind === 'food' ? 'food' : ''); });
+  $('kind').addEventListener('click', (e) => { const b = e.target.closest('button[data-kind]'); if (b) setKind(b.dataset.kind); });
   $('kind').addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
     e.preventDefault(); e.stopPropagation();
-    const kind = e.key === 'Home' ? '' : e.key === 'End' ? 'food' : S.in === 'food' ? '' : 'food';
+    const delta = ['ArrowLeft', 'ArrowUp'].includes(e.key) ? -1 : 1;
+    const index = (kinds.indexOf(S.in) + delta + kinds.length) % kinds.length;
+    const kind = e.key === 'Home' ? 'auto' : e.key === 'End' ? 'food' : kinds[index];
     setKind(kind);
-    $('kind').querySelector(`[data-kind="${kind || 'el'}"]`).focus();
+    $('kind').querySelector(`[data-kind="${kind}"]`).focus();
   });
   $('groc-more').addEventListener('click', () => moreGroceries());
   $('groc-list').addEventListener('click', (e) => { const li = e.target.closest('#groc-list > li'); if (li) chooseGrocery(li); });
@@ -1589,7 +1597,7 @@
       if (lq.fast === true) p.set('fast', '1'); else if (lq.fast === false) p.set('fast', '0'); // no param: the viewer's own setting
       if (lq.out) p.set('out', '1');
       if (lq.grp === false) p.set('grp', '0');
-      if (lq.in === 'food') p.set('in', 'food');
+      if (lq.in && lq.in !== 'auto') p.set('in', lq.in);
       search = `?${p}`;
     }
     return location.pathname + search + (spec ? `#/p/${encodeURIComponent(spec)}` : '');
@@ -1615,7 +1623,7 @@
       lq: text.trim() ? {
         q: text, shop: shop && SHOP_NAME[shop] ? shop : 'all', cat: (p.get('cat') || '').split(',').filter(Boolean),
         brand: (p.get('brand') || '').split(',').map((x) => x.trim()).filter(brandOk).slice(0, BRAND_MAX),
-        sort: SORT_IDS.includes(p.get('sort')) ? p.get('sort') : 'best', pj: p.get('pj') === '1', fast: p.get('fast') === '1' ? true : p.get('fast') === '0' ? false : null, out: p.get('out') === '1', grp: p.get('grp') !== '0', in: p.get('in') === 'food' ? 'food' : '',
+        sort: SORT_IDS.includes(p.get('sort')) ? p.get('sort') : 'best', pj: p.get('pj') === '1', fast: p.get('fast') === '1' ? true : p.get('fast') === '0' ? false : null, out: p.get('out') === '1', grp: p.get('grp') !== '0', in: kinds.includes(p.get('in')) ? p.get('in') : 'auto',
       } : null,
     };
   }
@@ -1631,8 +1639,7 @@
     if (S.fastOk && lq.fast !== null) { S.fast = lq.fast; fastBox.checked = lq.fast; }
     S.out = lq.out === true; outBox.checked = S.out;
     S.grp = lq.grp !== false; updateGrpUi();
-    // the switch only means something for words: a code leaves it as it was
-    if (detect(lq.q).kind === 'text') S.in = lq.in === 'food' ? 'food' : '';
+    S.in = lq.in;
     updateKindUi();
   }
   const bkeys = (a) => (a.brand || []).map((x) => x.toLowerCase()).sort();
@@ -1709,7 +1716,7 @@
     say,
     copy,
     format: (code) => formatCode(code, S.ctype),
-    search: (text) => { S.in = ''; updateKindUi(); q.value = text; search(); }, // the button says shops
+    search: (text) => { S.in = 'auto'; q.value = text; search(); }, // the button says shops
     back: () => goBack(),
   });
   // What a result row can be looked up by: its code, else brand and model.
@@ -1798,7 +1805,7 @@
     if (info.isOpen() && !info.embedded()) info.close();
     if (spec) {
       await S.ready;
-      if (lq && !S.lq) { applySettings(lq); S.lq = lq; }
+      if (lq && !sameSearch(S.lq, lq)) { applySettings(lq); S.lq = lq; }
       return showProduct(spec);
     }
     if (lq) {
@@ -1811,6 +1818,7 @@
     }
     resetView();
     q.value = '';
+    updateKindUi();
     q.focus();
     return undefined;
   }
@@ -1843,8 +1851,8 @@
     resetView();
     if (d.kind === 'error') { note(d.message, true); q.focus(); return; }
     remember(text.trim());
-    // before the config is in, the wish is kept; after it, only what the server can do
-    S.lq = { q: text.trim(), in: S.in === 'food' && (S.groceryOk || !S.configured) ? 'food' : '', shop: S.shop, cat: [...S.sel].filter((id) => S.cats.has(id)), brand: S.bsel.filter(brandOk).slice(0, BRAND_MAX), sort: S.sort, pj: S.pj, fast: S.fastOk ? S.fast : null, out: S.out, grp: S.grp };
+    updateKindUi();
+    S.lq = { q: text.trim(), in: S.in, shop: S.shop, cat: [...S.sel].filter((id) => S.cats.has(id)), brand: S.bsel.filter(brandOk).slice(0, BRAND_MAX), sort: S.sort, pj: S.pj, fast: S.fastOk ? S.fast : null, out: S.out, grp: S.grp };
     if (opts.push === false) navReplace(S.lq); else navPush(S.lq);
     const ctl = new AbortController(); S.ctl = ctl;
     q.blur();
@@ -2556,7 +2564,7 @@
     const li = e.target.closest && e.target.closest('#rows > li');
     if (li) setCur([...$('rows').children].indexOf(li), false);
   });
-  q.addEventListener('input', () => { S.histIdx = -1; });
+  q.addEventListener('input', () => { S.histIdx = -1; updateKindUi(); });
 
   const isTyping = (t) => t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
   const inCheckbox = (t) => t && t.tagName === 'INPUT' && t.type === 'checkbox';
@@ -2601,7 +2609,7 @@
       if (e.code === 'KeyS') { e.preventDefault(); cycleSort(); return; }
       if (e.code === 'KeyT') { e.preventDefault(); setCtype(CTYPES[(CTYPES.indexOf(S.ctype) + 1) % CTYPES.length]); return; }
       if (e.code === 'KeyP') { e.preventDefault(); setPj(!S.pj); return; }
-      if (e.code === 'KeyG') { e.preventDefault(); setKind(S.in === 'food' ? '' : 'food'); return; }
+      if (e.code === 'KeyG') { e.preventDefault(); setKind(S.in === 'food' ? 'auto' : 'food'); return; }
       if (e.code === 'KeyE') { e.preventDefault(); setFast(!S.fast); return; }
       if (e.code === 'KeyO') { e.preventDefault(); setOut(!S.out); return; }
       if (e.code === 'KeyC') { e.preventDefault(); openCats(); return; }
@@ -2705,7 +2713,7 @@
       $('fast-field').hidden = !S.fastOk;
     } catch { /* the page works without it */ }
   }
-  S.ready = loadConfig().then(() => { S.configured = true; });
+  S.ready = loadConfig();
   updateSortUi();
   renderBrands();
   renderRecent();

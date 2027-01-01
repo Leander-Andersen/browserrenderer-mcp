@@ -93,7 +93,7 @@ const until = async (f) => { for (let i = 0; i < 300 && !f(); i++) await pause(1
 const SHOPS = ALL.map((s) => `shop:${s}`).join('+');
 
 test('parameters are checked strictly', () => using({}, async (h) => {
-  for (const qs of ['', 'code=123', `code=${EAN.slice(0, 12)}9`, 'brand=Philips', 'model=NA352', 'brand=Philips&model=%3Cb%3E', `brand=${'a'.repeat(81)}&model=x1`, `code=${EAN}&sites=amazon`, `code=${EAN}&sites=power,power`, `code=${EAN}&fast=yes`, `code=${EAN}&x=1`, `code=${EAN}&from=grocery`, `code=${EAN}&fresh=yes`]) {
+  for (const qs of ['', 'code=123', `code=${EAN.slice(0, 12)}9`, 'brand=Philips', 'model=NA352', 'brand=Philips&model=%3Cb%3E', `brand=${'a'.repeat(81)}&model=x1`, `code=${EAN}&sites=amazon`, `code=${EAN}&sites=power,power`, `code=${EAN}&fast=yes`, `code=${EAN}&x=1`, `code=${EAN}&from=grocery`, `code=${EAN}&fresh=yes`, `code=${EAN}&category=other`, `code=${EAN}&category=grocery&from=shops`, 'brand=A&model=B&category=grocery']) {
     const r = await h.get(qs);
     assert.equal(r.status, 400, qs);
     await r.body?.cancel();
@@ -137,6 +137,28 @@ test('identify first, then ask only where the product can be sold', async (t) =>
     }));
   }
 });
+
+test('category overrides a saved grocery match for this request only', () => using({
+  of: openfacts('food'), ice: says('ok'), kass: says('ok'), shops: { power: 'ok' },
+}, async (h) => {
+  const code = `code=${EAN}&sites=power`;
+  const auto = await h.lines(code);
+  assert.deepEqual(plans(auto), ['food/grocery/kassalapp']);
+  const electronics = await h.lines(`${code}&category=electronics`);
+  assert.deepEqual(plans(electronics), ['electronics/shops/icecat+shop:power']);
+  assert.deepEqual(names(electronics).sort(), ['icecat', 'shop:power']);
+  assert.equal(by(electronics)['shop:power'].offer.status, 'ok');
+  const grocery = await h.lines(`${code}&category=grocery`);
+  assert.deepEqual(names(grocery), ['openfacts', 'kassalapp']);
+  assert.deepEqual(plans(await h.lines(code)), plans(auto));
+  assert.deepEqual(h.asked(), { openfacts: 1, icecat: 1, kassalapp: 1, shops: 1, upcitemdb: 0 });
+}));
+
+test('a forced grocery miss never falls back to electronics', () => using({}, async (h) => {
+  const lines = await h.lines(`code=${EAN}&category=grocery`);
+  assert.deepEqual(names(lines), ['openfacts', 'kassalapp']);
+  assert.deepEqual(lines.at(-1), { done: true, known: false });
+}));
 
 test('from=shops: no Open Facts, no Kassalapp; UPCitemdb only when nobody knew', async () => {
   await using({ shops: { power: 'ok' }, of: openfacts('food'), kass: says('ok') }, async (h) => {
