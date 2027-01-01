@@ -4,9 +4,11 @@ set -eu
 die() { echo "brmcp: $*" >&2; exit 1; }
 usage() {
   cat <<'HELP'
-Usage: brmcp install | upgrade [--prerelease | --deb PATH]
+Usage: brmcp install | upgrade [--stable | --prerelease | --deb PATH]
+       brmcp channel [stable | prerelease]
        brmcp uninstall
-Downloads the latest stable Debian package by default. Use --deb only for a
+The channel defaults to stable. --stable and --prerelease save the channel
+after a successful install or upgrade. Use --deb only for a
 trusted local package. Uninstall keeps settings, accounts and application data.
 From a source checkout only: ./install.sh install | upgrade | uninstall --source
 HELP
@@ -26,11 +28,12 @@ action=$1
 shift
 case "$action" in
   -h|--help|help) usage; exit 0 ;;
-  install|upgrade|uninstall) ;;
+  install|upgrade|uninstall|channel) ;;
   *) usage >&2; exit 2 ;;
 esac
 [ "$(id -u)" = 0 ] || die 'Run as root.'
 if [ "$#" = 1 ] && [ "$1" = --source ]; then
+  [ "$action" != channel ] || die "Channels require a Debian installation."
   [ "${0##*/}" = install.sh ] || die 'Use ./install.sh from a trusted source checkout.'
   cd "$checkout"
   exec sh packaging/install-source.sh "$action"
@@ -51,17 +54,51 @@ if [ "$action" = uninstall ]; then
   exec apt-get remove "$pkg"
 fi
 
+# Only the root CLI writes this file. Service settings never control updates.
+state_dir=/etc/browserrenderer-mcp
+channel_file="$state_dir/update-channel"
+check_channel() {
+  case "$1" in stable|prerelease) ;; *) die 'Expected stable or prerelease.' ;; esac
+}
+read_channel() {
+  channel=stable
+  if [ -f "$channel_file" ]; then
+    channel=$(cat "$channel_file")
+    check_channel "$channel"
+  fi
+}
+save_channel() {
+  check_channel "$1"
+  staged=$(mktemp "$state_dir/.update-channel.XXXXXXXX")
+  if ! printf '%s\n' "$1" > "$staged" || ! mv -fT "$staged" "$channel_file"; then
+    rm -f "$staged"
+    die 'Could not save the update channel.'
+  fi
+}
+if [ "$action" = channel ]; then
+  case "$#" in
+    0) read_channel ;;
+    1) channel=$1; save_channel "$channel" ;;
+    *) die 'Usage: brmcp channel [stable | prerelease]' ;;
+  esac
+  echo "$channel"
+  exit 0
+fi
+
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
 file="$tmp/$pkg.deb"
 expected=
+remember=
 if [ "$#" = 2 ] && [ "$1" = --deb ]; then
   [ -f "$2" ] || die 'Provide the path to a trusted .deb file.'
   cp -- "$2" "$file"
 else
-  if [ "$#" = 0 ]; then channel=stable
-  elif [ "$#" = 1 ] && [ "$1" = --prerelease ]; then channel=prerelease
+  if [ "$#" = 0 ]; then read_channel
+  elif [ "$#" = 1 ] && { [ "$1" = --prerelease ] || [ "$1" = --stable ]; }; then
+    channel=${1#--}
+    remember=$channel
   else usage >&2; exit 2
   fi
   command -v node >/dev/null || die 'Install Node.js 18+ first or use --deb PATH.'
@@ -110,10 +147,14 @@ version=$(dpkg-deb -f "$file" Version)
 [ -z "$expected" ] || [ "$version" = "$expected" ] || die 'Package version differs from the release tag.'
 if [ -n "$current" ]; then
   if dpkg --compare-versions "$version" eq "$current"; then
+    if [ -n "$remember" ]; then save_channel "$remember"; fi
     echo "$pkg $current is already installed."
     exit 0
   fi
   dpkg --compare-versions "$version" gt "$current" || die "Refusing downgrade from $current to $version."
 fi
+# Let apt's sandbox read the verified public asset. Keep private local copies private.
+if [ -n "$expected" ]; then chmod 0644 "$file"; chmod 0711 "$tmp"; fi
 echo "Installing $pkg $version"
 apt-get -o Dpkg::Options::=--force-confold --no-remove install "$file"
+if [ -n "$remember" ]; then save_channel "$remember"; fi

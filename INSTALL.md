@@ -1,5 +1,7 @@
 # Install, upgrade and remove
 
+Run these commands as root. In a root shell, omit `sudo`.
+
 ## Existing server on 0.10.0
 
 Check the installation method first.
@@ -45,15 +47,33 @@ before starting a fresh installation.
     sudo systemctl restart browserrenderer-mcp browserrenderer-gateway
     systemctl is-active browserrenderer-mcp browserrenderer-gateway
 
-Once installed, run the command you need.
+### Update channels
+
+Check or change the channel without installing anything. Existing installations
+start on stable until a channel is saved. If upgrading with an older CLI,
+run `sudo brmcp upgrade --prerelease` once to get the new CLI, then select
+prerelease with the new command.
+
+    sudo brmcp channel
+    sudo brmcp channel prerelease
+    sudo brmcp upgrade
+    sudo brmcp channel stable
+
+The root CLI stores the selection in `/etc/browserrenderer-mcp/update-channel`.
+An ordinary uninstall keeps it. Purging the package removes it.
+
+### Package commands
 
     sudo brmcp upgrade
     sudo brmcp upgrade --prerelease
+    sudo brmcp upgrade --stable
     sudo brmcp upgrade --deb ./browserrenderer-mcp_0.10.1_all.deb
     sudo brmcp uninstall
 
-- The default uses GitHub's latest stable release. The optional prerelease
-  flag applies only to that invocation and selects the highest `vX.Y.Z-pr.N`
+- Install and upgrade follow the saved channel. An explicit `--stable` or
+  `--prerelease` saves the choice only on success, including when already
+  up to date. Offline packages leave the choice alone. Stable uses GitHub’s
+  latest stable release. Prerelease selects the highest `vX.Y.Z-pr.N`
   version among the 100 most recent published releases.
 - Automatic downloads require one matching `.deb` asset with a GitHub SHA-256
   digest on the selected release. Source archives and test artifacts alone
@@ -61,8 +81,7 @@ Once installed, run the command you need.
   architecture and version. A local `--deb` file bypasses GitHub entirely.
   Verify its origin and checksum yourself before granting it root access.
 - Equal versions are skipped and downgrades refused. Debian orders
-  `0.10.0 < 0.10.1~pr.1 < 0.10.1`. Switch back by running a normal upgrade
-  once the next stable version is available.
+  `0.10.0 < 0.10.1~pr.1 < 0.10.1`. Select stable before upgrading to the next stable version.
 - Upgrades preserve modified settings. Compare them with
   `/usr/share/doc/browserrenderer-mcp/browserrenderer-mcp.env.default` for
   new options. Check both services with `systemctl is-active` after upgrading.

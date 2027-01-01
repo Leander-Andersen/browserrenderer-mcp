@@ -1,8 +1,5 @@
 # Roadmap
 
-Planned order · Version targets may change
-
-| 1 · **0.10.1 — Find item** | → 2 · **0.10.2 — Update channels** |
-| --- | --- |
-| Keep the selected product on screen. Match phone scans, external scans or typed EANs and article numbers without another lookup. | Remember the stable or prerelease channel so `brmcp upgrade` follows it until changed. |
-| Give distinct match and mismatch beeps, green or red flashes and text feedback. Ignore duplicate camera frames. | When switching back to stable requires a downgrade, show both versions and let the user confirm it. |
+| **0.10.1 · Update reliability** | → **0.11.0 · Find item** | → **0.11.0 · Admin updater** |
+| --- | --- | --- |
+| Remember the update channel and support confirmed rollback, including a return to an older stable version. | Match camera scans, external scans and typed EANs or article numbers against one selected product. Keep scanning without new lookups, with distinct beeps, green or red flashes and text feedback. | Adapt the [OpenCode updater](https://github.com/Leander-Andersen/opencode/blob/dev/README.md#update-from-the-web-ui) to the admin page. Select a version, read release notes, confirm an upgrade or rollback and reconnect after restart. |

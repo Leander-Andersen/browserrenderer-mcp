@@ -17,8 +17,13 @@ function release(tag, prerelease, checksum = digest) {
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'brmcp-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
+  // Redirect only the root-owned state directory into this test's private tree.
+  const installer = join(dir, 'install.sh');
+  const source = readFileSync('install.sh', 'utf8');
+  writeFileSync(installer, source.replace('state_dir=/etc/browserrenderer-mcp', 'state_dir="$TMPDIR"'));
+  symlinkSync(join(process.cwd(), 'packaging'), join(dir, 'packaging'));
   const script = (name, body) => writeFileSync(join(dir, name), '#!/bin/sh\n' + body, { mode: 0o755 });
-  for (const cmd of ['cp', 'rm', 'mktemp', 'dirname', 'dpkg', 'sh', 'readlink']) symlinkSync('/usr/bin/' + cmd, join(dir, cmd));
+  for (const cmd of ['cp', 'rm', 'mv', 'chmod', 'cat', 'mktemp', 'dirname', 'dpkg', 'sh', 'readlink']) symlinkSync('/usr/bin/' + cmd, join(dir, cmd));
   symlinkSync(process.execPath, join(dir, 'node'));
   script('id', 'echo 0');
   script('dpkg-query', 'echo "$CURRENT"');
@@ -44,7 +49,7 @@ function fixture(t) {
   function run(args, overrides = {}, status = 0) {
     const log = join(dir, 'requests');
     writeFileSync(log, '');
-    const result = spawnSync('/bin/sh', ['install.sh', ...args], {
+    const result = spawnSync('/bin/sh', [installer, ...args], {
       encoding: 'utf8',
       env: {
         PATH: dir, LOG: log, TMPDIR: dir, NODE_OPTIONS: '--import=' + mock, PACKAGE: pkg, VERSION: '0.10.1',
@@ -75,7 +80,7 @@ test('prerelease opt-in and Debian ordering across a stable release', t => {
   const args = ['upgrade', '--prerelease'];
   assert.match(run(args, options), /releases\/download\/v0\.10\.1-pr\.11\//);
   assert.match(run(args, { ...options, CURRENT: 'installed 0.10.1' }, 1), /Refusing downgrade/);
-  assert.match(run(['upgrade'], { CURRENT: 'installed 0.10.1~pr.2' }), /apt-get /);
+  assert.match(run(['upgrade', '--stable'], { CURRENT: 'installed 0.10.1~pr.2' }), /apt-get /);
 });
 
 test('reject unverified, mislabeled and wrong-channel remote packages before apt', t => {
@@ -107,4 +112,32 @@ test('check syntax of both installers and package builder', () => {
     const result = spawnSync('/bin/sh', ['-n', path]);
     assert.equal(result.status, 0, result.stderr.toString());
   }
+});
+
+test('channel selection survives separate invocations, explicit switches and offline installs', t => {
+  const { run, deb } = fixture(t);
+  assert.equal(run(['channel']).trim(), 'stable');
+  assert.equal(run(['channel', 'prerelease']).trim(), 'prerelease');
+  const options = { RELEASES: JSON.stringify([release('v0.10.1-pr.11', true)]), VERSION: '0.10.1~pr.11' };
+  assert.match(run(['upgrade'], options), /releases\/download\/v0.10.1-pr.11/);
+  run(['upgrade', '--deb', deb]);
+  assert.equal(run(['channel']).trim(), 'prerelease');
+  run(['upgrade', '--stable'], { APT_EXIT: '77' }, 77);
+  assert.equal(run(['channel']).trim(), 'prerelease');
+  run(['channel', 'nightly'], {}, 1);
+  assert.equal(run(['channel']).trim(), 'prerelease');
+  run(['upgrade', '--stable']);
+  assert.equal(run(['channel']).trim(), 'stable');
+  run(['upgrade', '--prerelease'], { ...options, CURRENT: 'installed 0.10.1~pr.11' });
+  assert.equal(run(['channel']).trim(), 'prerelease');
+  assert.equal(run(['channel', 'stable']).trim(), 'stable');
+});
+
+test('prerelease installation remembers the channel only after success', t => {
+  const { run } = fixture(t);
+  const options = { CURRENT: '', RELEASES: JSON.stringify([release('v0.10.1-pr.11', true)]), VERSION: '0.10.1~pr.11' };
+  run(['install', '--prerelease'], { ...options, APT_EXIT: '77' }, 77);
+  assert.equal(run(['channel']).trim(), 'stable');
+  run(['install', '--prerelease'], options);
+  assert.equal(run(['channel']).trim(), 'prerelease');
 });
