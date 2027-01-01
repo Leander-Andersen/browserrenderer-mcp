@@ -1,0 +1,119 @@
+name: Cherry-pick v0.1.3
+run-name: ${{ inputs.source }} → ${{ inputs.base }} · ${{ inputs.title }}
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: From branch (contains the commits)
+        required: true
+        type: string
+      base:
+        description: To branch (pull request target)
+        required: true
+        type: string
+      commits:
+        description: Paste commit SHAs in any order, separated by spaces or commas
+        required: true
+        type: string
+      title:
+        description: Pull request title
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  pick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Apply commits and open pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ inputs.source }}
+          BASE: ${{ inputs.base }}
+          COMMITS: ${{ inputs.commits }}
+          TITLE: ${{ inputs.title }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for branch in "$SOURCE" "$BASE"; do
+            if [[ $branch == -* ]] || ! git check-ref-format "refs/heads/$branch"; then
+              echo "Enter valid From and To branch names." >&2
+              exit 1
+            fi
+          done
+          if [[ $SOURCE == "$BASE" ]]; then
+            echo "Choose different From and To branches." >&2
+            exit 1
+          fi
+          [[ $TITLE =~ [^[:space:]] ]]
+          mapfile -t picks < <(printf '%s\n' "$COMMITS" | tr ',[:space:]' '\n' | sed '/^$/d')
+          if (( ${#picks[@]} == 0 )); then
+            echo "Paste at least one commit SHA." >&2
+            exit 1
+          fi
+          repo="$GITHUB_REPOSITORY"
+          branch="cherry-pick/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          # Clone negotiates the repository's object format before creating local objects.
+          git clone --no-checkout --no-tags --single-branch --branch "$BASE" \
+            --config credential.helper='!gh auth git-credential' "$GITHUB_SERVER_URL/$repo.git" .
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git fetch --no-tags origin "refs/heads/$SOURCE:refs/remotes/origin/$SOURCE"
+          git switch --no-track -c "$branch" "refs/remotes/origin/$BASE"
+
+          # Resolve abbreviations in one Git process, including SHA-256 IDs.
+          head_oid=$(git rev-parse --verify HEAD)
+          width=${#head_oid}
+          for sha in "${picks[@]}"; do
+            if [[ ! $sha =~ ^[0-9a-fA-F]{7,}$ || ${#sha} -gt $width ]]; then
+              echo "Enter 7 to $width hexadecimal characters per commit." >&2
+              exit 1
+            fi
+          done
+          selected="$RUNNER_TEMP/selected"
+          ordered="$RUNNER_TEMP/ordered"
+          printf '%s\n' "${picks[@],,}" |
+            git cat-file --batch-check='%(objectname) %(objecttype)' |
+            while read -r full type; do
+              if [[ $type != commit ]]; then
+                echo "Expected a unique commit SHA, got $full ($type)." >&2
+                exit 1
+              fi
+              echo "$full"
+            done > "$selected"
+
+          # One history walk checks membership, rejects merges and orders unique picks.
+          git rev-list --parents --topo-order --reverse "refs/remotes/origin/$SOURCE" |
+            awk '
+              NR == FNR { wanted[$1] = 1; next }
+              $1 in wanted {
+                if (NF > 2) {
+                  print "Choose individual commits instead of merge " $1 > "/dev/stderr"
+                  exit 1
+                }
+                print $1
+                delete wanted[$1]
+              }
+              END {
+                for (sha in wanted) {
+                  print "Commit outside the From branch: " sha > "/dev/stderr"
+                  exit 1
+                }
+              }
+            ' "$selected" - > "$ordered"
+
+          count=$(wc -l < "$ordered")
+          echo "Applying $count commits from $SOURCE to $BASE."
+          git cherry-pick -x --stdin < "$ordered"
+          if git diff --quiet "refs/remotes/origin/$BASE" HEAD; then
+            echo "The selected commits produced no changes." >&2
+            exit 1
+          fi
+          git push origin "HEAD:refs/heads/$branch"
+          url=$(gh pr create --repo "$repo" --head "$branch" --base "$BASE" --title "$TITLE" \
+            --body "Cherry-picked $count commits from $SOURCE into $BASE.")
+          echo "$url" | tee -a "$GITHUB_STEP_SUMMARY"
