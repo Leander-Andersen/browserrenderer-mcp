@@ -1,0 +1,89 @@
+# Install, upgrade and remove
+
+## Existing server on 0.10.0
+
+Check the installation method first.
+
+    dpkg-query -W -f='${Status} ${Version}\n' browserrenderer-mcp
+
+If this prints `install ok installed`, take a guest snapshot or back up
+`/etc/browserrenderer-mcp`, `/var/lib/browserrenderer-mcp` and
+`/var/lib/browserrenderer-gateway` privately. Upgrades restart both services.
+If the package is absent and the server was installed from a checkout, see
+[Source installations](#source-installations).
+
+Version 0.10.0 has no management command. To upgrade today, copy a trusted newer
+Debian package to the host, check its SHA-256 against the release, then run
+the following from its directory. Substitute the actual filename.
+
+    sha256sum ./browserrenderer-mcp_0.10.1_all.deb
+    sudo apt-get -o Dpkg::Options::=--force-confold --no-remove install ./browserrenderer-mcp_0.10.1_all.deb
+
+Alternatively, use the reviewed `install.sh` from the newer checkout on the
+host. The file works on its own for Debian packages.
+
+    sudo sh ./install.sh upgrade
+    sudo sh ./install.sh upgrade --prerelease
+    sudo sh ./install.sh upgrade --deb ./browserrenderer-mcp_0.10.1~pr.1_all.deb
+
+Choose **one** command. A package built with this installer adds `/usr/bin/brmcp`.
+For removal on older versions, use `sudo apt-get remove browserrenderer-mcp`.
+
+## Debian packages
+
+On Debian 13 with systemd, install Node.js 18 or newer and CA certificates
+for GitHub downloads. Use a reviewed copy of this repository's `install.sh`.
+
+    sudo apt-get update
+    sudo apt-get install nodejs ca-certificates
+    sudo sh ./install.sh install
+
+The initial install also accepts `--prerelease` or `--deb PATH`. Apt resolves
+dependencies. Set `BRMCP_HOSTNAME` in `/etc/browserrenderer-mcp/browserrenderer-mcp.env`
+before starting a fresh installation.
+
+    sudo systemctl restart browserrenderer-mcp browserrenderer-gateway
+    systemctl is-active browserrenderer-mcp browserrenderer-gateway
+
+Once installed, run the command you need.
+
+    sudo brmcp upgrade
+    sudo brmcp upgrade --prerelease
+    sudo brmcp upgrade --deb ./browserrenderer-mcp_0.10.1_all.deb
+    sudo brmcp uninstall
+
+- The default uses GitHub's latest stable release. The optional prerelease
+  flag applies only to that invocation and selects the highest `vX.Y.Z-pr.N`
+  version among the 100 most recent published releases.
+- Automatic downloads require one matching `.deb` asset with a GitHub SHA-256
+  digest on the selected release. Source archives and test artifacts alone
+  cannot be installed this way. The command checks the digest, package name,
+  architecture and version. A local `--deb` file bypasses GitHub entirely.
+  Verify its origin and checksum yourself before granting it root access.
+- Equal versions are skipped and downgrades refused. Debian orders
+  `0.10.0 < 0.10.1~pr.1 < 0.10.1`. Switch back by running a normal upgrade
+  once the next stable version is available.
+- Upgrades preserve modified settings. Compare them with
+  `/usr/share/doc/browserrenderer-mcp/browserrenderer-mcp.env.default` for
+  new options. Check both services with `systemctl is-active` after upgrading.
+  For startup failures, use `sudo journalctl -u browserrenderer-mcp -u browserrenderer-gateway -n 50`.
+- Uninstall removes the package and CLI while retaining settings, service
+  accounts and persistent data. Debian purge deletes the data directories.
+
+## Source installations
+
+Use a trusted checkout of the desired version, with Node.js, npm, Chromium
+and systemd installed. Keep the checkout outside `/opt/browserrenderer-mcp`.
+Use the matching command for each operation.
+
+    sudo sh ./install.sh install --source
+    sudo sh ./install.sh upgrade --source
+    sudo sh ./install.sh uninstall --source
+
+The original no-argument checkout installer still runs a source install.
+An upgrade prepares dependencies before stopping either service. Upgrades
+and removal save the old application tree and service files in the printed
+root-only directory under `/opt`. Review any customizations there. Configuration,
+service accounts and persistent data remain in place. Restore from the guest
+snapshot if necessary. Use this checkout procedure consistently to avoid
+mixing source files and Debian-managed files.

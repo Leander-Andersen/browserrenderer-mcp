@@ -1,0 +1,190 @@
+# Real product names (and the short spec text some shops send with the hit), collected from live searches on the four
+# shops through the production service path on 2026-11-29: "monitor 27", "oled skjerm" (category monitors), "65 tv" (tvs),
+# "ssd 2tb", "microsd 256gb", "harddisk 4tb" (storage), "ddr5 32gb" (ram), "powerbank 20000" (chargers-powerbanks).
+# Format: category ## shop ## price ## expected kind ('-' = not scorable) ## name ## spec text (may be empty)
+monitors ## el ## 4989 ## monitor ## TCL 27G64 27'' QHD/MiniLED/180Hz/1ms monitor ## 27" 2560x1440 180 Hz QLED HDR10 | 27" QD-Mini LED, QHD 180Hz; HDR 600 Nits, Fast HVA 1ms
+monitors ## el ## 4695 ## monitor ## BenQ PD2706QN 27" QHD IPS Design Monitor ## 27" 2560x1440 100 Hz LED HDR10 | 95% P3-farger med Delta E ≤ 2; Nano Matt; USB-C
+monitors ## el ## 1190 ## monitor ## LG 27U411B 27'' FHD/IPS/144Hz/1ms skjerm ## 27" 1920x1080 144 Hz IPS | 27" FHD IPS; 144Hz 1ms FreeSync; HDMI, DisplayPort
+monitors ## el ## 5495 ## monitor ## LG UltraGear 27G810A 27'' 4K/IPS/180Hz/1ms gaming-skjerm ## 27" 3840x2160 IPS | 27" 4K IPS; 180Hz 1ms G-Sync; HDMI 2.1, DP 1.4
+monitors ## el ## 11995 ## monitor ## LG UltraGear 27GX790B 27'' QHD/OLED/540Hz/0.03ms gaming-skjerm ## 27" OLED | 27" QHD OLED; 540Hz 0.03ms G-Sync; HDMI 2.1, DP 2.1
+monitors ## el ## 1690 ## monitor ## TCL 27P1AD 27'' FHD/IPS/300Hz/1ms PC-skjerm ## 27" 300 Hz LED HDR400 | 27" FHD 300Hz; HDR 400, 0,5 ms; Brightness 400nits
+monitors ## el ## 1809 ## monitor ## AOC 27G4HRE 27/FHD/IPS/200Hz/1ms ## 27" 1920x1080 200 Hz IPS HDR10 | 27" Full HD IPS-panel; 1ms, 200Hz, Adaptive Sync
+monitors ## el ## 2995 ## monitor ## Philips 3000 27B2U3601/00 27" skjerm ## 27" 2560x1440 120 Hz IPS Nei | 27" QHD IPS-panel; 4 ms responstid, 120 Hz; USB-C-d
+monitors ## el ## 1790 ## monitor ## MSI PRO MP271 E14A 27/IPS/144Hz/1ms gamingskjerm ## 27" 1920x1080 144 Hz IPS HDR Ready | 27" Full HD IPS-panel; 1 ms, 144 Hz, FreeSync
+monitors ## el ## 6989 ## monitor ## Asus ROG Strix XG27AQDMGZ 27/QHD/OLED/240Hz/0,03ms gaming-skjerm ## 26.5" 2560x1440 240 Hz WOLED Ja | 27" QHD WOLED-panel; 240Hz oppdatering
+monitors ## el ## 12990 ## monitor ## MSI MPG 491CQP 49" QHD/QDOLED/144Hz/0,03ms gamingskjerm ## 49" 5120x1440 144 Hz QD-OLED True Black 400 | 49” DQHD QuantumDot OLED-panel
+monitors ## el ## 7990 ## monitor ## TCL OLED+ 32X3A 32"/OLED/240Hz/0.03ms gamingskjerm Skyblå ## 32" 3840x2160 240 Hz WOLED HDR10 | 4K UHD OLED+-panel med 240 Hz
+monitors ## el ## 15490 ## monitor ## ASUS ROG Swift PG32UCDMZ UHD/OLED/240Hz/0,03ms 32" gamingskjerm ## 31.5" 3840x2160 QD-OLED Ja | QD - OLED 32" skjer; 0,03 ms responstid
+monitors ## el ## 3290 ## monitor ## TCL 32G64 32'' QHD/QD-Mini LED/180Hz/1ms PC-skjerm ## 32" 2560x1440 180 Hz QLED HDR600 | 32" QD-Mini LED, QHD 180Hz; HDR 600 Nits
+monitors ## el ## 8590 ## monitor ## Benq RD320U 31.5" LED 60hz 5ms pc-skjerm (black) ## 31.5" 3840x2160 60 Hz LED HDR10 | Knivskarp 4K for bedre koding
+monitors ## el ## 14990 ## monitor ## LG UltraGear evo 39GX950B 39'' WUHD/OLED/165Hz/0.03ms gaming-skjerm ## 39" OLED | 39" WUHD OLED; 165Hz 0.03ms G-Sync; HDMI 2.1, DP 2.1, USB-C 90W
+monitors ## ko ## 2499 ## monitor ## AOC 27" gamingskjerm Q27G4SRU ## 2560x1440 IPS, 320hz, 0.03ms*, 1000:1, HDR400, 2xHDMI/DP
+monitors ## ko ## 3390 ## monitor ## Gigabyte 27" gamingskjerm M27Q3 ## 2560x1440 IPS, 320hz*, 1ms, 1000:1, HDR400, 2xHDMI/DP/USB-C
+monitors ## ko ## 1549 ## monitor ## Philips 27" skjerm 272S1AE/00 ## 1920x1080 IPS, 75hz, 4ms, 1000:1, FreeSync, Speakers, VGA/HDMI
+monitors ## ko ## 3199 ## monitor ## Philips 27" skjerm 27B2U4601H/00 ## 2560x1440 IPS, 120hz, 4ms, 1500:1, kamera, RJ45, HDMI/DP/USB-C(96w)
+monitors ## ko ## 2490 ## monitor ## Philips 27" skjerm 27B2N3500J/00 ## 2560x1440 IPS, 120hz. 4ms, 1000:1, 2xHDMI/DP
+monitors ## ko ## 1349 ## monitor ## AOC 27" skjerm Q27B36X ## 2560x1440 IPS, 144hz, 0,5ms*, 1500:1, HDR10, HDMI/DP
+monitors ## ko ## 3999 ## monitor ## MSI MAG 27" gamingskjerm 272QP X24 ## 2560x1440 QD-OLED, 240hz, 0,03ms, 1,5m:1, 2xHDMI/DP/USB-C(15w)
+monitors ## ko ## 1249 ## monitor ## AOC 27" gamingskjerm 27G4ZR ## 1920x1080 IPS, 260 Hz, 1 ms, 1000:1, 2x HDMI/DP
+monitors ## ko ## 6490 ## monitor ## Philips 34" gamingskjerm 34M2C6500/00 ## 3440x1440 QD-OLED, 175hz, 0.03ms, 1000:1, 2xHDMI/DP
+monitors ## ko ## 13990 ## monitor ## ASUS 32" 4K ROG Swift gamingskjerm PG32UCWM ## 3840x2160 WOLED, 240/480 hz, 0.03 ms, 1.5m:1, HDR400, 2xHDMI/DP/USB-C (90 w)
+monitors ## ko ## 4790 ## monitor ## Philips 27" gamingskjerm 27M2N8500/00 ## 2560x1440 QD-OLED, 360hz, 0.03ms, 1.5m:1, HDRTrueBlack400, 2xHDMI/DP
+monitors ## ko ## 7990 ## monitor ## Samsung 49" Odyssey G9 curved gamingskjerm 49DG912 ## 5120x1440 QD-OLED, 144hz, 0.03ms, 1m:1, HDR400, HDMI/DP
+monitors ## ko ## 899 ## monitor ## Philips 27" skjerm 27E1N1100A/00 ## 1920x1080 IPS, 100hz, 1ms, 1300:1, Speakers, VGA/HDMI
+monitors ## pr ## 7748 ## monitor ## 27" LG UltraGear 27GX790B-B - GX7 Series - OLED monitor - 27" - HDR ## GX7 Series, OLED-skjerm, gaming, 27", 2560 x 1440 QHD @ 540 Hz, 1500 cd/m², DisplayHDR 500 True Black, 0.02 ms, USB-C
+monitors ## pr ## 3586 ## monitor ## 27" Xiaomi G Pro 27Qi 2026 - LED monitor - QHD - 27" - HDR ## LED-skjerm, gaming, 27", 2560 x 1440 QHD @ 180 Hz, Fast IPS, 2000 cd/m², 1 ms
+monitors ## pr ## 1535 ## monitor ## 27" Philips Evnia 3000 27M2N3500NF - LED monitor - 27" - HDR ## LED-skjerm, gaming, 27", 2560 x 1440 QHD @ 144 Hz, IPS, 1500:1, HDR10, 0.5 ms
+monitors ## pr ## 5663 ## monitor ## 26.5" MSI MAG 272QPDE X24 - OLED monitor - 27" - HDR ## OLED-skjerm, gaming, 27" (26.5" synlig), 2560 x 1440 WQHD @ 240 Hz, 400 cd/m²
+monitors ## pr ## 2390 ## monitor ## 27" AOC Q27G4SRU - 2560x1440 (QHD) - 320Hz - IPS ##
+monitors ## pr ## 3090 ## monitor ## 27" GIGABYTE M27UP - 3840x2160 (4K) - 160Hz - IPS - 18W USB-C ##
+monitors ## pr ## 3390 ## monitor ## 27" AOC U27G4XM - 3840x2160 (UHD) - 160Hz - Mini LED ##
+monitors ## pr ## 6490 ## monitor ## 40" Samsung LS40FG756EUXEN - 5120x2160 (5K2K) - 180Hz - VA ##
+monitors ## pr ## 2190 ## monitor ## 32" Samsung LS32FG506EUXEN - 2560x1440 (QHD) - 180Hz - IPS ##
+monitors ## pr ## 4990 ## monitor ## 49" DUTZO G49-VP165QC - 5120x1440 (DQHD) - 165Hz - VA - 65W USB-C - Bu ##
+monitors ## pr ## 2490 ## monitor ## 34" Samsung Odyssey G5 C34G55TWWP - 3440x1440 (UWQHD) - 165Hz - VA ##
+monitors ## pr ## 3390 ## monitor ## 26.5" Philips Evnia 6000 - 26.5" | 2560 x 1440 | 240 Hz | QD-OLED ##
+monitors ## pr ## 5790 ## monitor ## 32" ASUS ROG Strix XG32UCDS - 3840x2160 (4K) - 165Hz - QD-OLED - 15W U ##
+monitors ## pr ## 2290 ## monitor ## 34" Lenovo L34W-4C - 34" curved | 3440 x 1440 | 120 Hz | VA panel ##
+monitors ## pr ## 1190 ## monitor ## 27" Samsung Odyssey G3 - 27" | IPS | 1920 x 1080 | 200Hz | ##
+monitors ## po ## 1149 ## monitor ## Samsung Essential Monitor G3 G35H 27" Full HD spillskjerm ## 27" VA Full HD (1920 x 1080) | 1800R buet design | 144 Hz oppdateringsfrekvens | 1 ms responstid
+monitors ## po ## 1591 ## monitor ## Samsung Essential Monitor S3 S36GD 27" Full HD-skjerm ## 27" VA Full HD (1920 x 1080) | Buet design (1800R) | 100 Hz oppdateringsfrekvens
+monitors ## po ## 6490 ## monitor ## Samsung Odyssey OLED G8 G81SF 32" 4K UHD gamingskjerm ## 32" QD-OLED 4K UHD (3840 x 2160) | 240 Hz, 0,03 ms (GtG) | Samsung OLED Safeguard+
+monitors ## po ## 3799 ## monitor ## Samsung Odyssey OLED G61SH 27" QHD spillskjerm ## 27" OLED QHD (2560 x 1440) | 240 Hz, 0,03 ms (GtG) | OLED Glare Free-teknologi
+monitors ## po ## 6999 ## monitor ## ASUS ROG Strix OLED XG27AQDMES 27" Quad HD-spillskjerm ## 26,5" QD-OLED QHD (2560 x 1440) | Glanset QD-OLED-panel
+monitors ## po ## 19990 ## monitor ## Samsung Smart Monitor M9 M90F 32" 4K UHD skjerm ## 32" OLED 4K UHD (3840 x 2160) | 165 Hz oppdateringsfrekvens | OLED Smart skjerm
+tvs ## el ## 5990 ## tv ## Samsung 65" M1EH Mini LED 4K Smart TV (2026) ## 65" 4K (2160p) 60 Hz Mini LED Basic Ja | 4K (2160p), Mini LED Basic, 60 Hz; Tizen, HDR
+tvs ## el ## 4999 ## tv ## iFFALCON 65" U65A 4K LCD TV (2026) ## 65" 4K (2160p) 60 Hz LED Basic Ja | 4K (2160p), LED Basic, 60 Hz; Google TV, Dolby Vision
+tvs ## el ## 5490 ## tv ## LG 65" NU850 4K NanoUHD TV (2026) ## 65" 4K (2160p) 60 Hz LED Basic Ja | 4K (2160p), LED Basic, 60 Hz; webOS
+tvs ## el ## 27990 ## tv ## TCL 65" MSQLED80L 4K SQD-Mini LED TV (2026) ## 65" 4K (2160p) 144+ Hz Mini LED Pro - RGB / SQD Ja | 4K (2160p), Mini
+tvs ## el ## 9777 ## tv ## Hisense 65" U77SE MiniLED 4K Smart-TV (2026) ## 65" 4K (2160p) 144+ Hz MINI-LED Ja | 4K (2160p), MINI-LED, 144+ Hz
+tvs ## el ## 22990 ## tv ## Samsung 65" S95H 4K OLED Smart-TV (2026) ## 65" 4K (2160p) 144+ Hz OLED Pro Ja | 4K (2160p), OLED Pro, 144+ Hz
+tvs ## el ## 13990 ## tv ## LG 65" C5 Pro 4K OLED evo TV (2025) ## 65" 4K (2160p) 144+ Hz OLED Pro Nei | 4K (2160p), OLED Pro, 144+ Hz; webOS, Dolby Vision
+tvs ## el ## 7990 ## tv ## Philips 65" PQS9081 4K QLED Ambilight Smart TV (2026) ## 65" 4K (2160p) 144+ Hz LED Basic Ja | 4K (2160p), LED Basic, 144+ Hz
+tvs ## el ## 39989 ## tv ## Sony 65” Bravia 9 4K Mini-LED smart-TV (2024) ## 65" 4K (2160p) 120 Hz MINI-LED Nei | 4K (2160p), MINI-LED, 120 Hz; Google TV, Dolby Vision
+tvs ## el ## 9990 ## tv ## Samsung 65" U7005F 4K Smart-TV (2025) ## 65" 4K (2160p) 60 Hz LED Basic Nei | 4K (2160p), LED Basic, 60 Hz; Tizen
+tvs ## el ## 4990 ## tv ## TCL 65" P69K 4K LED TV (2025) ## 65" 4K (2160p) 60 Hz LED Basic Nei | 4K (2160p), LED Basic, 60 Hz; Google TV
+tvs ## ko ## 6790 ## tv ## Philips 65'' PUS8001 4K Ambilight LED Smart TV (2026) ## Ambilight TV, 4K UHD DLED, Titan OS, 3x HDMI, HDMI eARC, Casting & Air
+tvs ## ko ## 12990 ## tv ## TCL T69C 65” QLED Smart TV 4K (2026) ## HDR, Google TV, Dolby Vision & Atmos, Game Master
+tvs ## ko ## 7990 ## tv ## LG 65'' QNED 82B6A MiniLED 4K TV (2026) ## 144Hz, 3x HDMI, HDMI 2.1, eArc, FreeSync, Dolby Atmos
+tvs ## ko ## 29990 ## tv ## LG 65" C65 OLED Evo Smart TV (2026) ## 165Hz, 4x HDMI 2.1, eARC, webOS, FreeSync, Gsync
+tvs ## ko ## 17990 ## tv ## LG 65'' B6E 4K OLED smart TV (2026) ## 120Hz, 0.1 ms, G-Sync & FreeSync, 4x HDMI 2.1, webOS
+tvs ## ko ## 12990 ## tv ## Hisense 65" U7S PRO MiniLED Smart TV ## 165Hz, 2.1.2 flerkanals surround, antirefleks, AMD FreeSync, HDMI 2.1
+tvs ## ko ## 7990 ## tv ## Samsung 65" M80H Mini LED 4K Smart TV (2026) ## 144Hz, NQ4 AI Gen2-prosessor, FreeSync Premium, Mini LED HDR, eARC
+tvs ## ko ## 24990 ## tv ## Samsung 65" R95H Micro RGB 4K Smart TV (2026) ## 165hz, Micro RGB HDR Pro, Freesync Premium Pro, eARC, VRR, ALLM
+tvs ## ko ## 8990 ## tv ## TCL T8D 65" 4K QD-Mini LED Smart TV (2026) ## HDR, Google TV, 144Hz, FreeSync Premium, VRR, Onkyo 2.1 lyd, HDMI 2.1
+tvs ## ko ## 11990 ## tv ## Philips 65'' OLED801 OLED Ambilight Smart AI TV ## Oppslukende OLED-bilde med Ambilight-glød
+tvs ## pr ## 7990 ## tv ## Samsung 65" Flatskjerm-TV LED 4K TU65U7005HUXNA ## Smart-TV leverer skarp 4K-oppløsning med MetalStream metallisk design
+tvs ## pr ## 4490 ## tv ## Philips 50" Flatskjerm-TV LED 4K HDR 10+ 50PUS7001/12 ##
+tvs ## pr ## 2399 ## tv ## LG 32" Flatskjerm-TV LED 1080p Full HD 32LQ63006LA ## Smart 32" Full HD-TV leverer HDR-støtte, webOS 22 smart TV-funksjoner
+tvs ## pr ## 4990 ## tv ## TCL 32" Flatskjerm-TV QLED 1080p (Full HD) High Dynamic Range 10 (HDR10) ##
+tvs ## pr ## 2490 ## tv ## Samsung 32" Flatskjerm-TV LED 720p HDR 10+ TU32H5005FKXXC ## Samsung 32" H5005F Smart TV leverer HD-oppløsning med HDR
+tvs ## pr ## 5268 ## tv ## LG 43" Flatskjerm-TV LED 1080p (Full HD) 43 inch FHD AI LR60 Smart TV ##
+tvs ## pr ## 6490 ## tv ## TCL 43" Flatskjerm-TV QLED 4K Dolby Vision 43A400 Pro NXTVISION ##
+tvs ## pr ## 3812 ## tv ## LG 24" Flatskjerm-TV 24TQ520S-PZ HD Ready Smart LED TV ## TV-monitoren LG 24TQ520S-PZ kombinerer en 24" HD (1366 x 768) LED-skjerm
+tvs ## pr ## 9490 ## tv ## Philips 50" Flatskjerm-TV LED 4K HDR 10+ 50PUS8001/12 Ambilight ##
+tvs ## pr ## 4972 ## tv ## Hisense 43" Flatskjerm-TV QLED 4K Dolby Vision 43E7S ##
+tvs ## po ## 7990 ## tv ## Samsung 65" 4K Mini LED TV 2026 - TU65M80HAUXXC ## 4K UHD Mini LED TV | 144 Hz oppdateringsfrekvens for jevn gaming
+tvs ## po ## 9990 ## tv ## Samsung 65" 4K Neo QLED TV 2026 - TQ65QN83HBUXNA ## 4K HDR Tizen Smart-TV | Quantum Mini LED for ultrafin kontrast
+tvs ## po ## 8499 ## tv ## Samsung 65" 4K LED TV 2026 - TU65U8075HUXNA ## 4K Crystal UHD-oppløsning med Tizen Smart-TV | HDR10+-støtte
+tvs ## po ## 5990 ## tv ## LG 65" QNED 71 4K TV 2026 - 65QNED71B6B ## 4K UHD webOS Smart-TV | HDR10- og HLG-støtte for dynamisk bildekvalitet
+tvs ## po ## 18998 ## tv ## Samsung 65" 4K OLED TV 2026 - TQ65S92HAEXXC ## 4K UHD-oppløsning med Tizen Smart TV OS | OLED HDR+
+tvs ## po ## 6999 ## tv ## Cepter 65" 4K QLED Google TV CR65XM6002A 144 Hz ## Lyst og levende bilde med QLED | Dolby Vision & Atmos
+tvs ## po ## 22990 ## tv ## LG 65" OLED evo G6 4K TV 2026 - OLED65G64LWAEU ## 4K HDR webOS 26 | Dolby Vision: dynamisk bildekvalitet
+tvs ## po ## 24990 ## tv ## Samsung 65" 4K Micro RGB TV 2026 - TMR65R95HATXXC ## 4K Micro RGB Tizen Smart-TV | Micro RGB HDR Pro
+tvs ## po ## 9998 ## tv ## LG 65" QNED evo MiniLED 83 4K TV 2026 - 65QNED83B6A ## 4K QNED Mini-LED Smart-TV | 144 Hz-panel for gaming
+tvs ## po ## 23998 ## tv ## LG 83" OLED B65 4K TV 2026 - OLED83B65LA.AEU ## 4K HDR Smart-TV | Dolby Vision for dynamisk bildekvalitet
+storage ## el ## 2899 ## ssd ## Kingston NV3 M.2 NVMe Gen 4 intern SSD (2TB) ## 2000 GB | Kapasitet: 2 TB; Lese/skrive: 6000/5000 MB/s; PCIe 4.0
+storage ## el ## 3099 ## ssd ## PNY CS900 2,5" SATA III SSD (2TB) ## 2048 GB | 2TB kapasitet; 550Mbs/530Mbs lese/skrivehastighet
+storage ## el ## 5677 ## ssd ## LaCie Rugged SSD4 bærbar SSD (2TB) ## | 2TB kapasitet; 4 000/3 800 MB/s lese/skrive; USB-C; IP54
+storage ## el ## 6499 ## ssd ## Samsung T7 ekstern SSD 2 TB (blå) ## | 2 TB kapasitet, 2,5" formfaktor; Opptil 1050 MB/s overføringshastighet
+storage ## el ## 9999 ## ssd ## SanDisk Creator Pro bærbar ekstern SSD (4TB) ##
+storage ## el ## 1299 ## hdd ## Seagate Expansion Plus bærbar harddisk (1 TB) ## | 1 TB lagringskapasitet; USB 3.0-tilkobling
+storage ## el ## 3190 ## ssd ## SanDisk Optimus GX Pro 8100 1 TB SSD ##
+storage ## el ## 1790 ## ssd ## KLEVV CRAS C925 M.2 PCIe Gen4 NVMe intern SSD (1TB) ##
+storage ## el ## 8972 ## hdd ## Seagate IronWolf Pro 3,5" NAS HDD (16 TB) ##
+storage ## el ## 9999 ## hdd ## Seagate Desktop OneTouch Flow Drive 24TB ekstern HDD ##
+storage ## el ## 599 ## sd ## SanDisk Ultra PLUS microSD-kort (256 GB) ## | 256 GB kapasitet; 200 MB/s lesehastighet
+storage ## el ## 899 ## sd ## Samsung T7 micro SDXC minnekort (256 GB) ##
+storage ## el ## 1299 ## usb ## SANDISK iXpand Phone Drive USB-C minnepinne (256GB) ##
+storage ## el ## 590 ## - ## Satechi M.2 NVMe- og SATA SSD-kabinett (grå) ## | Overføringshastigheter: opptil 10 Gbps; USB-C 3.1 Gen 2-tilkobling
+storage ## ko ## 4713 ## hdd ## Toshiba N300 3,5'' 6TB NAS HDD ## 7200 RPM, 512 MB buffer
+storage ## ko ## 3092 ## ssd ## Sandisk Optimus GX 7100 NVMe SSD 1TB ## M.2 2280, 7250/6900MB/s lese/skrive, PCIe Gen 4.0
+storage ## ko ## 2489 ## ssd ## PNY CS2341 1TB M.2 2280 NVMe Gen4 SSD ##
+storage ## ko ## 1999 ## hdd ## Toshiba Canvio Ready Ekstern HDD 4TB ## USB 3.2, 5,0 Gbit/s, NTFS (kan omformateres til HFS+)
+storage ## ko ## 7790 ## hdd ## Toshiba N300 NAS 3,5" 16TB Harddisk ## 3,5" SATA harddisk, 7200 rpm
+storage ## ko ## 1089 ## ssd ## Kingston NV3 SSD 500gb ## 5000/3000 MB/s, M.2, PCIe 4.0
+storage ## ko ## 8446 ## - ## Kingston DC600ME 2.5" SATA 960GB ## SATA 3.0, 2.5", 3D TLC, 560MBs/530MBs Read/Write
+storage ## ko ## 2499 ## - ## Ubiquiti UNAS 2 Network Storage Server (sort) ## UniF Storage with (2) 3.5" HDD bays, 2.5 GbE
+storage ## ko ## 449 ## - ## Icy Box M.2 NVMe & SATA M.2 SSD kabinett ## USB 3.2 Gen 2, 10Gbps, verktøyfri installasjon
+storage ## pr ## 2689 ## ssd ## Kingston XS1000 Portable SSD - 2TB - Ekstern SSD - Svart - USB 3.2 Gen 2 ## SSD (Solid State Drive), 2 TB, innvendig
+storage ## pr ## 3944 ## usb ## A-Data SC610 External SSD - 2TB - Svart - 2TB - Minnepenn ## USB-stick, 2 TB, USB 3.2 Gen 2 USB-A forbindelse
+storage ## pr ## 6632 ## sd ## SANDISK microSD Express - 880MB/s - 1TB ## MicroSD Express flashminnekort, kapasitet: 1 TB
+storage ## pr ## 18648 ## hdd ## SANDISK G-RAID PROJECT 2 - Ekstern Harddisk - 24TB - Svart ## Ekstern harddisk med 24 TB kapasitet
+storage ## pr ## 1945 ## hdd ## WD Purple - 2TB - Harddisk - WD23PURZ - SATA-600 - 3.5" ## Intern harddisk: 2 TB, størrelse: 3.5"
+storage ## pr ## 9537 ## - ## Synology Disk Station DS925+ - NAS-Server ## NAS-server med fire hot-swap-brønner, to M.2 2280 NVMe-spor
+storage ## pr ## 902 ## usb ## Lexar JumpDrive SSD Dual Drive D500 - 256GB - Minnepenn ## USB-stick, 256 GB, USB 3.2 Gen 1 USB-A / USB-C forbindelse
+storage ## pr ## 2576 ## hdd ## WD Red Plus - 4TB - Harddisk - WD40EFZZ - SATA-600 - 3.5" ## Intern harddisk: 4 TB, størrelse: 3.5"
+storage ## pr ## 676 ## ssd ## Intenso Premium M.2 SSD - 250GB - PCIe 3.0 - M.2 2280 ## SSD (Solid State Drive), 250 GB, innvendig
+storage ## pr ## 1186 ## ssd ## Kingston KC600 SSD - 256GB - SATA-600 - mSATA ## SSD (Solid State Drive), 256 GB, innvendig
+storage ## pr ## 2046 ## usb ## SANDISK Ultra - 1TB - Minnepenn ## USB-stick, 1 TB, USB 3.0 USB-A forbindelse
+storage ## pr ## 1990 ## sd ## SANDISK Ultra microSD/SD - 150MB/s - 1TB ## SDXC flashminnekort (Inkludert SD-adapter), kapasitet: 1 TB
+storage ## pr ## 1689 ## ssd ## Lenovo PS6S Portable SSD - 1TB - Ekstern SSD - USB 3.1 Gen 2 - Sølv ##
+storage ## pr ## 2790 ## - ## UGREEN NASync DH2300 + HDMI cable - NAS-Server ## 2-bay hjemme-NAS-server tilbyr opptil 60TB privat skylagring
+storage ## po ## 3999 ## ssd ## Lenovo PS8S Portable ekstern SSD 2TB ## Kapasitet: 2 TB | Rask lesehastighet på opptil 1050 MB/s
+storage ## po ## 471 ## sd ## Dacota Platinum Micro-Sdhc 256 GB C10 80 Mb med adapter ##
+ram ## el ## 6089 ## ram ## Corsair Vengeance RGB 32GB DDR5 RAM 6000 MT/s CL38 ## | 2x 16GB DDR5 RAM, 6000 MT/s; CL38-timing
+ram ## el ## 6899 ## ram ## KLEVV FIT V DDR5 RAM 32GB (2x16GB) 6000MT/s CL30 (hvit) ##
+ram ## el ## 12290 ## ram ## Corsair Vengeance 64GB DDR5 RAM 6000 MT/s CL40 ## | 2x 32GB DDR5 RAM, 6000 MT/s
+ram ## ko ## 6390 ## ram ## Kingston FURY Beast DDR4 3600MHz 32GB ## CL18, DIMM (2x16GB)
+ram ## pr ## 5689 ## ram ## Corsair Vengeance DDR5-6000 - 32GB - CL38 - Dual Channel (2 pcs) ## Minne (RAM), 32GB: 2 x 16GB (Dual Channel), DIMM 288-pin, DDR5
+ram ## pr ## 8000 ## ram ## Kingston ValueRAM Clocked (CSODIMM) DDR5-6400 - 32GB - CL52 - Single Channel ## Minne (RAM), 32GB: 1 x 32GB (Single Channel), SODIMM 262-pin
+chargers-powerbanks ## el ## 399 ## powerbank ## Belkin Ultra Charge 20000mAh powerbank (beige) ## | 20 000 mAh kapasitet; Opptil 45 W ladeeffekt
+chargers-powerbanks ## el ## 1149 ## powerbank ## Xtorm Rugged 20000mAh powerbank (oransje) ## | Kapasitet: 20.000 mAh; Opptil 15 W hurtiglading
+chargers-powerbanks ## el ## 299 ## powerbank ## Belkin 10k 20W PD Powerbank med Display ## | 10 000 mAh kapasitet; Opptil 20 W strømlevering
+chargers-powerbanks ## ko ## 569 ## powerbank ## Andersson PRB-Q2500 10.000 mAh powerbank (sort) ## Trådløs lading Qi2/MagSafe kompatibel
+chargers-powerbanks ## ko ## 199 ## powerbank ## Andersson 10.000mAh powerbank (sort) ## PD 30W, 1x USB-C, 1x USB-A
+chargers-powerbanks ## ko ## 299 ## - ## Hyper HyperJuice Flex 45W GaN-lader (White) ## 45 W ladeeffekt, dobbel USB-C
+chargers-powerbanks ## ko ## 749 ## - ## Apple MagSafe Trådløs lader 2m (hvit) ## Opptil 25W, Qi/Qi2.2, for iPhone og AirPods
+chargers-powerbanks ## pr ## 1140 ## powerbank ## Belkin 8k Qi2 MagSafe Compatible Powerbank with kickstand ## Trådløs nødlader, magnetisk med Qi2, 8000 mAh, 15 watt
+chargers-powerbanks ## pr ## 873 ## powerbank ## Ferrari Metal Logo MagSafe Inductive Power Bank 15W 10000 mAh with Stand ##
+chargers-powerbanks ## pr ## 299 ## - ## Belkin BoostCharge 30W USB PD Wall Charger w/ PPS (Incl. 2m USB-C - USB-C) ## USB-C-lader Belkin BoostCharge er en kompakt 30 W GaN-strømadapter
+tvs ## el ## 18990 ## tv ## Hisense 65" UR9S RGB MiniLED 4K Smart TV (2026) ## 65" 4K (2160p) 144+ Hz Mini LED Pro - RGB / SQD Ja
+tvs ## el ## 24990 ## tv ## Philips 65" OLED951 4K OLED+ Ambilight Smart TV (2026) ## 65" 4K (2160p) 144+ Hz OLED Pro Ja
+tvs ## el ## 16990 ## tv ## Sony 65" Bravia 6 4K OLED-TV (2026) ## 65" 4K (2160p) 120 Hz OLED Ja | 4K (2160p), OLED, 120 Hz; Google TV, HLG
+tvs ## el ## 9990 ## tv ## Samsung 65" QN84H Neo QLED 4K MiniLED Smart TV (2026) ## 65" 4K (2160p) 144+ Hz MINI-LED Ja
+tvs ## el ## 8990 ## tv ## TCL 65" NXTVISION 4K QLED TV (2024) ## 65" 4K (2160p) 144+ Hz LED Basic Ja | 4K (2160p), LED Basic, 144+ Hz; Google TV, Dolby Vision
+tvs ## ko ## 17990 ## tv ## Samsung 65" OLED 4K Smart TV S90H (2026) ## 165hz, OLED HDR+, Freesync Premium Pro, G-Sync, eARC, VRR, ALLM
+tvs ## ko ## 9490 ## tv ## TCL 65" Q6C Premium QD-MiniLED TV (2025) ## 4K UHD, Smart Google TV, 144Hz Motion Clarity Pro, Dolby Atmos
+tvs ## ko ## 18990 ## tv ## LG 65" QNED86 Evo MiniLED 4k Smart TV (2026) ## 144Hz, HDR, Dolby Atmos, 100% fargevolum, webOS, FreeSync
+tvs ## ko ## 9990 ## tv ## Samsung 65" QN82H Neo QLED 4K Mini LED Smart TV (2026) ## NQ4 AI gen2-prosessor, NQ HDR+, 144hz, FreeSync Premium Pro
+tvs ## ko ## 14990 ## tv ## Samsung 65" QN70F Neo QLED 4K Mini LED Smart TV (2025) ## 144Hz, 4x HDMI, HDMI eArc 4K AI Upscaling
+tvs ## pr ## 3990 ## tv ## Philips 43" Flatskjerm-TV LED 4K HDR 10+ 43PUS7001/12 ##
+tvs ## pr ## 3498 ## tv ## TCL 40" Flatskjerm-TV QLED 1080p (Full HD) High Dynamic Range 10 (HDR10) 40 ##
+tvs ## pr ## 3119 ## tv ## FINLUX 24" Flatskjerm-TV LED 24FHAJ9060 - Android TV ##
+tvs ## po ## 12999 ## tv ## Samsung 65" 4K Neo QLED TV 2026 - TQ65QN73HBUXNA ## 4K HDR Tizen Smart-TV | Neo Quantum HDR
+tvs ## po ## 29990 ## tv ## LG 65" OLED evo C65 4K TV 2026 - OLED65C65LA ## 4K OLED evo Smart TV | 165 Hz oppdateringsfrekvens
+tvs ## po ## 8999 ## tv ## LG 65" QNED evo MiniLED 81 4K TV 2026 - 65QNED81B6A ## 4K QNED Mini-LED Smart-TV | HDR10 og HLG for dynamisk bildekvalitet
+storage ## el ## 6499 ## ssd ## Samsung T7 ekstern SSD 2 TB (grå) ##
+storage ## el ## 2499 ## ssd ## SanDisk Portable ekstern SSD (1TB) ## | Opptil 800MB/s skrivehastighet
+storage ## el ## 2549 ## hdd ## Seagate Expansion Plus bærbar harddisk (5 TB) ##
+storage ## el ## 3498 ## hdd ## Seagate BarraCuda 3,5" intern HDD (8 TB) ##
+storage ## el ## 749 ## sd ## SanDisk Extreme PLUS microSDXC-kort (256GB) ##
+storage ## el ## 239 ## sd ## SanDisk Ultra PLUS microSD-kort (64GB) ## | 64 GB kapasitet; 150 MB/s lesehastighet
+storage ## el ## 1207 ## usb ## HP x911w USB 3.2 minnepinne 1 TB ##
+storage ## ko ## 13824 ## ssd ## Sandisk Optimus GX PRO 8100 SSD 4TB ## Opptil 14900 mb/s lesehastighet/14000 skrivehastighet
+storage ## ko ## 6190 ## hdd ## Toshiba N300 3,5'' 12TB NAS HDD ## 7200 RPM, 512MB buffer
+storage ## ko ## 11990 ## hdd ## WD Red Pro NAS 16TB ## 7200 rpm, 512mb cache, SATA
+storage ## ko ## 599 ## - ## ICY BOX M.2 SSD Enclosure ## M.2 NVMe/SATA SSD-kabinett med CFexpress Type-B kortleser
+storage ## pr ## 2021 ## hdd ## WD Red Plus - 2TB - Harddisk - WD20EFPX - SATA-600 - 3.5" ## Intern harddisk: 2 TB
+storage ## pr ## 3324 ## usb ## SANDISK Ultra Dual Drive Go - Svart - 1TB - Minnepenn ## USB-stick, 1 TB, USB 3.2 Gen 1
+storage ## pr ## 2862 ## hdd ## Seagate Game Drive for Xbox - Ekstern Harddisk - 4TB - Svart ## Ekstern harddisk leverer 4 TB lagring
+storage ## po ## 259 ## sd ## Kingston Technology Canvas Select Plus minnekort 256 GB Micro SDXC ##
+storage ## pr ## 650 ## sd ## SANDISK Extreme MicroSD/SD - 190MB/s - 256GB ## SDXC flashminnekort
+storage ## pr ## 3019 ## hdd ## Synology Plus Series - 4TB - Harddisk - HAT3300-4T - SATA-600 - 3.5" ##
+storage ## pr ## 809 ## ssd ## GOODRAM PX500 Gen.3 SSD - 256GB - M.2 2280 - PCIe 3.0 ##
+storage ## el ## 1790 ## ssd ## KLEVV CRAS C925 M.2 PCIe Gen4 NVMe intern SSD (2TB) ##
+storage ## pr ## 3828 ## hdd ## WD Red Plus - 6TB - Harddisk - WD60EFPX - SATA-600 - 3.5" ##
+monitors ## ko ## 1790 ## monitor ## ASUS VA279HG skjerm 27" ## 1920x1080 IPS, 120 Hz, 1 ms, 1500:1, VGA/HDMI
+monitors ## pr ## 4990 ## monitor ## 27" Samsung Odyssey OLED G6 S27DG602SU - 2560x1440 (QHD) - 360Hz - OLED ##
+monitors ## pr ## 1690 ## monitor ## 27" ASUS TUF Gaming VG27AQL5AZ - 2560x1440 (QHD) - 210Hz - Fast IPS ##
+monitors ## po ## 12490 ## monitor ## Samsung Odyssey OLED G6 G60SF QHD gamingskjerm ## 27" OLED QHD (2560 x 1440) | 500 Hz, 0,03 ms GtG

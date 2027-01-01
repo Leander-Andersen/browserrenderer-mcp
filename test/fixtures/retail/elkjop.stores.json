@@ -1,0 +1,33 @@
+{
+ "data": {
+  "stores": [
+   {
+    "id": "1526",
+    "displayName": "Elkjøp Storo",
+    "onlineId": "1526",
+    "url": "/store/elkjop-storo",
+    "address": {
+     "city": "Oslo"
+    }
+   },
+   {
+    "id": "1513",
+    "displayName": "Elkjøp Lagunen",
+    "onlineId": "1513",
+    "url": "/store/elkjop-lagunen",
+    "address": {
+     "city": "Rådal"
+    }
+   },
+   {
+    "id": "1701",
+    "displayName": "Elkjøp Outlet Operations",
+    "onlineId": "1701",
+    "url": "/store/elkjop-outlet-operations",
+    "address": {
+     "city": "Oslo"
+    }
+   }
+  ]
+ }
+}

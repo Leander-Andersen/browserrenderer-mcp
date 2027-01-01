@@ -1,0 +1,114 @@
+{
+ "results": [
+  {
+   "nbHits": 3,
+   "page": 0,
+   "nbPages": 1,
+   "hitsPerPage": 48,
+   "hits": [
+    {
+     "objectID": "989412",
+     "articleNumber": "989412",
+     "altArticleNumber": "906372B01",
+     "articleType": "ZHAB",
+     "title": "Samsung 55\" S95F 4K OLED Smart TV (2025)",
+     "brand": "Samsung",
+     "manufacturerArticleNumber": "TQ55S95FATXXC",
+     "GTIN": "1018806097077336",
+     "productUrl": "https://www.elkjop.no/product/outlet/samsung-55-s95f-4k-oled-smart-tv-2025/989412",
+     "price": {
+      "amount": 20993,
+      "amountExVat": 16794.4,
+      "currency": "NOK"
+     },
+     "bItem": {
+      "bGrade": "B01",
+      "bGradeTitle": "Som ny - Komplett i originalemballasje",
+      "bGradeDescription": "Selv om produktet ikke er helt nytt ...",
+      "aItemPrice": 27990,
+      "aItemPriceExVat": 22392
+     },
+     "storesWithStock": [
+      "1526"
+     ],
+     "isBuyableOnline": false,
+     "isBuyableInStore": true,
+     "hierarchicalCategories": {
+      "lvl1": "Outlet"
+     },
+     "departmentStock": {
+      "1513": {
+       "display": "0",
+       "inStock": false,
+       "onDisplayAmount": 2
+      },
+      "1526": {
+       "display": "1",
+       "inStock": true,
+       "onDisplayAmount": 0
+      }
+     },
+     "cheapestBItem": null
+    },
+    {
+     "objectID": "989500",
+     "articleNumber": "989500",
+     "altArticleNumber": "906372B04",
+     "articleType": "ZHAB",
+     "title": "Samsung 55\" S95F 4K OLED Smart TV (2025)",
+     "brand": "Samsung",
+     "manufacturerArticleNumber": "TQ55S95FATXXC",
+     "GTIN": "1048806097077336",
+     "productUrl": "https://www.elkjop.no/product/outlet/samsung-55-s95f-4k-oled-smart-tv-2025/989500",
+     "price": {
+      "amount": 17990,
+      "amountExVat": 14392,
+      "currency": "NOK"
+     },
+     "bItem": {
+      "bGrade": "B04",
+      "bGradeTitle": "Brukt - Synlige skader",
+      "bGradeDescription": "Selv om produktet ikke er helt nytt ...",
+      "aItemPrice": 27990,
+      "aItemPriceExVat": 22392
+     },
+     "storesWithStock": [
+      "1526",
+      "1513"
+     ],
+     "isBuyableOnline": true,
+     "isBuyableInStore": true,
+     "hierarchicalCategories": {
+      "lvl1": "Outlet"
+     }
+    },
+    {
+     "objectID": "906372",
+     "articleNumber": "906372",
+     "altArticleNumber": "TQ55S95FATXXC",
+     "title": "Samsung 55\" S95F 4K OLED Smart TV (2025)",
+     "brand": "Samsung",
+     "manufacturerArticleNumber": "TQ55S95FATXXC",
+     "GTIN": "8806097077336",
+     "productUrl": "https://www.elkjop.no/product/tv-lyd-og-smarte-hjem/tv-og-tilbehor/tv/samsung-55-s95f-4k-oled-smart-tv-2025/906372",
+     "price": {
+      "amount": 27990,
+      "amountExVat": 22392,
+      "currency": "NOK"
+     },
+     "cheapestBItem": {
+      "articleNumber": "989500",
+      "price": 17990
+     },
+     "departmentStock": {
+      "1526": {
+       "display": "5",
+       "inStock": true,
+       "onDisplayAmount": 1
+      }
+     }
+    }
+   ]
+  }
+ ]
+}
