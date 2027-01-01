@@ -1,0 +1,33 @@
+#!/bin/bash
+# Only for the disposable Debian container in the release workflow.
+set -euo pipefail
+test -f /.dockerenv
+cd /new
+sha256sum -c SHA256SUMS
+pkg=browserrenderer-mcp
+file="/new/${pkg}_${VERSION}_all.deb"
+version=${VERSION/-/\~}
+test "$(dpkg-deb -f "$file" Version)" = "$version"
+export DEBIAN_FRONTEND=noninteractive
+echo 'APT::Get::Assume-Yes "true";' > /etc/apt/apt.conf.d/99-test
+apt-get update
+apt-get install --no-install-recommends /old/*.deb
+test "$(dpkg-query -W -f='${Version}' "$pkg")" = 0.10.0
+conf=/etc/$pkg/browserrenderer-mcp.env
+data=/var/lib/browserrenderer-gateway/test-record
+echo '# local setting' >> "$conf"
+echo saved > "$data"
+sh install.sh upgrade --deb "$file"
+test "$(dpkg-query -W -f='${Version}' "$pkg")" = "$version"
+test "$(node -p "require('/opt/$pkg/package.json').version")" = "$VERSION"
+brmcp upgrade --deb "$file" | grep 'already installed'
+brmcp uninstall
+test ! -e /usr/bin/brmcp
+grep -Fx '# local setting' "$conf"
+grep -Fx saved "$data"
+apt-get purge "$pkg"
+sh install.sh install --deb "$file"
+brmcp --help
+test -r "/opt/$pkg/gateway/categories.json"
+test -x "/opt/$pkg/bin/start.sh"
+brmcp uninstall

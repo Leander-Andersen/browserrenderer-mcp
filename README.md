@@ -354,7 +354,13 @@ databases itself (no browser involved). This is for the page only.
 
 ### Identify first, then ask only the relevant places
 
-For a product code the gateway first finds out what the product is (Open Facts and Open Icecat, side by side) and then
+The page starts in **Auto**. If a barcode brings up the wrong grocery listing,
+choose **Electronics** to rerun that code with Icecat and the shops. **Groceries**
+uses Open Facts and Kassalapp. Choose Auto to restore automatic detection.
+Back and shared search links keep the selection. For words, Auto searches
+electronics. Grocery name search requires a Kassalapp key.
+
+In Auto, for a product code the gateway first finds out what the product is (Open Facts and Open Icecat, side by side) and then
 asks only the places that can sell it. Nothing needs to be clicked.
 
 | What it turned out to be | Who is asked next |
@@ -559,25 +565,45 @@ wait_for, tabs, handle_dialog, run_code_unsafe) sets which upstream tools are li
 description trimming applies either way). `browser_page_text` and the watchlist/alert tools are
 always listed.
 
-## Version
+## Releases and tests
 
-The package has its own version (`package.json`, currently 0.8.0), independent of the pinned
-`@playwright/mcp` version in its dependencies. The gateway reports it as its MCP server version.
+The version in `package.json` is independent of the pinned Playwright MCP
+version. The gateway reports the installed package version.
+
+- Push or merge to `dev` to build a GitHub prerelease. For example, target
+  version `0.10.1` and workflow run 12 produce tag `v0.10.1-pr.12` and
+  Debian version `0.10.1~pr.12`. Run numbers include pull request checks.
+- Merge the tested changes into `main` when ready for a stable release.
+  A push to main publishes the package version without a suffix. Existing
+  tags are protected against reuse. Before the next cycle, set the next
+  target on dev with `npm version patch --no-git-tag-version` and commit both
+  package files.
+- Pull requests build and test without publishing. Releases include the
+  Debian package, standalone installer and SHA-256 checksums.
+
+GitHub Actions runs both services with Chromium and checks a complete MCP
+session. Run locally with Node 24, `npm ci`, `npx playwright install chromium`,
+`node test/server-smoke.mjs` and `npm test`. The package job separately checks
+an upgrade from 0.10.0, setting and data retention, removal and a fresh
+installation inside disposable Debian 13.
 
 ## Build
 
 Needs node/npm, `dpkg-deb`, `fakeroot`.
 
-    ./build.sh        # -> dist/browserrenderer-mcp_0.1.0_all.deb (version from package.json)
+    ./build.sh        # -> dist/browserrenderer-mcp_<version>_all.deb (version from package.json)
 
 The build uses `npm ci` from the committed lockfile and `SOURCE_DATE_EPOCH` from the
 last git commit.
 
 ## Install
 
-    apt install ./browserrenderer-mcp_0.1.0_all.deb
+See [Install, upgrade and remove](INSTALL.md) for the first upgrade from
+0.10.0, source installations and offline packages. The Debian package
+provides `sudo brmcp upgrade`, `sudo brmcp upgrade --prerelease` and
+`sudo brmcp uninstall`. Removal keeps settings and data.
 
-Without dpkg: `./install.sh` (root, from a checkout). To expose it through
+To expose it through
 Cloudflare, `scripts/install-cloudflared.sh` adds the official apt repo and installs
 `cloudflared`, plus `cloudflared-tunnel.service`, which reads the token from
 `/etc/cloudflared/token` (root, 0600). Don't use `cloudflared service install <token>`:
@@ -658,13 +684,12 @@ Notes and limits:
 - The generated config and script are written to `/var/lib/browserrenderer-mcp/identity/`
   at each start.
 
-## Update
+## Update the bundled dependencies
 
 1. Bump `@playwright/mcp` in `package.json` (exact version). The gateway's dependencies
    (`@modelcontextprotocol/sdk`, `nodemailer`, `zod`) are pinned there too.
 2. `npm install` to refresh `package-lock.json`.
-3. The package version is `<pin>-<REVISION>`; change `REVISION` in `build.sh` for a rebuild of the same pin.
-4. `./build.sh`, commit, reinstall the .deb.
+3. Run the tests, commit the package files and open a pull request against dev.
 
 ## Debian chromium vs bundled chromium
 

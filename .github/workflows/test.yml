@@ -3,9 +3,7 @@ name: Server tests
 on:
   pull_request:
     branches: [main, dev]
-  push:
-    branches: [main]
-  workflow_call: # The dev release workflow calls this before publishing.
+  workflow_call: # The release workflow calls this before publishing.
   workflow_dispatch:
 
 permissions:
