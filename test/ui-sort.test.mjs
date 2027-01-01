@@ -234,10 +234,13 @@ test('Back from a product restores the list exactly: all rows incl. Load more, f
     await page.fill('#q', 'airfryer');
     await page.press('#q', 'Enter');
     await settled(page);
+    await page.waitForSelector('#cands-list .chkbtn.busy', { state: 'detached' });
+    // Finish automatic checks on each page so Back cannot resume queued shop requests.
     const n0 = (await rowsOf(page)).length;
     await page.keyboard.press('l');
     await page.waitForFunction((n) => document.querySelectorAll('#cands-list > li').length > n, n0);
     await settled(page);
+    await page.waitForSelector('#cands-list .chkbtn.busy', { state: 'detached' });
     const rowsBefore = await rowsOf(page);
     assert.ok(rowsBefore.length > 12);
     for (let i = 0; i < 9; i++) await page.keyboard.press('j');
