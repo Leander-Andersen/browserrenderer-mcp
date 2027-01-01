@@ -602,7 +602,7 @@ last git commit.
 
 See [Install, upgrade and remove](INSTALL.md) for the first upgrade from
 0.10.0, source installations and offline packages. The Debian package
-provides `sudo brmcp upgrade`, `sudo brmcp upgrade --prerelease` and
+provides `sudo brmcp channel [stable|prerelease]`, `sudo brmcp upgrade` and
 `sudo brmcp uninstall`. Removal keeps settings and data.
 
 To expose it through

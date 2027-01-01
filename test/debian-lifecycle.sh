@@ -21,13 +21,18 @@ sh install.sh upgrade --deb "$file"
 test "$(dpkg-query -W -f='${Version}' "$pkg")" = "$version"
 test "$(node -p "require('/opt/$pkg/package.json').version")" = "$VERSION"
 brmcp upgrade --deb "$file" | grep 'already installed'
+test "$(brmcp channel)" = stable
+brmcp channel prerelease
+test "$(brmcp channel)" = prerelease
 brmcp uninstall
+test "$(cat /etc/$pkg/update-channel)" = prerelease
 test ! -e /usr/bin/brmcp
 grep -Fx '# local setting' "$conf"
 grep -Fx saved "$data"
 apt-get purge "$pkg"
 sh install.sh install --deb "$file"
 brmcp --help
+test "$(brmcp channel)" = stable
 test -r "/opt/$pkg/gateway/categories.json"
 test -x "/opt/$pkg/bin/start.sh"
 brmcp uninstall
