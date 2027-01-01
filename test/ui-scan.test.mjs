@@ -394,14 +394,32 @@ test('Decoder: a QR code with a URL comes out of the vendored zxing as text and 
 });
 
 // ---- hardware scanner in the page ----
-const typeBurst = async (page, text, delay) => { await page.keyboard.type(text, { delay }); };
+// A busy runner can pause between Playwright key events for longer than
+// the scanner's 50 ms gap. Advance browser time explicitly between digits.
+const clocks = new WeakSet();
+async function typeBurst(page, text, delay, enter = false) {
+  if (!clocks.has(page)) {
+    await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+    clocks.add(page);
+  }
+  const now = await page.evaluate(() => Date.now());
+  await page.clock.pauseAt(new Date(now + 1000));
+  try {
+    for (const digit of text) {
+      await page.keyboard.press(digit);
+      await page.clock.runFor(delay || 5);
+    }
+    if (enter) await page.keyboard.press('Enter');
+  } finally {
+    await page.clock.resume();
+  }
+}
 const blurAll = (page) => page.evaluate(() => document.activeElement && document.activeElement.blur());
 
 test('Wedge: a scan with the focus on the page body searches the code, once', { skip }, async () => {
   await withPage(async (page, h) => {
     await blurAll(page);
-    await typeBurst(page, EAN, 0);
-    await page.keyboard.press('Enter');
+    await typeBurst(page, EAN, 0, true);
     await page.waitForFunction((c) => document.getElementById('q').value === c, EAN);
     await page.waitForSelector('#results:not([hidden]), #cands:not([hidden])');
     await page.waitForTimeout(500);
@@ -420,8 +438,7 @@ test('Wedge: a scan in the search box makes exactly one search (the form), with 
     let submits = 0;
     await page.exposeFunction('__submit', () => { submits++; });
     await page.evaluate(() => document.getElementById('search').addEventListener('submit', () => window.__submit()));
-    await typeBurst(page, EAN, 0);
-    await page.keyboard.press('Enter');
+    await typeBurst(page, EAN, 0, true);
     await page.waitForSelector('#results:not([hidden]), #cands:not([hidden])');
     await page.waitForTimeout(400);
     assert.equal(submits, 1);
@@ -442,12 +459,10 @@ test('Wedge: a scan without Enter (valid check digit) searches after 100 ms of s
 test('Wedge: slow typing on the page, an invalid code and a short burst do nothing', { skip }, async () => {
   await withPage(async (page, h) => {
     await blurAll(page);
-    await typeBurst(page, EAN, 90);
-    await page.keyboard.press('Enter');
+    await typeBurst(page, EAN, 90, true);
     await typeBurst(page, EAN.slice(0, 12) + String((Number(EAN[12]) + 1) % 10), 0);
     await page.waitForTimeout(400);
-    await typeBurst(page, '12345', 0);
-    await page.keyboard.press('Enter');
+    await typeBurst(page, '12345', 0, true);
     await page.waitForTimeout(400);
     assert.equal(await page.inputValue('#q'), '');
     assert.equal(h.stat.urls.length, 0);
@@ -456,12 +471,13 @@ test('Wedge: slow typing on the page, an invalid code and a short burst do nothi
 
 test('Wedge: a scan ending in Enter inside another text field takes the digits back out and searches', { skip }, async () => {
   await withPage(async (page, h) => {
-    await page.evaluate(() => { document.getElementById('brand-find').hidden = false; });
-    await page.fill('#brand-filter', 'ph');
-    await typeBurst(page, EAN, 0);
-    await page.keyboard.press('Enter');
+    // With no brand results, typing hides the brand filter and loses focus.
+    // Use a visible text field that stays focused for the whole scan.
+    await page.click('#adv-btn');
+    await page.fill('#adv-all', 'ph');
+    await typeBurst(page, EAN, 0, true);
     await page.waitForFunction((c) => document.getElementById('q').value === c, EAN);
-    assert.equal(await page.inputValue('#brand-filter'), 'ph', 'the field is back to what it was');
+    assert.equal(await page.inputValue('#adv-all'), 'ph', 'the field is back to what it was');
     await page.waitForSelector('#results:not([hidden]), #cands:not([hidden])');
   });
 });
