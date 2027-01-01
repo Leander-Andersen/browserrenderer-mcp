@@ -20,6 +20,7 @@ function fixture(t) {
   // Redirect only the root-owned state directory into this test's private tree.
   const installer = join(dir, 'install.sh');
   const source = readFileSync('install.sh', 'utf8');
+  assert.match(source, /^state_dir=\/etc\/browserrenderer-mcp$/m);
   writeFileSync(installer, source.replace('state_dir=/etc/browserrenderer-mcp', 'state_dir="$TMPDIR"'));
   symlinkSync(join(process.cwd(), 'packaging'), join(dir, 'packaging'));
   const script = (name, body) => writeFileSync(join(dir, name), '#!/bin/sh\n' + body, { mode: 0o755 });
@@ -46,11 +47,12 @@ function fixture(t) {
   `);
   const deb = join(dir, 'local package.deb');
   writeFileSync(deb, 'test package');
-  function run(args, overrides = {}, status = 0) {
+  function run(args, overrides = {}, status = 0, input = '') {
     const log = join(dir, 'requests');
     writeFileSync(log, '');
     const result = spawnSync('/bin/sh', [installer, ...args], {
-      encoding: 'utf8',
+      encoding: 'utf8', timeout: 15000,
+      ...(input ? { input } : { stdio: ['ignore', 'pipe', 'pipe'] }),
       env: {
         PATH: dir, LOG: log, TMPDIR: dir, NODE_OPTIONS: '--import=' + mock, PACKAGE: pkg, VERSION: '0.10.1',
         CURRENT: 'installed 0.10.0', APT_EXIT: '0', RELEASES: JSON.stringify(release('v0.10.1', false)),
@@ -62,7 +64,7 @@ function fixture(t) {
     if (status && !overrides.APT_EXIT) assert.doesNotMatch(output, /apt-get /);
     return output;
   }
-  return { run, deb };
+  return { run, deb, dir };
 }
 
 test('stable by default, installs a verified package and keeps local settings', t => {
@@ -139,5 +141,55 @@ test('prerelease installation remembers the channel only after success', t => {
   run(['install', '--prerelease'], { ...options, APT_EXIT: '77' }, 77);
   assert.equal(run(['channel']).trim(), 'stable');
   run(['install', '--prerelease'], options);
+  assert.equal(run(['channel']).trim(), 'prerelease');
+});
+
+test('rollback to stable requires confirmation and changes channel only on success', t => {
+  const { run } = fixture(t);
+  const args = ['rollback', '--stable'];
+  const opts = { CURRENT: 'installed 0.10.1~pr.7', VERSION: '0.1.0', RELEASES: JSON.stringify(release('v0.1.0', false)) };
+  run(['channel', 'prerelease']);
+  assert.match(run(['upgrade', '--stable'], opts, 1), /Refusing downgrade/);
+  for (const input of ['', 'no\n', 'y\n']) {
+    const output = run(args, opts, 1, input);
+    assert.match(output, /0\.10\.1~pr\.7.*0\.1\.0/);
+    assert.match(output, /cancelled/i);
+  }
+  run(args, { ...opts, APT_EXIT: '77' }, 77, 'yes\n');
+  assert.equal(run(['channel']).trim(), 'prerelease');
+  const output = run(args, opts, 0, 'yes\n');
+  assert.match(output, /releases\/latest/);
+  assert.match(output, /apt-get .*--no-remove .*--allow-downgrades .*install /);
+  assert.equal(run(['channel']).trim(), 'stable');
+});
+
+test('previous version and exact tag rollback preserve the channel and verify downloads', t => {
+  const { run, dir } = fixture(t);
+  const opts = { CURRENT: 'installed 0.10.1~pr.7', VERSION: '0.10.1~pr.5', RELEASES: JSON.stringify(release('v0.10.1-pr.5', true)) };
+  assert.match(run(['rollback'], opts, 1), /previous version/i);
+  writeFileSync(join(dir, 'previous-version'), '0.10.1~pr.5\n');
+  for (const args of [['rollback'], ['rollback', 'v0.10.1-pr.5'], ['rollback', '0.10.1~pr.5']]) {
+    assert.match(run(args, opts, 0, 'yes\n'), /releases\/tags\/v0.10.1-pr.5/);
+  }
+  assert.equal(run(['channel']).trim(), 'stable');
+  const old = { ...opts, VERSION: '0.10.0', RELEASES: JSON.stringify(release('v0.10.0', true)) };
+  assert.match(run(['rollback', '0.10.0'], old, 0, 'yes\n'), /--allow-downgrades/);
+  assert.match(run(['rollback', '0.10.0'], opts, 1, 'yes\n'), /No matching/);
+  assert.match(run(['rollback', '0.10.0'], { ...old, RELEASES: JSON.stringify(release('v0.10.0', true, null)) }, 1, 'yes\n'), /SHA-256/);
+  for (const bad of ['--prerelease', '../latest', '0.1.0?x', 'v0.1']) {
+    assert.doesNotMatch(run(['rollback', bad], opts, 1, 'yes\n'), /https:/);
+  }
+});
+
+test('offline rollback accepts only an older package and keeps the selected channel', t => {
+  const { run, deb } = fixture(t);
+  const args = ['rollback', '--deb', deb];
+  run(['channel', 'prerelease']);
+  for (const VERSION of ['0.10.0', '0.10.1']) {
+    assert.match(run(args, { VERSION }, 1, 'yes\n'), /older/);
+  }
+  const output = run(args, { VERSION: '0.9.2' }, 0, 'yes\n');
+  assert.match(output, /--allow-downgrades/);
+  assert.doesNotMatch(output, /github/);
   assert.equal(run(['channel']).trim(), 'prerelease');
 });

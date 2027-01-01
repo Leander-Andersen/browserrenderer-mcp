@@ -39,6 +39,13 @@ case "$1" in
       chmod 0640 "$NOTIFY"
     fi
 
+    # dpkg passes the last configured version, including on upgrades from an older CLI.
+    if [ -n "${2:-}" ] && dpkg --compare-versions "$2" lt "$(dpkg-query -W -f='${Version}' browserrenderer-mcp)"; then
+      previous=$(mktemp /etc/browserrenderer-mcp/.previous-version.XXXXXXXX)
+      printf '%s\n' "$2" > "$previous"
+      mv -fT "$previous" /etc/browserrenderer-mcp/previous-version
+    fi
+
     if [ -d /run/systemd/system ]; then
       systemctl daemon-reload || true
     fi
