@@ -80,7 +80,7 @@ An ordinary uninstall keeps it. Purging the package removes it.
   cannot be installed this way. The command checks the digest, package name,
   architecture and version. A local `--deb` file bypasses GitHub entirely.
   Verify its origin and checksum yourself before granting it root access.
-- Equal versions are skipped and downgrades refused. Debian orders
+- Normal upgrades skip equal versions and refuse downgrades. Debian orders
   `0.10.0 < 0.10.1~pr.1 < 0.10.1`. Select stable before upgrading to the next stable version.
 - Upgrades preserve modified settings. Compare them with
   `/usr/share/doc/browserrenderer-mcp/browserrenderer-mcp.env.default` for
@@ -88,6 +88,36 @@ An ordinary uninstall keeps it. Purging the package removes it.
   For startup failures, use `sudo journalctl -u browserrenderer-mcp -u browserrenderer-gateway -n 50`.
 - Uninstall removes the package and CLI while retaining settings, service
   accounts and persistent data. Debian purge deletes the data directories.
+
+### Roll back a Debian package
+
+Take a snapshot first. Rollback installs older code and restarts the services.
+It does **not** reverse changes to stored data. Save a reviewed copy of
+`install.sh` outside the installation before going back. Older releases can
+lack the web interface or the `brmcp` command.
+
+| Command | Target | Channel after success |
+| --- | --- | --- |
+| `sudo brmcp rollback` | Version recorded during the last upgrade | Unchanged |
+| `sudo brmcp rollback v0.10.1-pr.7` | Exact GitHub release tag | Unchanged |
+| `sudo brmcp rollback --deb ./older.deb` | Trusted local package | Unchanged |
+| `sudo brmcp rollback --stable` | Latest stable release | Stable |
+
+Check both version numbers at the prompt and type `yes` to proceed.
+A blank response or any other answer cancels the operation. Rollback only
+accepts older versions. For an equal or newer stable release, run
+`sudo brmcp upgrade --stable`.
+
+The last upgrade records a version number in
+`/etc/browserrenderer-mcp/previous-version`, not a copy of the package.
+On a fresh install or if that version has no downloadable release, specify
+a tag or a trusted local file. Exact versions also accept the Debian spelling
+such as `0.10.1~pr.7`. A subsequent upgrade follows the selected channel and
+may reinstall the version you just left.
+
+To recover on a release without the CLI, use the saved installer, for example
+`sudo sh ./install.sh upgrade --prerelease`. Verify both services with
+`systemctl is-active browserrenderer-mcp browserrenderer-gateway`.
 
 ## Source installations
 
