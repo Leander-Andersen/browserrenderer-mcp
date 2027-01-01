@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { once } from 'node:events';
 import { createRequire } from 'node:module';
+import { createInfo } from '../gateway/info.mjs';
 import { createUi } from '../gateway/ui.mjs';
 import { checkMock, CATALOGUE } from './helpers/check-mock.mjs';
 
@@ -92,6 +93,7 @@ async function withPage(fn, opts = {}) {
   const info = {
     async handle(params, ctx) {
       asked.info.push(Object.fromEntries(params));
+      if (opts.info) return opts.info.handle(params, ctx);
       ctx.res.writeHead(200, { 'content-type': 'application/x-ndjson' });
       const write = (o) => ctx.res.write(`${JSON.stringify(o)}\n`);
       const a = answer(params);
@@ -289,11 +291,61 @@ test('an old saved answer says when it was checked; Refresh asks once with fresh
   }, { answer: (p) => (p.get('fresh') ? foodLines() : foodLines({ at })) });
 });
 
+test('a grocery match can be corrected with a single click, including on sites without grocery name search', { skip }, async () => {
+  const source = (id, result) => ({ id, label: id, lookup: async () => result });
+  const info = createInfo({
+    meter: { run: (id, fn) => fn() },
+    icecat: source('icecat', { status: 'not_found' }),
+    extraSources: [source('openfacts', { status: 'ok', kind: 'food', info: { name: 'Wrong grocery listing' } })],
+    kassalapp: source('kassalapp', { status: 'setup' }),
+  });
+  await withPage(async (page, h) => {
+    const selected = () => page.getAttribute('#kind [aria-checked="true"]', 'data-kind');
+    await search(page, A.ean);
+    await loaded(page);
+    assert.equal(await selected(), 'auto');
+    assert.equal(await text(page, '#pinfo-h'), 'Wrong grocery listing');
+    assert.equal(h.asked.shopCalls.length, 0);
+
+    await page.click('#kind [data-kind="el"]');
+    await loaded(page);
+    assert.equal(await selected(), 'el');
+    assert.match(await text(page, '#pinfo-h'), /Philips/);
+    assert.equal(await visible(page, '#results'), true);
+    assert.doesNotMatch(await text(page, '.pinfo-sources'), /openfacts|kassalapp/);
+    assert.equal(new URL(page.url()).searchParams.get('in'), 'el');
+    assert.deepEqual(h.asked.info, [{ code: A.ean }, { code: A.ean, category: 'electronics' }]);
+    await page.reload();
+    await loaded(page);
+    assert.equal(await selected(), 'el');
+    assert.match(await text(page, '#pinfo-h'), /Philips/);
+
+    await page.click('#kind [data-kind="food"]');
+    await loaded(page);
+    assert.equal(await text(page, '#pinfo-h'), 'Wrong grocery listing');
+    assert.equal(await visible(page, '#results'), false);
+    assert.doesNotMatch(await text(page, '.pinfo-sources'), /icecat|Komplett/);
+    assert.deepEqual(h.asked.info.at(-1), { code: A.ean, category: 'grocery' });
+    await page.goBack();
+    await page.waitForSelector('#results:not([hidden])');
+    assert.equal(await selected(), 'el');
+
+    await page.click('#kind [data-kind="auto"]');
+    await loaded(page);
+    assert.equal(await text(page, '#pinfo-h'), 'Wrong grocery listing');
+    assert.deepEqual(h.asked.info.at(-1), { code: A.ean });
+    assert.equal(new URL(page.url()).searchParams.has('in'), false);
+  }, { info, grocery: false });
+});
+
 test('words: the switch, the grocery list, Load more, Back, Forward, a shared link and Alt+G', { skip }, async () => {
   await withPage(async (page, h) => {
     await page.waitForSelector('#kind:not([hidden])');
     assert.ok(await page.$$eval('#kind button', (b) => b.every((x) => x.getBoundingClientRect().height >= 44)));
     await page.focus('#kind button[aria-checked="true"]');
+    assert.equal(await page.getAttribute('#kind :focus', 'data-kind'), 'auto');
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await page.getAttribute('#kind :focus', 'data-kind'), 'el');
     await page.keyboard.press('ArrowRight');
     assert.equal(await page.$eval('#kind [data-kind="food"]', (b) => b.getAttribute('aria-checked') === 'true' && b === document.activeElement), true);
     assert.equal(await visible(page, '#shop'), false);
@@ -318,6 +370,7 @@ test('words: the switch, the grocery list, Load more, Back, Forward, a shared li
     await loaded(page);
     assert.match(page.url(), new RegExp(`\\?q=airfryer&in=food#/p/${FOOD}$`));
     assert.match(await text(page, '.gprices'), /Kiwi/);
+    assert.deepEqual(h.asked.info.at(-1), { code: FOOD, category: 'grocery' });
     assert.equal(await visible(page, '#groc'), false);
     await page.goBack();
     await page.waitForFunction(() => !document.querySelector('#groc').hidden && document.querySelector('#pinfo').hidden);

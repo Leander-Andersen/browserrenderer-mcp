@@ -1,6 +1,10 @@
-/* Lookup page: the Electronics | Groceries switch, the product view of a looked-up code with its prices, grocery results. */
+/* Lookup page: the search category switch, the product view of a looked-up code with its prices, grocery results. */
 
-.seg.kind { grid-template-columns: 1fr 1fr; max-width: 24rem; margin-bottom: 10px; }
+.seg.kind { grid-template-columns: auto 1fr 1fr; max-width: 28rem; margin-bottom: 10px; }
+.seg.kind button { padding-inline: 6px; }
+.seg.kind [data-kind="auto"] { margin-right: 6px; padding-inline: 10px; }
+/* Reserve the check mark's space on Auto so the buttons stay put when switching. */
+.seg.kind [data-kind="auto"][aria-checked="false"]::before { content: "\2713\00a0"; visibility: hidden; }
 /* words searched in Groceries: the shop settings do not apply */
 body.in-food .opts .field:has(#shop), body.in-food #out-field, body.in-food #fast-field, body.in-food #adv-btn,
 body.in-food #adv-panel, body.in-food #cat-panel, body.in-food #brand-panel { display: none !important; }
