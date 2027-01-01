@@ -1,5 +1,7 @@
 # browserrenderer-mcp
 
+[Roadmap](ROADMAP.md) · [Install and upgrade](INSTALL.md)
+
 A Debian package that runs Microsoft's stock [`@playwright/mcp`](https://github.com/microsoft/playwright-mcp)
 (pinned, currently 0.0.83) as a hardened systemd service, fronted by a small custom
 **gateway** MCP server. The gateway is the public endpoint: it proxies every browser
