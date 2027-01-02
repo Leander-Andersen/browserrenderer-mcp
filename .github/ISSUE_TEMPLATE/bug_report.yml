@@ -1,0 +1,87 @@
+name: Bug report
+description: Report a problem with browserrenderer-mcp
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Share enough detail to reproduce the problem. Please remove secrets, tokens, and personal data from logs before posting.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: A concise description of the problem.
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: How severe is this?
+      description: Choose the impact; maintainers may adjust this during triage.
+      options:
+        - "Critical - service unavailable or data loss"
+        - "High - a core function is unusable, with no workaround"
+        - "Medium - a function is impaired, but a workaround exists"
+        - "Low - minor or cosmetic impact"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: List the steps or inputs that reliably trigger the problem.
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+      description: Describe the observable behavior you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: browserrenderer-mcp version
+      description: Include the installed version, if known.
+    validations:
+      required: false
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS/version, installation method, and relevant browser or MCP client.
+    validations:
+      required: true
+  - type: textarea
+    id: workaround
+    attributes:
+      label: Workaround or constraints
+      description: Note any workaround, relevant limitations, or behavior that must not change.
+    validations:
+      required: false
+  - type: textarea
+    id: ai_handoff
+    attributes:
+      label: Extra context for someone investigating this
+      description: If known, mention relevant files, related issues, or tests to run. Focus on outcomes; implementation suggestions are optional.
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or screenshots
+      description: Redact secrets and personal data. Do not post details of a security vulnerability publicly.
+      render: text
+    validations:
+      required: false
