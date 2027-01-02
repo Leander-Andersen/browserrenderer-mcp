@@ -151,9 +151,9 @@ a product keeps the chosen size and the open sizes.
 A shop's search lists only its own top results, so a product it ranks lower has no chip on the merged row and its price
 looks missing. The page looks those shops up by itself as soon as the results are in:
 
-- **Search results**: after the first page (and after every Load more) every row that lacks one of the selected shops is queued,
-  top of the list first, up to 20 rows per search (the rest keep a "Check other shops" button). Up to two lookups run side by
-  side (the page API allows two requests at a time per client; a 429 is waited out and retried up to six times). A new search,
+- **Search results**: after the first page and every Load more, the page queues rows missing a selected shop, top first.
+  The [automatic row limit](#price-page-limits) applies across all pages of a search. Remaining rows keep a "Check other shops"
+  button. The page checks one row at a time and retries HTTP 429 up to six times after a delay. A new search,
   filter or brand change cancels the queue and the running lookups; Load more and opening a product drop the queue and let running
   lookups finish, and Back resumes the queue. The server's 10-minute cache makes repeats instant.
 - **Product view** (opened by EAN): right after the EAN comparison the shops that answered "not found" are asked by the model
@@ -178,7 +178,7 @@ The answers stream into the row through `merger.attach(rowId, site, item)`: the 
 tooltip "looked up afterwards"), Lowest at, the price and the sort follow, and the shop's later pages of its own search do not
 list the same product a second time. Shops without the product, timeouts and errors show as one compact line ("not at Power
 · timed out at Proshop"). A series row checks the selected size. The answers are kept in memory per row for the life of the list.
-Note for the server: a full automatic pass is up to 20 rows x 1-3 requests, against the page API's rate limit of 60 requests per minute.
+Each row can use one to three price page API requests before retries. A blocked shop is skipped for the rest of the automatic checks in that list.
 
 ### One TV, several model codes
 
@@ -220,7 +220,7 @@ online / in store, link), cheapest first: arrows move, Enter opens the shop page
 from `GET /ui/api/outlet?ean=&model=&elk=&power=&proshop=` (an EAN or a model is required; `elk`, `power`, `proshop`
 are the shops' ids of the NEW product, 4-10 digits; `fast=1` for Elkjøp): NDJSON, one line
 `{ site, status, copies }` per shop (Elkjøp, Power, Proshop), then `{ done: true }`. Same Access check, same-origin
-rule, 2-at-once and 60-per-minute limits and 10-minute cache as the other endpoints.
+rule, [price page limits](#price-page-limits) and 10-minute cache as the other endpoints.
 
 "Outlet only" (checkbox, Alt+O, `out=1` in the list URL and on `/ui/api/search`) returns copies only: Elkjøp with the
 Outlet facet filter (needs Fast Elkjøp, else `fast_only`; a category filter is ANDed with it, and outlet records
@@ -270,7 +270,6 @@ Runs from the MCP tools no longer use the caller's own session (the caller's ope
   once, without a request, as `blocked` with `paused_until` / `retry_in_s`; the journal gets `shop paused site=proshop min=10`.
   A challenge page ("Just a moment") is waited out passively for up to 12 s before the shop counts as blocked.
   "Not found" for a product code at a shop is remembered for 30 minutes (the page API); blocked, timed-out and failed answers never are.
-  The page checks at most 8 rows by itself, one request at a time, and stops asking a shop by itself once it answered blocked.
 
 ### Event log
 
@@ -322,8 +321,25 @@ expiry) on every request to `/` and `/ui/`, and answers 403 otherwise. `/mcp` is
    then `systemctl restart browserrenderer-mcp`. The gateway log says `ui enabled` (or
    `ui disabled (...)` when a value is missing).
 
-Limits: 2 API requests at once and 240 per minute (429 beyond that), results cached for 10
-minutes. The page's API calls run in the gateway's own upstream browser session, separate
+### Price page limits
+
+Only the price page uses these limits. MCP tools use separate sessions and the [admin API](#admin-page) has its own limit.
+
+| Setting in Admin → Price page | Default | Range | Environment variable |
+| --- | ---: | ---: | --- |
+| API requests per rolling minute, shared by all users of one gateway | 240 | 1–1000 | `BRMCP_UI_REQUESTS_PER_MINUTE` |
+| Rows checked automatically at other shops per search, including Load more | 8 | 0–100 | `BRMCP_UI_AUTO_ROWS` |
+
+Admin overrides take precedence over the environment file. Restart the gateway and reload the page after changing either
+setting. Open **Shortcuts** (`?`) for the running values, or read `limits.requestsPerMinute` and `limits.autoRows` from
+`GET /ui/api/config`. Set the row limit to 0 for manual checks only. If the page cannot load the limit, manual checks
+remain available and automatic row checks stay off.
+
+The request count includes cached answers and retries. Static files, configuration and media are exempt.
+The gateway also has two shared slots for uncached price lookups (fixed, `limits.maxConcurrent`).
+Exceeding either request limit returns HTTP 429. Successful price results are cached for 10 minutes.
+
+The page's API calls run in the gateway's own upstream browser sessions, separate
 from the MCP sessions. `BRMCP_UI_AUTH=off` exists for local testing only and is refused
 unless the gateway listens on `127.0.0.1`. The page is served with a strict
 Content-Security-Policy (no inline script or style) and renders shop data as plain text only.
@@ -459,6 +475,7 @@ API under `/admin/api/`). The env file and the CLI keep working exactly as befor
 - Editable settings, each with a type-appropriate input, help text, a source badge (`default`, `env file`,
   `admin override`), the default, the env file value and the running value, plus Save and "Reset to file value":
   `BRMCP_RETAIL_WORKERS`, `BRMCP_RETAIL_QUEUE_MAX`, `BRMCP_RETAIL_QUEUE_WAIT_MS`, `BRMCP_ELKJOP_DIRECT`,
+  `BRMCP_UI_REQUESTS_PER_MINUTE`, `BRMCP_UI_AUTO_ROWS`,
   `BRMCP_MAX_SESSIONS`, `BRMCP_SESSION_EVICT_IDLE_MS`, `BRMCP_SESSION_IDLE_MS`, `BRMCP_SNAPSHOT_MODE`,
   `BRMCP_SCREENSHOT_SCALE`, `BRMCP_MAX_RESULT_CHARS`, `BRMCP_PAGE_TEXT_CHARS`, `BRMCP_FIND_CHARS`,
   `BRMCP_INFO_ICECAT`, `BRMCP_INFO_UPCITEMDB`, `BRMCP_INFO_OPENFACTS`, `BRMCP_INFO_UPCITEMDB_PER_DAY`,

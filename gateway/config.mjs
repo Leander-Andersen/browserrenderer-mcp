@@ -107,7 +107,7 @@ export function loadConfig({ env: envIn = process.env, log = (m) => console.erro
   };
 
   return {
-    ui,
+    ui: { ...ui, requestsPerMinute: editable.uiRequestsPerMinute, autoRows: editable.uiAutoRows },
     info,
     admin,
     settingSources,

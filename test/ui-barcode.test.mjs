@@ -19,7 +19,7 @@ try {
 } catch { chromium = null; }
 const skip = chromium ? false : 'playwright-core or Chromium not available';
 
-// counts the API requests in flight (the server allows two per client)
+// counts the API requests in flight (the server allows two across the price page)
 async function host(upstream) {
   const ui = createUi({ ui: { enabled: true, authOff: true }, upstream, log: () => {} });
   const stat = { active: 0, max: 0, urls: [], status: [] };

@@ -19,9 +19,9 @@ try {
 } catch { chromium = null; }
 const skip = chromium ? false : 'playwright-core or Chromium not available';
 
-// counts the API requests in flight (the server allows two per client)
-async function host(upstream) {
-  const ui = createUi({ ui: { enabled: true, authOff: true }, upstream, log: () => {} });
+// counts the API requests in flight (the server allows two across the price page)
+async function host(upstream, limits) {
+  const ui = createUi({ ui: { enabled: true, authOff: true, ...limits }, upstream, log: () => {} });
   const stat = { active: 0, max: 0, urls: [], status: [] };
   const srv = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
@@ -38,13 +38,14 @@ async function host(upstream) {
   return { url: `http://127.0.0.1:${srv.address().port}/`, stat, close: () => { srv.closeAllConnections(); srv.close(); } };
 }
 async function withPage(upstream, fn, opts = {}) {
-  const h = await host(upstream);
+  const h = await host(upstream, opts.limits);
   const browser = await chromium.launch({ executablePath: exe, headless: true, args: ['--no-sandbox'] });
   try {
     const page = await (await browser.newContext({ viewport: opts.viewport || { width: 1200, height: 1000 }, colorScheme: opts.scheme || 'light' })).newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    if (opts.noConfig) await page.route('**/ui/api/config', (route) => route.fulfill({ contentType: 'application/json', body: '{' }));
     await page.goto(h.url + (opts.path || ''));
     await fn(page, errors, h);
     assert.deepEqual(errors.filter((e) => !(opts.ignore && opts.ignore.test(e))), [], 'no page errors or console errors');
@@ -297,6 +298,26 @@ test('Check: a new search drops the checks (the queue is cancelled, a fresh list
     assert.equal(up.lookups().length, n, 'the queued rows were never asked');
     assert.equal(await page.$$eval('#cands-list .chkbtn', (b) => b.length), 0);
   });
+});
+
+test('Check: configured row limit, zero or unreadable config still allow manual checks', { skip }, async () => {
+  for (const { autoRows, noConfig } of [{ autoRows: 0 }, { autoRows: 3 }, { autoRows: 0, noConfig: true }]) {
+    await withPage(checkMock({ many: 10, total: 1 }), async (page) => {
+      await search(page);
+      await idle(page);
+      const limits = await page.textContent('#help-limits');
+      if (noConfig) assert.equal(limits, '');
+      else {
+        assert.match(limits, autoRows ? /3 rows/ : /checks are off/);
+        assert.match(limits, /42 API requests per minute/);
+      }
+      const manual = page.locator('#cands-list .chkbtn').filter({ hasText: /^Check other shops$/ });
+      assert.equal(await manual.count(), 10 - autoRows);
+      await manual.first().click();
+      await idle(page);
+      assert.equal(await manual.count(), 9 - autoRows);
+    }, { limits: { autoRows, requestsPerMinute: 42 }, noConfig });
+  }
 });
 
 test('Check: only the first 8 rows of a search are queued; Load more continues up to that cap, the rest keep the button', { skip }, async () => {
