@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { gtin14 } from './retail-page.mjs';
+import { SETTING_BY_ENV } from './settings.mjs';
 import { createAccessVerifier } from './access.mjs';
 import {
   validateLookup, validateCompare, validateSearch, compareParams, lookupParams, searchParams, createRetailRunner, siteResult, prisjaktResult, lookupResult, searchResult,
@@ -43,7 +44,7 @@ const STATIC = {
 };
 const UI_SLOT = 'ui';
 export const MAX_CONCURRENT = 2;
-export const MAX_PER_MINUTE = 240; // the page checks other shops by itself (up to ~60 requests per search)
+export const MAX_PER_MINUTE = SETTING_BY_ENV.get('BRMCP_UI_REQUESTS_PER_MINUTE').def;
 export const CACHE_MS = 600000;
 export const CACHE_MAX = 200;
 export const NOT_FOUND_MS = 1800000; // a shop's "not found" for one product code is remembered this long
@@ -72,6 +73,11 @@ export function createUi({ ui, upstream, log, elkDirect = false, admin = false, 
     return files.get('#index');
   };
 
+  const limits = {
+    requestsPerMinute: ui.requestsPerMinute ?? MAX_PER_MINUTE,
+    autoRows: ui.autoRows ?? SETTING_BY_ENV.get('BRMCP_UI_AUTO_ROWS').def,
+    maxConcurrent: MAX_CONCURRENT,
+  };
   const hits = []; // request timestamps within the last minute
   let active = 0;
   const cache = new Map(); // key -> { at, value }
@@ -413,7 +419,7 @@ export function createUi({ ui, upstream, log, elkDirect = false, admin = false, 
     const api = { '/ui/api/compare': 'compare', '/ui/api/lookup': 'lookup', '/ui/api/search': 'search', '/ui/api/outlet': 'outlet', '/ui/api/config': 'config', '/ui/api/info': 'info', '/ui/api/media': 'media', '/ui/api/grocery': 'grocery' }[p];
     if (!api) return plain(res, 404, 'not found');
     if (!sameOrigin(req)) return plain(res, 403, 'forbidden');
-    if (api === 'config') return sendJson(res, 200, { elkDirect, outlet: true, version, admin, info: Boolean(info), grocery: Boolean(grocery && grocery.ready), categories: categoryTree() });
+    if (api === 'config') return sendJson(res, 200, { elkDirect, outlet: true, version, admin, limits, info: Boolean(info), grocery: Boolean(grocery && grocery.ready), categories: categoryTree() });
     // Pictures come many at a time and never reach a shop, so they do not count against the search limit.
     if (api === 'media') {
       try { return await mediaApi(req, res, url.searchParams, started); } catch (e) {
@@ -424,7 +430,7 @@ export function createUi({ ui, upstream, log, elkDirect = false, admin = false, 
     }
     const t = now();
     while (hits.length && t - hits[0] >= 60000) hits.shift();
-    if (hits.length >= MAX_PER_MINUTE) return fail(res, api, started, 429, 'Rate limit reached, try again shortly');
+    if (hits.length >= limits.requestsPerMinute) return fail(res, api, started, 429, 'Rate limit reached, try again shortly');
     hits.push(t);
     try {
       return await { compare, lookup, search, outlet: outletApi, info: infoApi, grocery: groceryApi }[api](req, res, url.searchParams, started);

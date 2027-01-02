@@ -426,8 +426,24 @@ test('the settings table matches the documented env names and defaults', () => {
   assert.deepEqual(SETTINGS.map((d) => d.env).sort(), [
     'BRMCP_ELKJOP_DIRECT', 'BRMCP_FIND_CHARS', 'BRMCP_INFO_ICECAT', 'BRMCP_INFO_KASSALAPP', 'BRMCP_INFO_KASSALAPP_PER_DAY', 'BRMCP_INFO_OPENFACTS', 'BRMCP_INFO_UPCITEMDB', 'BRMCP_INFO_UPCITEMDB_PER_DAY', 'BRMCP_MAX_RESULT_CHARS', 'BRMCP_MAX_SESSIONS', 'BRMCP_PAGE_TEXT_CHARS', 'BRMCP_RETAIL_QUEUE_MAX',
     'BRMCP_RETAIL_QUEUE_WAIT_MS', 'BRMCP_RETAIL_WORKERS', 'BRMCP_SCREENSHOT_SCALE', 'BRMCP_SESSION_EVICT_IDLE_MS', 'BRMCP_SESSION_IDLE_MS', 'BRMCP_SNAPSHOT_MODE',
+    'BRMCP_UI_AUTO_ROWS', 'BRMCP_UI_REQUESTS_PER_MINUTE',
   ]);
   for (const d of SETTINGS) assert.equal(c[d.key], d.def, d.env);
+});
+
+test('price page limits: defaults, environment, admin priority and bounds', () => {
+  const dir = tmpDir();
+  const config = (env = {}) => loadConfig({ env: envFor(dir, env), log: () => {} }).ui;
+  assert.equal(config().requestsPerMinute, 240);
+  assert.equal(config().autoRows, 8);
+  const env = { BRMCP_UI_REQUESTS_PER_MINUTE: '45', BRMCP_UI_AUTO_ROWS: '3' };
+  assert.equal(config(env).requestsPerMinute, 45);
+  assert.equal(config(env).autoRows, 3);
+  fs.writeFileSync(path.join(dir, 'admin-settings.json'), JSON.stringify({ BRMCP_UI_REQUESTS_PER_MINUTE: '90', BRMCP_UI_AUTO_ROWS: '0' }));
+  assert.equal(config(env).requestsPerMinute, 90);
+  assert.equal(config(env).autoRows, 0);
+  assert.throws(() => config({ BRMCP_UI_REQUESTS_PER_MINUTE: '0' }), /BRMCP_UI_REQUESTS_PER_MINUTE/);
+  assert.throws(() => config({ BRMCP_UI_AUTO_ROWS: '101' }), /BRMCP_UI_AUTO_ROWS/);
 });
 
 test('/ui/api/config reports the admin flag', async () => {

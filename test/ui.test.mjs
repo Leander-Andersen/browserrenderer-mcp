@@ -429,7 +429,17 @@ test('at most 2 API requests run at once; the third gets 429', async () => {
   } finally { h.close(); }
 });
 
-test('at most 60 API requests per minute; static files are not counted', async () => {
+test('price page reports and enforces the configured limits across routes, even when the window is full', async () => {
+  const h = await host({ ui: { requestsPerMinute: 1, autoRows: 0 } });
+  try {
+    assert.equal((await h.get('/ui/api/compare?code=bad')).status, 400);
+    assert.equal((await h.get('/ui/api/search?q=test')).status, 429);
+    const cfg = await (await h.get('/ui/api/config')).json();
+    assert.deepEqual(cfg.limits, { requestsPerMinute: 1, autoRows: 0, maxConcurrent: 2 });
+  } finally { h.close(); }
+});
+
+test('default API requests per minute; static files are not counted', async () => {
   let t = 5000000;
   const h = await host({ now: () => t });
   try {

@@ -467,7 +467,7 @@
     if (res.status === 403) throw new Error('Your session has expired. Reload the page to sign in again.');
     return res;
   }
-  // After a cancel: the aborted checks have let go of their requests (the server counts two per client).
+  // After a cancel: the aborted checks have let go of their requests (the gateway counts two across the price page).
   const idleChecks = () => { const had = S.chkJobs.size > 0; return Promise.allSettled([...S.chkJobs]).then(() => (had ? new Promise((r) => setTimeout(r, 60)) : undefined)); };
   // The same, for what the user asked for: while background checks still hold the two request slots the server answers 429, so wait and ask again.
   async function apiWait(path, params, signal) {
@@ -890,8 +890,9 @@
   // code), else by the model number (/ui/api/search?q=<model>, limit 5; a hit that carries a valid EAN teaches the row that EAN, and the shops still missing are then asked once more by it, /ui/api/compare), and then only a hit whose normalised model number
   // (PriceMerge.normModel, the one the merge uses) equals one of the model numbers the row's shops gave counts: a name alone never
   // does, and a hit with another EAN than the row's is refused. The answers fill in as they stream (merger.attach), one request
-  // at a time (the server allows two at once per client and the list, an open product or the outlet panel may hold one).
-  const CHK_PAR = 1; const CHK_AUTO_MAX = 8; const CHK_TRIES = 6; const CHK_WAIT = 1500; // jobs at once (one: the shops are asked politely), rows asked by themselves per search, 429 retries and their pause (ms)
+  // at a time (the gateway allows two at once across the price page and the list, an open product or the outlet panel may hold one).
+  const CHK_PAR = 1; const CHK_TRIES = 6; const CHK_WAIT = 1500; // jobs at once, 429 retries and their pause (ms)
+  let autoRows = 0; // Stay manual if the gateway cannot tell us its automatic check limit.
   const CHK_TEXT = { not_found: 'not at', no_model: 'no model number for', error: 'error at', timeout: 'timed out at', blocked: 'blocked at', fast_only: 'needs Fast Elkjøp for' };
   // A shop that answered blocked is not asked by itself again for the rest of this list (the row's button still asks it).
   const chkPausedSec = (site) => { const p = S.chkPaused.get(site); return p ? Math.max(1, Math.ceil((p - Date.now()) / 1000)) : 0; };
@@ -985,12 +986,12 @@
     pumpChecks();
     return true;
   }
-  // Right after the results are in: queue every row that lacks a shop, top of the list first, up to CHK_AUTO_MAX rows per search.
+  // Right after the results are in: queue every row that lacks a shop, top of the list first, up to autoRows rows per search.
   function autoCheck() {
     if (!S.merger || S.qout || S.sites.length < 2) return;
     let n = 0;
     for (const g of S.dispRows || []) {
-      if (S.chkAuto.size >= CHK_AUTO_MAX) break;
+      if (S.chkAuto.size >= autoRows) break;
       if (S.chk.has(g.id) || !chkPending(g).filter((x) => !S.chkPaused.has(x)).length) continue;
       if (enqueueCheck(g.id, undefined, true)) { S.chkAuto.add(g.id); n++; }
     }
@@ -2695,6 +2696,13 @@
       $('appver').textContent = ver ? `v${ver.replace(/^v/i, '')}` : '';
       $('appver').hidden = !ver;
       $('admin-link').hidden = cfg.admin !== true;
+      const limits = cfg.limits;
+      if (Number.isSafeInteger(limits?.autoRows) && limits.autoRows >= 0) autoRows = limits.autoRows;
+      if (Number.isSafeInteger(limits?.requestsPerMinute)) {
+        const rows = autoRows ? `Automatic shop checks cover up to ${autoRows} ${autoRows === 1 ? 'row' : 'rows'} per search.` : 'Automatic shop checks are off.';
+        $('help-limits').hidden = false;
+        $('help-limits').textContent = `${rows} The price page allows ${limits.requestsPerMinute} API ${limits.requestsPerMinute === 1 ? 'request' : 'requests'} per minute across all users.`;
+      }
       S.infoOk = cfg.info === true;
       S.groceryOk = cfg.grocery === true;
       updateKindUi();
