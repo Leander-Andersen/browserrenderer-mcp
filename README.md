@@ -91,9 +91,13 @@ a few page elements). No logins, cookies or tricks; the browser's normal desktop
   of a wrong id lists them all) restricts the search to that category at every shop; a shop
   that has no such category answers `not sold in this category`.
 - `product_compare {ean, sites?, mode?, prisjakt?}`: the same EAN on all (or the chosen) shops
-  in one call: product, model, cheapest shop and one line per shop with price and stock
-  (`mode=normal` adds before-price, stock detail and url). `prisjakt=true` adds one line with
-  the Prisjakt lowest price and shop count.
+  in one call. **Lowest advertised** includes shop prices even when online stock is unknown
+  or sold out. **Cheapest online** includes only priced offers with confirmed online stock
+  and no reported checkout restriction. It says "none confirmed" if none qualify.
+  Both show all tied shops. Each shop row shows price, model, online status and store
+  counts when reported. `mode=normal` adds stock detail and the product URL.
+  `prisjakt=true` shows Prisjakt separately and compares its low price with the lowest
+  advertised price among the shops checked.
 - Both take an optional boolean `fast`: search Elkjøp through its own search API (see
   Elkjøp direct search below). Honoured only when `BRMCP_ELKJOP_DIRECT=on`; the output is the
   same, it is just quicker.

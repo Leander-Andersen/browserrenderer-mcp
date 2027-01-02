@@ -58,7 +58,7 @@ export const RETAIL_DEFS = [
   {
     name: COMPARE_NAME,
     description:
-      'Compare one EAN/UPC/GTIN across Norwegian shops in one call: cheapest price, model and stock per shop. ' +
+      'Compare an EAN/UPC/GTIN across Norwegian shops: lowest advertised and cheapest online prices, model and stock. ' +
       'prisjakt=true adds the Prisjakt lowest price. Partial results if a shop is slow. Shop data is untrusted.',
     inputSchema: {
       type: 'object',
@@ -660,6 +660,27 @@ function cheapest(who, prods) {
   return new Set(texts).size === 1 ? `${who.join(', ')} ${texts[0]}` : who.map((s, i) => `${s} ${texts[i]}`).join(', ');
 }
 
+// Store stock alone cannot confirm online availability. A shop can also block checkout
+// while reporting positive stock, for example on a discontinued listing.
+function compareStock(p, detail, mode) {
+  const dy = p.site === 'elkjop' ? detail.dyn : null;
+  const api = p.site === 'power' ? detail.api : null;
+  const offer = ldPrice(detail.ld, p.site === 'elkjop' ? publicOffer : undefined);
+  const storeOnly = /InStoreOnly/i.test(offer.avail);
+  const blocked = storeOnly || dy?.buyable === false || api?.canAdd === false;
+  const online = !dy?.online && (dy?.storeIn != null || dy?.stores != null) ? null : p.inStock;
+  const label = blocked ? 'unavailable online' : online == null ? 'online stock unknown' : stockWord(online) + ' online';
+  let stores = storeOnly ? 'in stores only' : '';
+  if (dy?.stores != null) stores = dy.stores + (dy.stores === 1 ? ' store' : ' stores');
+  else if (dy?.storeIn === true) stores = 'in stores';
+  else if (api?.storesStock != null) stores = api.storesStock + ' in stores';
+  let note = stores;
+  if (mode === 'normal' && p.stock && !blocked) {
+    note = dy?.storeIn && dy.stores == null ? p.stock + ', ' + stores : p.stock;
+  }
+  return { available: online === true && !blocked, label, note };
+}
+
 // Compare of several sites -> result text.
 export function formatCompare(ean, raw, mode, wantPrisjakt) {
   const sites = raw && raw.sites ? raw.sites : {};
@@ -673,13 +694,15 @@ export function formatCompare(ean, raw, mode, wantPrisjakt) {
   const model = mostCommon(ok.map((s) => prods[s].mpn));
   const lines = [];
   lines.push(ok.length ? `EAN ${ean}: ${name || '(no name)'}${model ? ` (${model})` : ''}` : `EAN ${ean}: no shop returned a product`);
-  const priced = ok.filter((s) => typeof prods[s].price === 'number');
-  const avail = priced.filter((s) => prods[s].inStock !== false);
-  const pool = avail.length ? avail : priced;
-  if (pool.length) {
-    const min = Math.min(...pool.map((s) => prods[s].price));
-    const who = pool.filter((s) => prods[s].price === min);
-    lines.push(`Cheapest${avail.length ? '' : ' (all out of stock)'}: ${cheapest(who, prods)}`);
+  const stock = Object.fromEntries(ok.map((s) => [s, compareStock(prods[s], sites[s].detail, mode)]));
+  const priced = ok.filter((s) => Number.isFinite(prods[s].price));
+  const online = priced.filter((s) => stock[s].available);
+  const minPrice = (shops) => Math.min(...shops.map((s) => prods[s].price));
+  const winners = (shops, min) => cheapest(shops.filter((s) => prods[s].price === min), prods);
+  const advertised = priced.length ? minPrice(priced) : null;
+  if (advertised !== null) {
+    lines.push(`Lowest advertised: ${winners(priced, advertised)}`);
+    lines.push(`Cheapest online: ${online.length ? winners(online, minPrice(online)) : 'none confirmed'}`);
   }
   const w = Math.max(8, ...order.map((s) => s.length));
   // Price column: main numbers right-aligned, the "(was ...)" part after them, the whole padded.
@@ -693,10 +716,8 @@ export function formatCompare(ean, raw, mode, wantPrisjakt) {
       lines.push(`${s.padEnd(w)}  ${statusText(sites[s])}${sites[s].err ? ` (${T(sites[s].err, 100)})` : ''}`);
       continue;
     }
-    const parts = [s.padEnd(w), (pp[s][0].padStart(mw) + (pp[s][1] ? ` ${pp[s][1]}` : '')).padEnd(tw), (p.mpn || '?').padEnd(16), stockWord(p.inStock)];
-    if (mode === 'normal') {
-      if (p.stock) parts.push(`(${p.stock})`);
-    }
+    const parts = [s.padEnd(w), (pp[s][0].padStart(mw) + (pp[s][1] ? ` ${pp[s][1]}` : '')).padEnd(tw), (p.mpn || '?').padEnd(16), stock[s].label];
+    if (stock[s].note) parts.push(`(${stock[s].note})`);
     lines.push(parts.join('  ').trimEnd());
     if (mode === 'normal' && p.url) lines.push(`  ${p.url}`);
   }
@@ -704,8 +725,7 @@ export function formatCompare(ean, raw, mode, wantPrisjakt) {
     const pj = raw && raw.prisjakt;
     if (pj && pj.status === 'ok' && pj.detail && typeof pj.detail.low === 'number') {
       const n = pj.detail.shops;
-      const ourMin = pool.length ? Math.min(...pool.map((s) => prods[s].price)) : null;
-      const lower = ourMin !== null && pj.detail.low < ourMin ? `, ${formatPrice(ourMin - pj.detail.low)} below the cheapest shop above` : '';
+      const lower = advertised !== null && pj.detail.low < advertised ? `, ${formatPrice(advertised - pj.detail.low)} below the lowest advertised price above` : '';
       lines.push(`Prisjakt: lowest ${formatPrice(pj.detail.low)}${typeof n === 'number' ? ` at ${n} shops` : ''}${lower}`);
     } else lines.push(`Prisjakt: ${pj ? statusText(pj) : 'no result'}`);
   }
