@@ -131,7 +131,7 @@ test('choosing a row compares the shops by the shared code (no extra lookup); th
     if (P.kind !== 'ean') return base(slot, name, args);
     const site = P.sites[0];
     const ld = { name: 'Philips dual basket airfryer 9L', mpn: 'NA352/00', gtin: '8720389032998', offers: [{ price: '990', avail: 'InStock' }] };
-    const detail = site === 'power' ? { id: '1', url: 'https://www.power.no/p-1/', api: { title: 'Philips', price: 1099, stock: 4 }, ld } : site === 'proshop' ? { id: '1', url: 'https://www.proshop.no/x/1', ld, dom: {} } : site === 'komplett' ? { id: '1', url: 'https://www.komplett.no/product/1', ld, md: {} } : { id: '1', url: 'https://www.elkjop.no/product/1', ld, dyn: null };
+    const detail = site === 'power' ? { id: '100001', url: 'https://www.power.no/p-1/', api: { title: 'Philips', price: 1099, stock: 4 }, ld } : site === 'proshop' ? { id: '100001', url: 'https://www.proshop.no/x/1', ld, dom: {} } : site === 'komplett' ? { id: '100001', url: 'https://www.komplett.no/product/1', ld, md: {} } : { id: '100001', url: 'https://www.elkjop.no/product/1', ld, dyn: null };
     return { content: [{ type: 'text', text: `### Result\n${JSON.stringify({ v: 1, ms: 1, sites: { [site]: { status: 'ok', ms: 1, detail } } })}\n### Ran Playwright code\n` }] };
   };
   await withPage(up, async (page) => {
