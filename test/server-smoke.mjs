@@ -12,6 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { chromium } from 'playwright-core';
+import pkg from '../package.json' with { type: 'json' };
 
 const root = resolve(import.meta.dirname, '..');
 const exe = process.env.BRMCP_TEST_CHROMIUM || chromium.executablePath();
@@ -68,8 +69,12 @@ try {
   const transport = new StreamableHTTPClientTransport(endpoint);
   try {
     await client.connect(transport);
+    const info = await client.callTool({ name: 'server_info', arguments: {} });
+    assert.ok(!info.isError, JSON.stringify(info.content));
+    assert.equal(client.getServerVersion().version, pkg.version);
+    assert.equal(JSON.parse(info.content[0].text).version, pkg.version);
     const { tools } = await client.listTools();
-    for (const name of ['browser_navigate', 'browser_page_text', 'product_lookup']) {
+    for (const name of ['server_info', 'browser_navigate', 'browser_page_text', 'product_lookup']) {
       assert.ok(tools.some(t => t.name === name), 'Missing tool ' + name);
     }
     const nav = await client.callTool({ name: 'browser_navigate', arguments: { url: endpoint.origin + '/' } });

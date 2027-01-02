@@ -20,6 +20,7 @@ echo saved > "$data"
 sh install.sh upgrade --deb "$file"
 test "$(dpkg-query -W -f='${Version}' "$pkg")" = "$version"
 test "$(node -p "require('/opt/$pkg/package.json').version")" = "$VERSION"
+[[ "$(node -p "require('/opt/$pkg/package.json').gitHead")" =~ ^[a-f0-9]{40}$ ]]
 brmcp upgrade --deb "$file" | grep 'already installed'
 test "$(brmcp channel)" = stable
 brmcp channel prerelease

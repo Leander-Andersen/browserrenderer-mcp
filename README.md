@@ -37,6 +37,11 @@ Debian 13 (trixie), fronted by a tunnel or reverse proxy. The MCP endpoint is
 
 ## Gateway tools
 
+- `server_info {}` returns the running gateway's package version, including any
+  prerelease suffix, and the source commit for packages built from Git.
+  For example, `{"version":"0.10.1-pr.24"}` is a build without commit metadata.
+  The version is `null` if package metadata is unavailable. This read-only call
+  requires no admin access and works even when the browser backend is down.
 - `watchlist_get`, `watchlist_add {query, max_price_nok?, location?, notes?}`,
   `watchlist_remove {id}`: the user's list of things to hunt for on finn.no (max 50),
   stored in `watchlist.json`.
@@ -563,9 +568,8 @@ Every tool call logs one size line (never arguments or content), for example:
 `BRMCP_DIRECT_TOOLS` (comma list of upstream tool names; default: navigate, navigate_back,
 snapshot, find, click, type, fill_form, press_key, select_option, take_screenshot, evaluate,
 wait_for, tabs, handle_dialog, run_code_unsafe) sets which upstream tools are listed directly.
-`BRMCP_DIRECT_TOOLS=all` lists all of them and drops `browser_more` (30 tools, 14,921 chars; the
-description trimming applies either way). `browser_page_text` and the watchlist/alert tools are
-always listed.
+`BRMCP_DIRECT_TOOLS=all` lists all of them and drops `browser_more`. The descriptions are
+trimmed either way. The gateway always lists its own tools, including `server_info`.
 
 ## Releases and tests
 

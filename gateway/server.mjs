@@ -1,7 +1,6 @@
 // browserrenderer gateway: public MCP endpoint that proxies the stock
 // @playwright/mcp (running separately on loopback) and adds watchlist/alert tools.
 import http from 'node:http';
-import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -12,7 +11,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import { loadConfig } from './config.mjs';
 import { pickEvictable } from './evict.mjs';
-import { TOOL_DEFS, TOOL_NAMES, createGatewayTools } from './tools.mjs';
+import { TOOL_DEFS, TOOL_NAMES, createGatewayTools, readBuildInfo } from './tools.mjs';
 import { smtpProblem } from './mail.mjs';
 import {
   capResult, resultText, injectRequired, stripSnapshotLinkResult, slimAnnotations, moreIndex, moreSchema, errorResult, textResult,
@@ -40,12 +39,8 @@ const MORE_INSTRUCTIONS =
   ' A tool named in a result or error but not listed (e.g. browser_file_upload) is an extra tool: call it with browser_more {tool, args}.';
 const RESERVED = new Set([...TOOL_NAMES, PAGE_TEXT_NAME, MORE_NAME, ...RETAIL_NAMES]);
 
-// Package version, from ../package.json (same relative path in the repo and in /opt/browserrenderer-mcp).
-let VERSION = '0.0.0';
-try {
-  const v = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
-  if (typeof v === 'string' && v) VERSION = v;
-} catch { /* keep fallback */ }
+const build = readBuildInfo();
+const VERSION = build.version ?? '0.0.0';
 
 const log = (m) => console.error(`gateway: ${m}`);
 let cfg;
@@ -55,7 +50,7 @@ try {
   console.error(`browserrenderer-gateway: ERROR: ${e.message}`);
   process.exit(78);
 }
-const callGatewayTool = createGatewayTools(cfg);
+const callGatewayTool = createGatewayTools(cfg, build);
 const problem = smtpProblem(cfg.smtp);
 log(problem ? `alerts disabled: ${problem}` : 'alerts enabled');
 
