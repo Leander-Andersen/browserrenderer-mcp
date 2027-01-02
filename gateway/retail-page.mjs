@@ -18,6 +18,19 @@ export function cleanText(s, max) {
   return t.length > max ? t.slice(0, Math.max(0, max - 1)).trimEnd() + '…' : t;
 }
 
+// "3 790,00 kr" / "Førpris: 23 990,-" / "3790.00" -> 3790 (or null)
+export function parseMoney(s) {
+  if (typeof s === 'number') return Number.isFinite(s) && s >= 0 ? s : null;
+  if (typeof s !== 'string') return null;
+  const m = /(\d[\d  .]*)(?:,(\d{1,2}))?/.exec(s.replace(/ /g, ' '));
+  if (!m) return null;
+  let int = m[1].replace(/[ .]/g, '');
+  let frac = m[2];
+  if (!frac && /^\d+\.\d{1,2}$/.test(s.trim())) { [int, frac] = s.trim().split('.'); }
+  const n = Number(frac ? `${int}.${frac}` : int);
+  return Number.isFinite(n) ? n : null;
+}
+
 // Any GTIN-8/12/13/14 (digits, or anything holding 8-14 digits) -> 14 digits left-padded with zeros, else ''.
 // Shops store the same code with different lengths, so codes are only ever compared in this form.
 export function gtin14(s) {
@@ -1159,6 +1172,8 @@ export async function retailMain(page, P) {
     }
     // The shop lists 24 products per page and ?page=N shows pages 1..N cumulatively (the list ends at the last hit).
     const KPS = 24;
+    // A query can request up to 20 candidates. Keep the full page until prices are ordered.
+    const cap = LIST ? 80 : q.kind === 'query' ? KPS : 12;
     const pages = Math.ceil((OFF + LIM) / KPS);
     // Category filter: the category page itself takes the query (q.cat = [{ path }], leaves only, full canonical path).
     const specs = q.cat && q.cat.length ? q.cat.slice(0, 16) : [null];
@@ -1182,7 +1197,7 @@ export async function retailMain(page, P) {
           brand: cleanText(i.brand, 80), description: '', url: cleanText(url, 400), props: [], spec: cleanText(i.desc, 240), was: typeof i.was === 'number' ? i.was : null, clr: /outlet/i.test(cleanText(i.tag, 30)),
           offers: [{ name: '', price: typeof i.price === 'number' ? String(i.price) : '', cur: 'NOK', avail: i.stock === 'Stocked' ? 'InStock' : '', cust: '', url: '' }],
         };
-      }).filter((p) => hostOk(p.url, 'www.komplett.no')).slice(0, LIST ? 80 : 12);
+      }).filter((p) => hostOk(p.url, 'www.komplett.no')).slice(0, cap);
       if (!list.length && (r.k.items.length || r.k.total !== 0)) return undefined;
       return { prods: list, brands: Array.isArray(r.k.brands) && r.k.brands.length ? r.k.brands : null };
     };
@@ -1201,7 +1216,7 @@ export async function retailMain(page, P) {
         if (await isBlocked(tab)) throw fail('blocked');
         throw fail('timeout');
       }
-      return { prods: (await lds(tab, LIST ? 80 : 12)).filter((p) => p.sku && hostOk(p.url, 'www.komplett.no')) };
+      return { prods: (await lds(tab, cap)).filter((p) => p.sku && hostOk(p.url, 'www.komplett.no')) };
     };
     const lists = [];
     let kBrands = null;
@@ -1218,6 +1233,16 @@ export async function retailMain(page, P) {
     if (!lists.length && firstErr) throw firstErr;
     const prods = multi ? mergeLists(lists, (p) => p.sku) : (lists[0] || []);
     if (!prods.length) return { status: 'not_found' };
+    // One category can span several shop lists. Round-robin preserves relevance, but interleaves
+    // their price ranges. Sort the deduplicated hits before paging, leaving ties stable and unpriced hits last.
+    if (q.sort) {
+      const price = (p) => parseMoney(p.offers[0]?.price);
+      prods.sort((a, b) => {
+        const x = price(a), y = price(b);
+        if (x === null || y === null) return Number(x === null) - Number(y === null);
+        return q.sort === 'price_asc' ? x - y : y - x;
+      });
+    }
     if (LIST) {
       const slim = (p) => ({ name: p.name, sku: p.sku, mpn: p.mpn, gtin: p.gtin, brand: p.brand, url: p.url, offers: p.offers.slice(0, 1), props: [], description: '', ...(p.spec ? { spec: p.spec } : {}), ...(typeof p.was === 'number' ? { was: p.was } : {}), ...(p.clr ? { clr: true } : {}) });
       const more = (specs[0] !== null && prods.length > OFF + LIM) || (multi ? lists.some((l) => l.length >= pages * KPS) : prods.length >= pages * KPS);
@@ -1664,7 +1689,7 @@ export async function retailMain(page, P) {
   return res;
 }
 
-const EMBEDDED = [cleanText, gtin14, trimLd, ldFromHtml, trimElkDyn, trimPower, trimPowerOutlet, trimPowerDocs, elkEan, parseKomplettMd, parsePrisjakt, mergeLists, brandKey, brandCanon, brandMatch, brandFacets, elkCatQuery, elkFacetFilter, algoliaBody, keyUntil, parseAlgolia, modelBase, komplettCatUrl, komplettBrandQ, proshopUrl, powerUrl, powerBrandQ, elkSortIndex, elkSortParam, elkAlgolia, elkStores, pageGet, norulesRetry, retailMain];
+const EMBEDDED = [cleanText, parseMoney, gtin14, trimLd, ldFromHtml, trimElkDyn, trimPower, trimPowerOutlet, trimPowerDocs, elkEan, parseKomplettMd, parsePrisjakt, mergeLists, brandKey, brandCanon, brandMatch, brandFacets, elkCatQuery, elkFacetFilter, algoliaBody, keyUntil, parseAlgolia, modelBase, komplettCatUrl, komplettBrandQ, proshopUrl, powerUrl, powerBrandQ, elkSortIndex, elkSortParam, elkAlgolia, elkStores, pageGet, norulesRetry, retailMain];
 
 // P: validated parameter object (see retail.mjs). Embedded values only ever go through JSON.stringify.
 export function buildRetailCode(P) {

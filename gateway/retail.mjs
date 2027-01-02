@@ -6,7 +6,7 @@
 // Only what the shops serve to any anonymous visitor is read: no logins, no cookies, no tricks.
 import { randomBytes } from 'node:crypto';
 import { errorResult, textResult, resultText, parseEvalResult, BUSY_TEXT } from './shape.mjs';
-import { buildRetailCode, cleanText, gtin14, brandKey, brandCanon, brandMatch, brandFacets } from './retail-page.mjs';
+import { buildRetailCode, cleanText, parseMoney, gtin14, brandKey, brandCanon, brandMatch, brandFacets } from './retail-page.mjs';
 import { validateCategories, categorySpecs } from './categories.mjs';
 import { siteEvent, sanitizeErr } from './events.mjs';
 
@@ -218,18 +218,7 @@ export function compareParams(v, opts) {
 
 // ---- normalisation ----
 
-// "3 790,00 kr" / "Førpris: 23 990,-" / "3790.00" -> 3790 (or null)
-export function parseMoney(s) {
-  if (typeof s === 'number') return Number.isFinite(s) && s >= 0 ? s : null;
-  if (typeof s !== 'string') return null;
-  const m = /(\d[\d  .]*)(?:,(\d{1,2}))?/.exec(s.replace(/ /g, ' '));
-  if (!m) return null;
-  let int = m[1].replace(/[ .]/g, '');
-  let frac = m[2];
-  if (!frac && /^\d+\.\d{1,2}$/.test(s.trim())) { [int, frac] = s.trim().split('.'); }
-  const n = Number(frac ? `${int}.${frac}` : int);
-  return Number.isFinite(n) ? n : null;
-}
+export { parseMoney };
 
 const T = (s, max) => cleanText(s, max);
 const orNull = (s) => (s ? s : null);

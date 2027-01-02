@@ -142,6 +142,34 @@ test('komplett: the search URL carries sort=PriceAsc/PriceDesc; the hit brings i
   assert.equal(cat.urls[0], 'https://www.komplett.no/category/738/a/b?q=monitor&sort=PriceAsc');
 });
 
+test('komplett: sort across category lists before the MCP limit or search window, retaining ties and missing prices', async () => {
+  const cats = { komplett: [{ path: '/category/1/a' }, { path: '/category/2/b' }] };
+  const item = (id, price) => ({ id, name: id, price, url: `/product/${id}/x` });
+  const a = [item('1001', 699), item('1002', 849), item('1003', 1390)];
+  const b = [item('2001', 1390), item('1003', 1390), item('2002', 1590), item('2003', null)];
+  const ids = async (params) => {
+    const t = fastTab(({ url }) => ({ s: 200, u: url, k: { items: url.includes('/category/1/') ? a : b } }));
+    const code = buildRetailCode(P('komplett', { cats, ...params }));
+    const out = await new Function(`return (${code})`)()({ context: () => ctxOf(t.tab) });
+    return out.sites.komplett.items.map((i) => i.id);
+  };
+  assert.deepEqual(await ids({}), ['1001', '2001', '1002', '1003', '2002', '2003'], 'relevance stays round-robin');
+  assert.deepEqual(await ids({ list: false, sort: 'price_asc', limit: 2 }), ['1001', '1002']);
+  assert.deepEqual(await ids({ sort: 'price_asc', offset: 2, limit: 3 }), ['2001', '1003', '2002']);
+  assert.deepEqual(await ids({ sort: 'price_desc' }), ['2002', '2001', '1003', '1002', '1001', '2003']);
+});
+
+test('komplett: sort the full rendered page before selecting up to 20 MCP candidates', async () => {
+  const { tab } = fastTab(() => null);
+  const page = Array.from({ length: 24 }, (_, i) => ({
+    '@type': 'Product', sku: String(1000 + i), url: `https://www.komplett.no/product/${1000 + i}/x`,
+    offers: { price: i === 23 ? '1 200,50 kr' : 1000 + i },
+  }));
+  tab.$$eval = async () => [JSON.stringify(page)];
+  const out = await run(ctxOf(tab), P('komplett', { list: false, sort: 'price_desc', limit: 20 }));
+  assert.deepEqual(out.sites.komplett.items.map((i) => i.id), Array.from({ length: 20 }, (_, i) => String(1023 - i)));
+});
+
 test('proshop: the search URL carries o=1028 (cheapest first) or o=2052; the card text becomes the spec text', async () => {
   const card = { href: '/Skjerm/x/3467941', name: '27" LG OLED monitor', title: '', price: '7 748,00 kr', pre: '', stock: '', desc: 'OLED-skjerm, 2560 x 1440 QHD @ 540 Hz' };
   for (const [sort, param] of [['price_asc', '&o=1028'], ['price_desc', '&o=2052'], [undefined, '']]) {
