@@ -1,0 +1,50 @@
+[
+ {
+  "outletId": 1348965,
+  "productId": 3186284,
+  "store": {
+   "storeId": 1118,
+   "name": "POWER Lørenskog",
+   "city": "Lørenskog",
+   "regionName": "x"
+  },
+  "quantity": 1,
+  "salesPrice": 1049,
+  "reasonCode": 100,
+  "otherReason": "retur",
+  "priceChangePercentage": 29.97,
+  "outletProduct": {
+   "productId": 3186284,
+   "price": 1049,
+   "url": "/tv-og-lyd/veggfeste-og-stativ/tv-veggfeste/dacota-turn-tv-veggfeste-40-65/p-3186284/",
+   "outletId": 1348965,
+   "outletReason": "retur",
+   "outletUrl": "/tv-og-lyd/veggfeste-og-stativ/tv-veggfeste/dacota-turn-tv-veggfeste-40-65/p-3186284/o-1348965/",
+   "outletProductNormalPrice": 1498
+  }
+ },
+ {
+  "outletId": 1348990,
+  "productId": 3186284,
+  "store": {
+   "storeId": 1146,
+   "name": "POWER Molde",
+   "city": "Molde",
+   "regionName": "x"
+  },
+  "quantity": 1,
+  "salesPrice": 899,
+  "reasonCode": 100,
+  "otherReason": "Tidligere utstilling",
+  "priceChangePercentage": 39.99,
+  "outletProduct": {
+   "productId": 3186284,
+   "price": 899,
+   "url": "/tv-og-lyd/veggfeste-og-stativ/tv-veggfeste/dacota-turn-tv-veggfeste-40-65/p-3186284/",
+   "outletId": 1348990,
+   "outletReason": "Tidligere utstilling",
+   "outletUrl": "/tv-og-lyd/veggfeste-og-stativ/tv-veggfeste/dacota-turn-tv-veggfeste-40-65/p-3186284/o-1348990/",
+   "outletProductNormalPrice": 1498
+  }
+ }
+]

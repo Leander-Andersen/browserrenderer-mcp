@@ -3,7 +3,8 @@
 set -eu
 cd "$(dirname "$0")"
 ROOT=$(pwd)
-VERSION=$(node -p "require('./package.json').version")
+# package.json uses semver (0.2.0-rc.1); Debian needs "~" so a pre-release sorts before the release (0.2.0~rc.1 < 0.2.0).
+VERSION=$(node -p "require('./package.json').version" | sed 's/-/~/')
 DEB="dist/browserrenderer-mcp_${VERSION}_all.deb"
 
 if SDE=$(git log -1 --format=%ct 2>/dev/null) && [ -n "$SDE" ]; then :; else SDE=1767225600; fi
@@ -12,17 +13,30 @@ export PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 
 STAGE="$ROOT/staging"
 rm -rf "$STAGE"
-mkdir -p "$STAGE/opt/browserrenderer-mcp/bin" "$STAGE/opt/browserrenderer-mcp/gateway" "$STAGE/etc/browserrenderer-mcp" \
+mkdir -p "$STAGE/opt/browserrenderer-mcp/bin" "$STAGE/opt/browserrenderer-mcp/gateway/ui" "$STAGE/etc/browserrenderer-mcp" \
   "$STAGE/lib/systemd/system" "$STAGE/DEBIAN" "$STAGE/usr/share/doc/browserrenderer-mcp"
 
 APP="$STAGE/opt/browserrenderer-mcp"
 cp package.json package-lock.json "$APP/"
 (cd "$APP" && npm ci --omit=dev --no-audit --no-fund --ignore-scripts)
-cp packaging/bin/start.sh packaging/bin/install-bundled-chromium "$APP/bin/"
-cp gateway/*.mjs "$APP/gateway/"
+# Only stamp the packaged copy. Source archives may have no Git metadata.
+if [ "$(git rev-parse --show-toplevel 2>/dev/null)" = "$ROOT" ]; then
+  revision=$(git rev-parse --verify HEAD)
+  (cd "$APP" && npm pkg set gitHead="$revision")
+fi
+cp packaging/bin/brmcp-events packaging/bin/start.sh packaging/bin/install-bundled-chromium packaging/bin/identity.mjs packaging/bin/identity-lib.mjs "$APP/bin/"
+cp gateway/*.mjs gateway/categories.json "$APP/gateway/"
+cp gateway/ui/* "$APP/gateway/ui/"
+mkdir -p "$STAGE/usr/bin"
+ln -s /opt/browserrenderer-mcp/bin/brmcp-events "$STAGE/usr/bin/brmcp-events"
 cp packaging/etc/browserrenderer-mcp.env packaging/etc/notify.env "$STAGE/etc/browserrenderer-mcp/"
 cp packaging/systemd/browserrenderer-mcp.service packaging/systemd/browserrenderer-gateway.service "$STAGE/lib/systemd/system/"
-cp README.md "$STAGE/usr/share/doc/browserrenderer-mcp/"
+cp install.sh "$STAGE/usr/bin/brmcp"
+DOC="$STAGE/usr/share/doc/browserrenderer-mcp"
+cp README.md INSTALL.md ROADMAP.md LICENSE packaging/etc/identity.example.json "$DOC/"
+ln -s LICENSE "$DOC/copyright"
+mkdir -p "$DOC/releases"
+cp releases/*.md "$DOC/releases/"
 # Always-current copy of the settings reference (the /etc one is a conffile and keeps admin edits on upgrade).
 cp packaging/etc/browserrenderer-mcp.env "$STAGE/usr/share/doc/browserrenderer-mcp/browserrenderer-mcp.env.default"
 sed "s/@VERSION@/$VERSION/" packaging/debian/control > "$STAGE/DEBIAN/control"
@@ -37,7 +51,7 @@ fi
 rm -f "$APP/node_modules/.package-lock.json"
 find "$STAGE" -type d -exec chmod 0755 {} +
 find "$STAGE" -type f -exec chmod 0644 {} +
-chmod 0755 "$APP/bin/start.sh" "$APP/bin/install-bundled-chromium" \
+chmod 0755 "$STAGE/usr/bin/brmcp" "$APP/bin/brmcp-events" "$APP/bin/start.sh" "$APP/bin/install-bundled-chromium" "$APP/bin/identity.mjs" \
   "$STAGE/DEBIAN/postinst" "$STAGE/DEBIAN/prerm" "$STAGE/DEBIAN/postrm"
 chmod 0640 "$STAGE/etc/browserrenderer-mcp/notify.env"
 for f in "$APP"/node_modules/.bin/*; do [ -e "$f" ] && chmod 0755 "$f" || true; done

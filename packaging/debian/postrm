@@ -15,6 +15,7 @@ case "$1" in
     if getent group brgateway >/dev/null; then
       delgroup --system brgateway >/dev/null 2>&1 || true
     fi
+    rm -f /etc/browserrenderer-mcp/update-channel /etc/browserrenderer-mcp/previous-version
     rmdir /etc/browserrenderer-mcp 2>/dev/null || true
     if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
     ;;

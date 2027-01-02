@@ -1,0 +1,2748 @@
+{
+ "version": 1,
+ "generated": "2026-11-29",
+ "categories": [
+  {
+   "id": "computers",
+   "name": "Computers & IT",
+   "name_no": "Data og IT",
+   "parent": null,
+   "group": true,
+   "shops": {
+    "elkjop": [],
+    "komplett": [],
+    "proshop": [],
+    "power": []
+   }
+  },
+  {
+   "id": "pc-components",
+   "name": "PC components",
+   "name_no": "PC-komponenter",
+   "parent": null,
+   "group": true,
+   "shops": {
+    "elkjop": [],
+    "komplett": [],
+    "proshop": [],
+    "power": []
+   }
+  },
+  {
+   "id": "mobile",
+   "name": "Mobile & wearables",
+   "name_no": "Mobil og wearables",
+   "parent": null,
+   "group": true,
+   "shops": {
+    "elkjop": [],
+    "komplett": [],
+    "proshop": [],
+    "power": []
+   }
+  },
+  {
+   "id": "audio",
+   "name": "Audio",
+   "name_no": "Lyd",
+   "parent": null,
+   "group": true,
+   "shops": {
+    "elkjop": [],
+    "komplett": [],
+    "proshop": [],
+    "power": []
+   }
+  },
+  {
+   "id": "tv-video",
+   "name": "TV & video",
+   "name_no": "TV og bilde",
+   "parent": null,
+   "group": true,
+   "shops": {
+    "elkjop": [],
+    "komplett": [],
+    "proshop": [],
+    "power": []
+   }
+  },
+  {
+   "id": "gaming",
+   "name": "Gaming",
+   "name_no": "Gaming",
+   "parent": null,
+   "group": true,
+   "shops": {
+    "elkjop": [],
+    "komplett": [],
+    "proshop": [],
+    "power": []
+   }
+  },
+  {
+   "id": "photo",
+   "name": "Photo & drones",
+   "name_no": "Foto og droner",
+   "parent": null,
+   "group": true,
+   "shops": {
+    "elkjop": [],
+    "komplett": [],
+    "proshop": [],
+    "power": []
+   }
+  },
+  {
+   "id": "kitchen",
+   "name": "Small kitchen appliances",
+   "name_no": "Kjokkenapparater",
+   "parent": null,
+   "group": true,
+   "shops": {
+    "elkjop": [],
+    "komplett": [],
+    "proshop": [],
+    "power": []
+   }
+  },
+  {
+   "id": "appliances",
+   "name": "Large appliances & cleaning",
+   "name_no": "Hvitevarer og rengjoring",
+   "parent": null,
+   "group": true,
+   "shops": {
+    "elkjop": [],
+    "komplett": [],
+    "proshop": [],
+    "power": []
+   }
+  },
+  {
+   "id": "personal-care",
+   "name": "Personal care",
+   "name_no": "Personlig pleie",
+   "parent": null,
+   "group": true,
+   "shops": {
+    "elkjop": [],
+    "komplett": [],
+    "proshop": [],
+    "power": []
+   }
+  },
+  {
+   "id": "smart-home",
+   "name": "Smart home",
+   "name_no": "Smarte hjem",
+   "parent": null,
+   "group": true,
+   "shops": {
+    "elkjop": [],
+    "komplett": [],
+    "proshop": [],
+    "power": []
+   }
+  },
+  {
+   "id": "laptops",
+   "name": "Laptops",
+   "name_no": "Barbare PC-er",
+   "parent": "computers",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/pc-datautstyr-og-kontor/pc/barbar-pc",
+      "names": [
+       "PC, datautstyr og kontor",
+       "PC",
+       "Bærbar PC"
+      ]
+     },
+     {
+      "path": "/gaming/gaming-pc/barbar-gaming-pc",
+      "names": [
+       "Gaming",
+       "Gaming-PC",
+       "Bærbar gaming-PC"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 10011,
+      "path": "/category/10011/pc-tilbehoer/pc-baerbar-laptop"
+     },
+     {
+      "id": 21661,
+      "path": "/category/21661/gaming/gaming-pc/gaming-laptop"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Baerbar-PC",
+      "catid": "baerbare",
+      "url": "/Baerbar-PC"
+     }
+    ],
+    "power": [
+     {
+      "id": 4923,
+      "name": "Bærbar PC",
+      "path": "Data og tilbehør > PC og Mac > Bærbar PC",
+      "url": "/c/4923/data-og-tilbehoer/pc-og-mac/baerbar-pc/"
+     },
+     {
+      "id": 1920,
+      "name": "Gaming bærbar PC",
+      "path": "Gaming > PC og tilbehør > Gaming bærbar PC",
+      "url": "/c/1920/gaming/pc-og-tilbehoer/gaming-baerbar-pc/"
+     },
+     {
+      "id": 13458,
+      "name": "MacBook",
+      "path": "Data og tilbehør > PC og Mac > MacBook",
+      "url": "/c/13458/data-og-tilbehoer/pc-og-mac/macbook/"
+     },
+     {
+      "id": 13459,
+      "name": "Chromebook",
+      "path": "Data og tilbehør > PC og Mac > Chromebook",
+      "url": "/c/13459/data-og-tilbehoer/pc-og-mac/chromebook/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "desktop-pcs",
+   "name": "Desktop PCs",
+   "name_no": "Stasjonare PC-er",
+   "parent": "computers",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/pc-datautstyr-og-kontor/pc/stasjonar-pc",
+      "names": [
+       "PC, datautstyr og kontor",
+       "PC",
+       "Stasjonær PC"
+      ]
+     },
+     {
+      "path": "/gaming/gaming-pc/stasjonar-gaming-pc",
+      "names": [
+       "Gaming",
+       "Gaming-PC",
+       "Stasjonær gaming-PC"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 11095,
+      "path": "/category/11095/pc-tilbehoer/stasjonaer-pc"
+     },
+     {
+      "id": 21660,
+      "path": "/category/21660/gaming/gaming-pc/gaming-pc-stasjonaer"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Stasjonaer-PC",
+      "catid": "stationaer-personlig",
+      "url": "/Stasjonaer-PC"
+     },
+     {
+      "slug": "Stasjonaer-All-In-One",
+      "catid": "stationaer-allinone",
+      "url": "/Stasjonaer-All-In-One"
+     },
+     {
+      "slug": "Stasjonaer-Mini-PCBarebone",
+      "catid": "stationaer-minipc-barebone",
+      "url": "/Stasjonaer-Mini-PCBarebone"
+     }
+    ],
+    "power": [
+     {
+      "id": 1922,
+      "name": "Stasjonær PC",
+      "path": "Data og tilbehør > PC og Mac > Stasjonær PC",
+      "url": "/c/1922/data-og-tilbehoer/pc-og-mac/stasjonaer-pc/"
+     },
+     {
+      "id": 3689,
+      "name": "Gaming stasjonær PC",
+      "path": "Gaming > PC og tilbehør > Gaming stasjonær PC",
+      "url": "/c/3689/gaming/pc-og-tilbehoer/gaming-stasjonaer-pc/"
+     },
+     {
+      "id": 13460,
+      "name": "Stasjonær Mac",
+      "path": "Data og tilbehør > PC og Mac > Stasjonær Mac",
+      "url": "/c/13460/data-og-tilbehoer/pc-og-mac/stasjonaer-mac/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "monitors",
+   "name": "Monitors",
+   "name_no": "Skjermer",
+   "parent": "computers",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/pc-datautstyr-og-kontor/skjermer-og-tilbehor/pc-skjerm",
+      "names": [
+       "PC, datautstyr og kontor",
+       "Skjermer og tilbehør",
+       "PC-skjerm"
+      ]
+     },
+     {
+      "path": "/pc-datautstyr-og-kontor/skjermer-og-tilbehor/ultrawide-skjerm",
+      "names": [
+       "PC, datautstyr og kontor",
+       "Skjermer og tilbehør",
+       "Ultrawide-skjerm"
+      ]
+     },
+     {
+      "path": "/pc-datautstyr-og-kontor/skjermer-og-tilbehor/buet-pc-skjerm",
+      "names": [
+       "PC, datautstyr og kontor",
+       "Skjermer og tilbehør",
+       "Buet PC-skjerm"
+      ]
+     },
+     {
+      "path": "/gaming/gamingskjermer",
+      "names": [
+       "Gaming",
+       "Gamingskjermer"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 11158,
+      "path": "/category/11158/datautstyr/skjermer/skjermer"
+     },
+     {
+      "id": 21656,
+      "path": "/category/21656/gaming/gaming-utstyr/gamingskjermer"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Skjerm",
+      "catid": "skaerme",
+      "url": "/Skjerm"
+     }
+    ],
+    "power": [
+     {
+      "id": 6629,
+      "name": "PC-skjerm",
+      "path": "Data og tilbehør > Skjermer > PC-skjerm",
+      "url": "/c/6629/data-og-tilbehoer/skjermer/pc-skjerm/"
+     },
+     {
+      "id": 6630,
+      "name": "Gamingskjerm",
+      "path": "Data og tilbehør > Skjermer > Gamingskjerm",
+      "url": "/c/6630/data-og-tilbehoer/skjermer/gamingskjerm/"
+     },
+     {
+      "id": 5212,
+      "name": "Gamingskjerm",
+      "path": "Gaming > PC og tilbehør > Gamingskjerm",
+      "url": "/c/6630/data-og-tilbehoer/skjermer/gamingskjerm/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "printers",
+   "name": "Printers & scanners",
+   "name_no": "Skrivere og skannere",
+   "parent": "computers",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/pc-datautstyr-og-kontor/printere-og-kontorrekvisita/printer",
+      "names": [
+       "PC, datautstyr og kontor",
+       "Printere og kontorrekvisita",
+       "Printer"
+      ]
+     },
+     {
+      "path": "/pc-datautstyr-og-kontor/printere-og-kontorrekvisita/skanner",
+      "names": [
+       "PC, datautstyr og kontor",
+       "Printere og kontorrekvisita",
+       "Skanner"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 10427,
+      "path": "/category/10427/datautstyr/skrivereskannere/skrivere"
+     },
+     {
+      "id": 10381,
+      "path": "/category/10381/datautstyr/skrivereskannere/skannere"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Skriver",
+      "catid": "printere",
+      "url": "/Skriver"
+     },
+     {
+      "slug": "Skanner",
+      "catid": "scannere",
+      "url": "/Skanner"
+     }
+    ],
+    "power": [
+     {
+      "id": 1953,
+      "name": "Skriver og skanner",
+      "path": "Data og tilbehør > Skriver og skanner",
+      "url": "/c/1953/data-og-tilbehoer/skriver-og-skanner/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "networking",
+   "name": "Routers & networking",
+   "name_no": "Rutere og nettverk",
+   "parent": "computers",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/pc-datautstyr-og-kontor/nettverk",
+      "names": [
+       "PC, datautstyr og kontor",
+       "Nettverk"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 10273,
+      "path": "/category/10273/datautstyr/nettverk"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Ruter",
+      "catid": "routere",
+      "url": "/Ruter"
+     },
+     {
+      "slug": "Switch",
+      "catid": "switch-units",
+      "url": "/Switch"
+     },
+     {
+      "slug": "Tilgangspunkt",
+      "catid": "access-points",
+      "url": "/Tilgangspunkt"
+     },
+     {
+      "slug": "Repeater-Transceiver",
+      "catid": "repeateretransceivere",
+      "url": "/Repeater-Transceiver"
+     },
+     {
+      "slug": "Homeplug-PowerLine",
+      "catid": "homeplug",
+      "url": "/Homeplug-PowerLine"
+     }
+    ],
+    "power": [
+     {
+      "id": 1944,
+      "name": "Nettverk og rutere",
+      "path": "Data og tilbehør > Nettverk og rutere",
+      "url": "/c/1944/data-og-tilbehoer/nettverk-og-rutere/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "keyboards",
+   "name": "Keyboards",
+   "name_no": "Tastaturer",
+   "parent": "computers",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/pc-datautstyr-og-kontor/pc-tilbehor/mus-tastatur/tastatur",
+      "names": [
+       "PC, datautstyr og kontor",
+       "PC-tilbehør",
+       "Mus & tastatur",
+       "Tastatur"
+      ]
+     },
+     {
+      "path": "/gaming/gamingtastatur",
+      "names": [
+       "Gaming",
+       "Gamingtastatur"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 10267,
+      "path": "/category/10267/datautstyr/pc-tilbehoer/mustastatur-tegnebrett/tastatur"
+     },
+     {
+      "id": 21635,
+      "path": "/category/21635/gaming/gaming-utstyr/gamingtastatur"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Tastatur",
+      "catid": "tastaturer",
+      "url": "/Tastatur"
+     }
+    ],
+    "power": [
+     {
+      "id": 1971,
+      "name": "Tastatur til data",
+      "path": "Data og tilbehør > Tastatur og mus > Tastatur til data",
+      "url": "/c/1971/data-og-tilbehoer/tastatur-og-mus/tastatur-til-data/"
+     },
+     {
+      "id": 13717,
+      "name": "Gaming mus og tastatur",
+      "path": "Data og tilbehør > Tastatur og mus > Gaming mus og tastatur",
+      "url": "/c/13717/data-og-tilbehoer/tastatur-og-mus/gaming-mus-og-tastatur/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "mice",
+   "name": "Mice",
+   "name_no": "Mus",
+   "parent": "computers",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/pc-datautstyr-og-kontor/pc-tilbehor/mus-tastatur/pc-mus",
+      "names": [
+       "PC, datautstyr og kontor",
+       "PC-tilbehør",
+       "Mus & tastatur",
+       "PC-mus"
+      ]
+     },
+     {
+      "path": "/gaming/gaming-mus",
+      "names": [
+       "Gaming",
+       "Gaming mus"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 10265,
+      "path": "/category/10265/datautstyr/pc-tilbehoer/mustastatur-tegnebrett/mus"
+     },
+     {
+      "id": 21605,
+      "path": "/category/21605/gaming/gaming-utstyr/gamingmus"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Mus",
+      "catid": "mus",
+      "url": "/Mus"
+     }
+    ],
+    "power": [
+     {
+      "id": 1974,
+      "name": "Mus",
+      "path": "Data og tilbehør > Tastatur og mus > Mus",
+      "url": "/c/1974/data-og-tilbehoer/tastatur-og-mus/mus/"
+     },
+     {
+      "id": 13717,
+      "name": "Gaming mus og tastatur",
+      "path": "Data og tilbehør > Tastatur og mus > Gaming mus og tastatur",
+      "url": "/c/13717/data-og-tilbehoer/tastatur-og-mus/gaming-mus-og-tastatur/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "webcams",
+   "name": "Webcams",
+   "name_no": "Webkameraer",
+   "parent": "computers",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/pc-datautstyr-og-kontor/pc-tilbehor/webkamera",
+      "names": [
+       "PC, datautstyr og kontor",
+       "PC-tilbehør",
+       "Webkamera"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 12730,
+      "path": "/category/12730/datautstyr/pc-tilbehoer/webkamera"
+     },
+     {
+      "id": 21444,
+      "path": "/category/21444/datautstyr/streaming/webkameraer"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Webkamera",
+      "catid": "webkamera",
+      "url": "/Webkamera"
+     }
+    ],
+    "power": [
+     {
+      "id": 1997,
+      "name": "Webkamera",
+      "path": "Data og tilbehør > Webkamera og videokonferanse > Webkamera",
+      "url": "/c/1997/data-og-tilbehoer/webkamera-og-videokonferanse/webkamera/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cables-accessories",
+   "name": "Cables, adapters & PC accessories",
+   "name_no": "Kabler, adaptere og PC-tilbehor",
+   "parent": "computers",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/tjenester-og-tilbehor/kabler-og-kontakter",
+      "names": [
+       "Tjenester og tilbehør",
+       "Kabler og kontakter"
+      ]
+     },
+     {
+      "path": "/pc-datautstyr-og-kontor/pc-tilbehor/dokkingstasjon",
+      "names": [
+       "PC, datautstyr og kontor",
+       "PC-tilbehør",
+       "Dokkingstasjon"
+      ]
+     },
+     {
+      "path": "/pc-datautstyr-og-kontor/pc-tilbehor/pc-etui-og-vesker",
+      "names": [
+       "PC, datautstyr og kontor",
+       "PC-tilbehør",
+       "PC-etui og vesker"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 10163,
+      "path": "/category/10163/datautstyr/kabler"
+     },
+     {
+      "id": 28004,
+      "path": "/category/28004/datautstyr/pc-tilbehoer"
+     },
+     {
+      "id": 12918,
+      "path": "/category/12918/pc-tilbehoer/tilbehoer-til-laptop"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "USB",
+      "catid": "usb",
+      "url": "/USB"
+     },
+     {
+      "slug": "Nettverkskabel",
+      "catid": "netvaerkskabler",
+      "url": "/Nettverkskabel"
+     },
+     {
+      "slug": "Skjermkabel",
+      "catid": "display-cable",
+      "url": "/Skjermkabel"
+     },
+     {
+      "slug": "Noedlader",
+      "catid": "powerbank",
+      "url": "/Noedlader"
+     },
+     {
+      "slug": "Dokkingstasjon",
+      "catid": "dockingstationer",
+      "url": "/Dokkingstasjon"
+     },
+     {
+      "slug": "USB-hub",
+      "catid": "usb-hub",
+      "url": "/USB-hub"
+     },
+     {
+      "slug": "Lydkabel",
+      "catid": "audiokabler",
+      "url": "/Lydkabel"
+     },
+     {
+      "slug": "VeskeHylsterSekk-til-baerbar-PC",
+      "catid": "tasker",
+      "url": "/VeskeHylsterSekk-til-baerbar-PC"
+     }
+    ],
+    "power": [
+     {
+      "id": 1984,
+      "name": "Kabler og tilkoblinger",
+      "path": "Data og tilbehør > Kabler og tilkoblinger",
+      "url": "/c/1984/data-og-tilbehoer/kabler-og-tilkoblinger/"
+     },
+     {
+      "id": 1994,
+      "name": "Diverse tilbehør",
+      "path": "Data og tilbehør > PC og Mac > Diverse tilbehør",
+      "url": "/c/1994/data-og-tilbehoer/pc-og-mac/diverse-tilbehoer/"
+     },
+     {
+      "id": 1993,
+      "name": "Veske og sekk",
+      "path": "Data og tilbehør > Veske og sekk",
+      "url": "/c/1993/data-og-tilbehoer/veske-og-sekk/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "gpu",
+   "name": "Graphics cards",
+   "name_no": "Grafikkort",
+   "parent": "pc-components",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/gaming/pc-komponenter/grafikkort-gpu",
+      "names": [
+       "Gaming",
+       "PC-komponenter",
+       "Grafikkort (GPU)"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 10412,
+      "path": "/category/10412/datautstyr/pc-komponenter/skjermkort"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Grafikkort",
+      "catid": "grafikkort",
+      "url": "/Grafikkort"
+     }
+    ],
+    "power": [
+     {
+      "id": 1929,
+      "name": "Grafikkort",
+      "path": "Data og tilbehør > Datakomponenter > Grafikkort",
+      "url": "/c/1929/data-og-tilbehoer/datakomponenter/grafikkort/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cpu",
+   "name": "Processors (CPU)",
+   "name_no": "Prosessorer",
+   "parent": "pc-components",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/gaming/pc-komponenter/processor-cpu",
+      "names": [
+       "Gaming",
+       "PC-komponenter",
+       "Processor (CPU)"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 11204,
+      "path": "/category/11204/datautstyr/pc-komponenter/prosessorer"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "ProsessorCPU",
+      "catid": "processorer",
+      "url": "/ProsessorCPU"
+     }
+    ],
+    "power": [
+     {
+      "id": 1935,
+      "name": "Prosessor",
+      "path": "Data og tilbehør > Datakomponenter > Prosessor",
+      "url": "/c/1935/data-og-tilbehoer/datakomponenter/prosessor/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "motherboards",
+   "name": "Motherboards",
+   "name_no": "Hovedkort",
+   "parent": "pc-components",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/gaming/pc-komponenter/hovedkort",
+      "names": [
+       "Gaming",
+       "PC-komponenter",
+       "Hovedkort"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 10111,
+      "path": "/category/10111/datautstyr/pc-komponenter/hovedkort"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Hovedkort",
+      "catid": "bundkort",
+      "url": "/Hovedkort"
+     }
+    ],
+    "power": [
+     {
+      "id": 1930,
+      "name": "Hovedkort",
+      "path": "Data og tilbehør > Datakomponenter > Hovedkort",
+      "url": "/c/1930/data-og-tilbehoer/datakomponenter/hovedkort/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "ram",
+   "name": "Memory (RAM)",
+   "name_no": "Minne (RAM)",
+   "parent": "pc-components",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/gaming/pc-komponenter/minnebrikke-ram",
+      "names": [
+       "Gaming",
+       "PC-komponenter",
+       "Minnebrikke (RAM)"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 11209,
+      "path": "/category/11209/datautstyr/pc-komponenter/minnebrikker"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "RAM",
+      "catid": "ram",
+      "url": "/RAM"
+     }
+    ],
+    "power": [
+     {
+      "id": 1933,
+      "name": "Minnebrikke",
+      "path": "Data og tilbehør > Datakomponenter > Minnebrikke",
+      "url": "/c/1933/data-og-tilbehoer/datakomponenter/minnebrikke/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "storage",
+   "name": "Storage (SSD, HDD, USB, NAS)",
+   "name_no": "Lagring (SSD, harddisk, minnepenn, NAS)",
+   "parent": "pc-components",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/gaming/pc-komponenter/intern-lagring",
+      "names": [
+       "Gaming",
+       "PC-komponenter",
+       "Intern Lagring"
+      ]
+     },
+     {
+      "path": "/pc-datautstyr-og-kontor/lagring",
+      "names": [
+       "PC, datautstyr og kontor",
+       "Lagring"
+      ]
+     },
+     {
+      "path": "/tjenester-og-tilbehor/minnekort-og-usb-minne",
+      "names": [
+       "Tjenester og tilbehør",
+       "Minnekort og USB-minne"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 10088,
+      "path": "/category/10088/datautstyr/pc-komponenter/harddiskerssd"
+     },
+     {
+      "id": 11306,
+      "path": "/category/11306/datautstyr/lagring/nettverkslagring-nas"
+     },
+     {
+      "id": 11208,
+      "path": "/category/11208/datautstyr/lagring/minnepenn-usb"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "SSD",
+      "catid": "harddisk-ssd",
+      "url": "/SSD"
+     },
+     {
+      "slug": "Harddisk",
+      "catid": "harddiske",
+      "url": "/Harddisk"
+     },
+     {
+      "slug": "Hard-drive-External",
+      "catid": "harddisk-ekstern",
+      "url": "/Hard-drive-External"
+     },
+     {
+      "slug": "Minnepenn",
+      "catid": "usb-stick",
+      "url": "/Minnepenn"
+     },
+     {
+      "slug": "Minnekort",
+      "catid": "flashhukommelse",
+      "url": "/Minnekort"
+     },
+     {
+      "slug": "NAS-Server",
+      "catid": "netvaerksharddiske",
+      "url": "/NAS-Server"
+     }
+    ],
+    "power": [
+     {
+      "id": 1939,
+      "name": "Harddisk og lagring",
+      "path": "Data og tilbehør > Harddisk og lagring",
+      "url": "/c/1939/data-og-tilbehoer/harddisk-og-lagring/"
+     },
+     {
+      "id": 4591,
+      "name": "Intern harddisk",
+      "path": "Data og tilbehør > Datakomponenter > Intern harddisk",
+      "url": "/c/4591/data-og-tilbehoer/datakomponenter/intern-harddisk/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "psu",
+   "name": "Power supplies (PSU)",
+   "name_no": "Stromforsyning (PSU)",
+   "parent": "pc-components",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/gaming/pc-komponenter/psu-stromforsyning-til-pc",
+      "names": [
+       "Gaming",
+       "PC-komponenter",
+       "PSU - Strømforsyning til PC"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 10057,
+      "path": "/category/10057/datautstyr/pc-komponenter/stroemforsyning"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Stroemforsyning-PSU",
+      "catid": "stromforsyningerups",
+      "url": "/Stroemforsyning-PSU"
+     }
+    ],
+    "power": [
+     {
+      "id": 1936,
+      "name": "Strømforsyning",
+      "path": "Data og tilbehør > Datakomponenter > Strømforsyning",
+      "url": "/c/1936/data-og-tilbehoer/datakomponenter/stroemforsyning/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "pc-cases",
+   "name": "PC cases",
+   "name_no": "PC-kabinett",
+   "parent": "pc-components",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/gaming/pc-komponenter/pc-kabinett-og-tilbehor/kabinett",
+      "names": [
+       "Gaming",
+       "PC-komponenter",
+       "PC-kabinett og tilbehør",
+       "Kabinett"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 10149,
+      "path": "/category/10149/datautstyr/pc-komponenter/kabinetterbarebone"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Kabinett",
+      "catid": "kabinetter",
+      "url": "/Kabinett"
+     }
+    ],
+    "power": [
+     {
+      "id": 1931,
+      "name": "Kabinett",
+      "path": "Data og tilbehør > Datakomponenter > Kabinett",
+      "url": "/c/1931/data-og-tilbehoer/datakomponenter/kabinett/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cooling",
+   "name": "PC cooling",
+   "name_no": "PC-kjoling",
+   "parent": "pc-components",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/gaming/pc-komponenter/vifter-og-kjoling-til-pc",
+      "names": [
+       "Gaming",
+       "PC-komponenter",
+       "Vifter og kjøling til PC"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 10462,
+      "path": "/category/10462/datautstyr/pc-komponenter/vifterkjoelingvannkjoeling"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Prosessor-kjoeler",
+      "catid": "cpu-koeler",
+      "url": "/Prosessor-kjoeler"
+     },
+     {
+      "slug": "Kjoeling-og-vifter",
+      "catid": "kolingogblaesere",
+      "url": "/Kjoeling-og-vifter"
+     },
+     {
+      "slug": "Kabinettvifte",
+      "catid": "kabinet-koeler",
+      "url": "/Kabinettvifte"
+     },
+     {
+      "slug": "DIY-Vannkjoeling",
+      "catid": "diy-water-cooling",
+      "url": "/DIY-Vannkjoeling"
+     }
+    ],
+    "power": [
+     {
+      "id": 1937,
+      "name": "PC-vifter",
+      "path": "Data og tilbehør > Datakomponenter > PC-vifter",
+      "url": "/c/1937/data-og-tilbehoer/datakomponenter/pc-vifter/"
+     },
+     {
+      "id": 9922,
+      "name": "Prosessorkjølere",
+      "path": "Data og tilbehør > Datakomponenter > Prosessorkjølere",
+      "url": "/c/9922/data-og-tilbehoer/datakomponenter/prosessorkjoelere/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "phones",
+   "name": "Mobile phones",
+   "name_no": "Mobiltelefoner",
+   "parent": "mobile",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/mobil-nettbrett-og-smartklokker/mobiltelefon",
+      "names": [
+       "Mobil, nettbrett og smartklokker",
+       "Mobiltelefon"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 21064,
+      "path": "/category/21064/mobil-tablets-klokker/mobiltelefoner"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Mobiltelefoner",
+      "catid": "mobiltelefoner",
+      "url": "/Mobiltelefoner"
+     }
+    ],
+    "power": [
+     {
+      "id": 2015,
+      "name": "Mobiltelefon",
+      "path": "Mobil og foto > Mobiltelefon",
+      "url": "/c/2015/mobil-og-foto/mobiltelefon/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "tablets",
+   "name": "Tablets & e-readers",
+   "name_no": "Nettbrett og lesebrett",
+   "parent": "mobile",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/mobil-nettbrett-og-smartklokker/nettbrett",
+      "names": [
+       "Mobil, nettbrett og smartklokker",
+       "Nettbrett"
+      ]
+     },
+     {
+      "path": "/mobil-nettbrett-og-smartklokker/lesebrett",
+      "names": [
+       "Mobil, nettbrett og smartklokker",
+       "Lesebrett"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 11299,
+      "path": "/category/11299/mobil-tablets-klokker/nettbrett-ipad-lesebrett/nettbrett-ipad"
+     },
+     {
+      "id": 12268,
+      "path": "/category/12268/mobil-tablets-klokker/nettbrett-ipad-lesebrett/lesebrett"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "iPad-Nettbrett",
+      "catid": "haandholdteenheder",
+      "url": "/iPad-Nettbrett"
+     },
+     {
+      "slug": "e-bokleser",
+      "catid": "ebook-reader",
+      "url": "/e-bokleser"
+     }
+    ],
+    "power": [
+     {
+      "id": 2000,
+      "name": "Nettbrett",
+      "path": "Data og tilbehør > Nettbrett og tilbehør > Nettbrett",
+      "url": "/c/2000/data-og-tilbehoer/nettbrett-og-tilbehoer/nettbrett/"
+     },
+     {
+      "id": 2013,
+      "name": "Lesebrett",
+      "path": "Data og tilbehør > Nettbrett og tilbehør > Lesebrett",
+      "url": "/c/2013/data-og-tilbehoer/nettbrett-og-tilbehoer/lesebrett/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "smartwatches",
+   "name": "Smartwatches & trackers",
+   "name_no": "Smartklokker og aktivitetsmalere",
+   "parent": "mobile",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/mobil-nettbrett-og-smartklokker/smartklokker",
+      "names": [
+       "Mobil, nettbrett og smartklokker",
+       "Smartklokker"
+      ]
+     },
+     {
+      "path": "/sport-hobby-og-fritid/sport-og-trening/sportsklokke",
+      "names": [
+       "Sport, hobby og fritid",
+       "Sport og trening",
+       "Sportsklokke"
+      ]
+     },
+     {
+      "path": "/sport-hobby-og-fritid/sport-og-trening/aktivitetsmaler",
+      "names": [
+       "Sport, hobby og fritid",
+       "Sport og trening",
+       "Aktivitetsmåler"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 21169,
+      "path": "/category/21169/mobil-tablets-klokker/smartklokker"
+     },
+     {
+      "id": 21531,
+      "path": "/category/21531/mobil-tablets-klokker/aktivitetsmaaler"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Smartklokke-Smartwatch-Sportsklokke",
+      "catid": "pulsur",
+      "url": "/Smartklokke-Smartwatch-Sportsklokke"
+     },
+     {
+      "slug": "Aktivitetssporere",
+      "catid": "activitytrackers",
+      "url": "/Aktivitetssporere"
+     }
+    ],
+    "power": [
+     {
+      "id": 7965,
+      "name": "Smartklokker og wearables",
+      "path": "Mobil og foto > Smartklokker og wearables",
+      "url": "/c/7965/mobil-og-foto/smartklokker-og-wearables/"
+     },
+     {
+      "id": 6586,
+      "name": "Klokker og trening",
+      "path": "Klokker og trening",
+      "url": "/c/6586/klokker-og-trening/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "phone-accessories",
+   "name": "Phone cases & accessories",
+   "name_no": "Mobiltilbehor (deksel, glass)",
+   "parent": "mobile",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/mobil-nettbrett-og-smartklokker/mobiltilbehor/mobildeksel",
+      "names": [
+       "Mobil, nettbrett og smartklokker",
+       "Mobiltilbehør",
+       "Mobildeksel"
+      ]
+     },
+     {
+      "path": "/mobil-nettbrett-og-smartklokker/mobiltilbehor/mobilveske",
+      "names": [
+       "Mobil, nettbrett og smartklokker",
+       "Mobiltilbehør",
+       "Mobilveske"
+      ]
+     },
+     {
+      "path": "/mobil-nettbrett-og-smartklokker/mobiltilbehor/skjermbeskytter-til-mobil",
+      "names": [
+       "Mobil, nettbrett og smartklokker",
+       "Mobiltilbehør",
+       "Skjermbeskytter til mobil"
+      ]
+     },
+     {
+      "path": "/mobil-nettbrett-og-smartklokker/mobiltilbehor/mobilholdere",
+      "names": [
+       "Mobil, nettbrett og smartklokker",
+       "Mobiltilbehør",
+       "Mobilholdere"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 11170,
+      "path": "/category/11170/mobil-tablets-klokker/tilbehoer-til-mobil-tablets-klokker/mobiltilbehoer/mobildeksel"
+     },
+     {
+      "id": 11302,
+      "path": "/category/11302/mobil-tablets-klokker/tilbehoer-til-mobil-tablets-klokker/mobiltilbehoer/skjermbeskytter"
+     },
+     {
+      "id": 12667,
+      "path": "/category/12667/mobil-tablets-klokker/tilbehoer-til-mobil-tablets-klokker/mobiltilbehoer/mobilholder-stativ"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Mobil-Deksel-og-etui",
+      "catid": "mobil-covers-cases",
+      "url": "/Mobil-Deksel-og-etui"
+     },
+     {
+      "slug": "Mobil-Beskyttelsesglass",
+      "catid": "mobiltelefontilbehor-beskyttelsesfilm",
+      "url": "/Mobil-Beskyttelsesglass"
+     },
+     {
+      "slug": "Mobil-Andre-tilbehoer",
+      "catid": "mobil-tilbehor",
+      "url": "/Mobil-Andre-tilbehoer"
+     }
+    ],
+    "power": [
+     {
+      "id": 7964,
+      "name": "Mobiltilbehør",
+      "path": "Mobil og foto > Mobiltilbehør",
+      "url": "/c/7964/mobil-og-foto/mobiltilbehoer/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "chargers-powerbanks",
+   "name": "Chargers & power banks",
+   "name_no": "Ladere og powerbank",
+   "parent": "mobile",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/mobil-nettbrett-og-smartklokker/mobiltilbehor/mobillader",
+      "names": [
+       "Mobil, nettbrett og smartklokker",
+       "Mobiltilbehør",
+       "Mobillader"
+      ]
+     },
+     {
+      "path": "/mobil-nettbrett-og-smartklokker/mobiltilbehor/powerbank",
+      "names": [
+       "Mobil, nettbrett og smartklokker",
+       "Mobiltilbehør",
+       "Powerbank"
+      ]
+     },
+     {
+      "path": "/mobil-nettbrett-og-smartklokker/mobiltilbehor/tradlos-lader-for-mobiltelefon",
+      "names": [
+       "Mobil, nettbrett og smartklokker",
+       "Mobiltilbehør",
+       "Trådløs lader for mobiltelefon"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 11165,
+      "path": "/category/11165/mobil-tablets-klokker/tilbehoer-til-mobil-tablets-klokker/mobiltilbehoer/mobilladere"
+     },
+     {
+      "id": 16052,
+      "path": "/category/16052/mobil-tablets-klokker/tilbehoer-til-mobil-tablets-klokker/mobiltilbehoer/powerbank"
+     },
+     {
+      "id": 14453,
+      "path": "/category/14453/mobil-tablets-klokker/tilbehoer-til-mobil-tablets-klokker/mobiltilbehoer/traadloes-lader"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Mobil-Adaptere-og-ladere",
+      "catid": "mobil-adaptere-opladere",
+      "url": "/Mobil-Adaptere-og-ladere"
+     },
+     {
+      "slug": "Batterier-Ladere",
+      "catid": "akku-lader",
+      "url": "/Batterier-Ladere"
+     }
+    ],
+    "power": [
+     {
+      "id": 2018,
+      "name": "Ladere og kabler",
+      "path": "Mobil og foto > Ladere og kabler",
+      "url": "/c/2018/mobil-og-foto/ladere-og-kabler/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "headphones",
+   "name": "Headphones",
+   "name_no": "Hodetelefoner",
+   "parent": "audio",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/tv-lyd-og-smarte-hjem/hodetelefoner-og-tilbehor/hodetelefoner",
+      "names": [
+       "TV, lyd og smarte hjem",
+       "Hodetelefoner og tilbehør",
+       "Hodetelefoner"
+      ]
+     },
+     {
+      "path": "/gaming/gaming-tilbehor/gaming-headset",
+      "names": [
+       "Gaming",
+       "Gaming-tilbehør",
+       "Gaming headset"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 10897,
+      "path": "/category/10897/tv-lyd-bilde/hodetelefoner-tilbehoer/hodetelefoner"
+     },
+     {
+      "id": 91493,
+      "path": "/category/91493/tv-lyd-bilde/hodetelefoner-tilbehoer/oerepropper"
+     },
+     {
+      "id": 21640,
+      "path": "/category/21640/gaming/gaming-utstyr/gamingheadset"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Hodetelefoner",
+      "catid": "hovedtelefoner",
+      "url": "/Hodetelefoner"
+     }
+    ],
+    "power": [
+     {
+      "id": 1900,
+      "name": "Hodetelefoner",
+      "path": "TV og lyd > Hodetelefoner",
+      "url": "/c/1900/tv-og-lyd/hodetelefoner/"
+     },
+     {
+      "id": 2232,
+      "name": "Gaming headset",
+      "path": "Gaming > PC og tilbehør > Gaming headset",
+      "url": "/c/2232/gaming/pc-og-tilbehoer/gaming-headset/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "speakers",
+   "name": "Speakers",
+   "name_no": "Hoyttalere",
+   "parent": "audio",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/tv-lyd-og-smarte-hjem/hoyttalere-og-hi-fi/hoyttalere",
+      "names": [
+       "TV, lyd og smarte hjem",
+       "Høyttalere og Hi-Fi",
+       "Høyttalere"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 8998,
+      "path": "/category/8998/tv-lyd-bilde/hoeyttalere-hi-fi/hoeyttalere"
+     },
+     {
+      "id": 12513,
+      "path": "/category/12513/tv-lyd-bilde/hoeyttalere-hi-fi/traadloes-bluetooth-hoeyttaler"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "HiFi-speakers",
+      "catid": "hifi-hojttaler",
+      "url": "/HiFi-speakers"
+     },
+     {
+      "slug": "Baerbare-festhoeyttalere",
+      "catid": "hojttalere",
+      "url": "/Baerbare-festhoeyttalere"
+     },
+     {
+      "slug": "Traadloese-flerromshoeyttalere",
+      "catid": "wireless-multiroom-speakers",
+      "url": "/Traadloese-flerromshoeyttalere"
+     },
+     {
+      "slug": "Hoeyttalere-PC",
+      "catid": "pc-speaker",
+      "url": "/Hoeyttalere-PC"
+     }
+    ],
+    "power": [
+     {
+      "id": 8125,
+      "name": "Trådløse høyttalere",
+      "path": "TV og lyd > Trådløse høyttalere",
+      "url": "/c/8125/tv-og-lyd/traadloese-hoeyttalere/"
+     },
+     {
+      "id": 2083,
+      "name": "Høyttalere og subwoofere",
+      "path": "TV og lyd > Høyttalere, radio og HiFi > Høyttalere og subwoofere",
+      "url": "/c/2083/tv-og-lyd/hoeyttalere-radio-og-hifi/hoeyttalere-og-subwoofere/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "soundbars-hifi",
+   "name": "Soundbars & Hi-Fi",
+   "name_no": "Lydplanker og Hi-Fi",
+   "parent": "audio",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/tv-lyd-og-smarte-hjem/hoyttalere-og-hi-fi/lydplanke",
+      "names": [
+       "TV, lyd og smarte hjem",
+       "Høyttalere og Hi-Fi",
+       "Lydplanke"
+      ]
+     },
+     {
+      "path": "/tv-lyd-og-smarte-hjem/hoyttalere-og-hi-fi/receiver",
+      "names": [
+       "TV, lyd og smarte hjem",
+       "Høyttalere og Hi-Fi",
+       "Receiver"
+      ]
+     },
+     {
+      "path": "/tv-lyd-og-smarte-hjem/hoyttalere-og-hi-fi/forsterker",
+      "names": [
+       "TV, lyd og smarte hjem",
+       "Høyttalere og Hi-Fi",
+       "Forsterker"
+      ]
+     },
+     {
+      "path": "/tv-lyd-og-smarte-hjem/hoyttalere-og-hi-fi/platespiller",
+      "names": [
+       "TV, lyd og smarte hjem",
+       "Høyttalere og Hi-Fi",
+       "Platespiller"
+      ]
+     },
+     {
+      "path": "/tv-lyd-og-smarte-hjem/hoyttalere-og-hi-fi/hjemmekinoanlegg",
+      "names": [
+       "TV, lyd og smarte hjem",
+       "Høyttalere og Hi-Fi",
+       "Hjemmekinoanlegg"
+      ]
+     },
+     {
+      "path": "/tv-lyd-og-smarte-hjem/hoyttalere-og-hi-fi/subwoofer",
+      "names": [
+       "TV, lyd og smarte hjem",
+       "Høyttalere og Hi-Fi",
+       "Subwoofer"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 10101,
+      "path": "/category/10101/tv-lyd-bilde/lydplanker"
+     },
+     {
+      "id": 10103,
+      "path": "/category/10103/tv-lyd-bilde/hoeyttalere-hi-fi/receivere"
+     },
+     {
+      "id": 10106,
+      "path": "/category/10106/tv-lyd-bilde/hoeyttalere-hi-fi/platespiller"
+     },
+     {
+      "id": 10131,
+      "path": "/category/10131/tv-lyd-bilde/hoeyttalere-hi-fi/subwoofere"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Hjemmekino-Surround",
+      "catid": "hjemmebiografsystem",
+      "url": "/Hjemmekino-Surround"
+     },
+     {
+      "slug": "Platespiller",
+      "catid": "pladespiller",
+      "url": "/Platespiller"
+     },
+     {
+      "slug": "Forsterker",
+      "catid": "forstaerker",
+      "url": "/Forsterker"
+     },
+     {
+      "slug": "HiFi-AV-MottakerForsterker",
+      "catid": "av-modtager",
+      "url": "/HiFi-AV-MottakerForsterker"
+     }
+    ],
+    "power": [
+     {
+      "id": 1887,
+      "name": "Lydplanker",
+      "path": "TV og lyd > Lydplanker",
+      "url": "/c/1887/tv-og-lyd/lydplanker/"
+     },
+     {
+      "id": 2102,
+      "name": "Receiver",
+      "path": "TV og lyd > Høyttalere, radio og HiFi > Receiver",
+      "url": "/c/2102/tv-og-lyd/hoeyttalere-radio-og-hifi/receiver/"
+     },
+     {
+      "id": 1898,
+      "name": "Platespiller",
+      "path": "TV og lyd > Høyttalere, radio og HiFi > Platespiller",
+      "url": "/c/1898/tv-og-lyd/hoeyttalere-radio-og-hifi/platespiller/"
+     },
+     {
+      "id": 2103,
+      "name": "Forsterker",
+      "path": "TV og lyd > Høyttalere, radio og HiFi > Forsterker",
+      "url": "/c/2103/tv-og-lyd/hoeyttalere-radio-og-hifi/forsterker/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "tvs",
+   "name": "TVs",
+   "name_no": "TV-er",
+   "parent": "tv-video",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/tv-lyd-og-smarte-hjem/tv-og-tilbehor/tv",
+      "names": [
+       "TV, lyd og smarte hjem",
+       "TV og tilbehør",
+       "TV"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 11157,
+      "path": "/category/11157/tv-lyd-bilde/tv-er"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Flatskjerm-TV",
+      "catid": "fladskaermstv",
+      "url": "/Flatskjerm-TV"
+     }
+    ],
+    "power": [
+     {
+      "id": 1862,
+      "name": "TV",
+      "path": "TV og lyd > TV",
+      "url": "/c/1862/tv-og-lyd/tv/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "projectors",
+   "name": "Projectors",
+   "name_no": "Projektorer",
+   "parent": "tv-video",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/tv-lyd-og-smarte-hjem/projektorer-og-tilbehor/projektor",
+      "names": [
+       "TV, lyd og smarte hjem",
+       "Projektorer og tilbehør",
+       "Projektor"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 397,
+      "path": "/category/397/tv-lyd-bilde/projektorer-tilbehoer/projektorer"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Prosjektor",
+      "catid": "projektorer",
+      "url": "/Prosjektor"
+     }
+    ],
+    "power": [
+     {
+      "id": 1863,
+      "name": "Projektor",
+      "path": "TV og lyd > Projektor og lerret > Projektor",
+      "url": "/c/1863/tv-og-lyd/projektor-og-lerret/projektor/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "tv-accessories",
+   "name": "TV accessories & streaming",
+   "name_no": "TV-tilbehor og streaming",
+   "parent": "tv-video",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/tv-lyd-og-smarte-hjem/tv-og-tilbehor/tv-tilbehor",
+      "names": [
+       "TV, lyd og smarte hjem",
+       "TV og tilbehør",
+       "TV-tilbehør"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 10448,
+      "path": "/category/10448/tv-lyd-bilde/tv-tilbehoer-spillere"
+     },
+     {
+      "id": 10617,
+      "path": "/category/10617/tv-lyd-bilde/tv-tilbehoer-spillere/veggfeste-tv-stativ"
+     },
+     {
+      "id": 21415,
+      "path": "/category/21415/tv-lyd-bilde/tv-tilbehoer-spillere/mediaspillere"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Flatskjerm-TV-tilbehoer",
+      "catid": "fladskaerms-tv-tilbehor",
+      "url": "/Flatskjerm-TV-tilbehoer"
+     },
+     {
+      "slug": "Veggmontering-AV-braketter-AV-moebler",
+      "catid": "avmobler",
+      "url": "/Veggmontering-AV-braketter-AV-moebler"
+     }
+    ],
+    "power": [
+     {
+      "id": 8087,
+      "name": "TV tilbehør",
+      "path": "TV og lyd > TV tilbehør",
+      "url": "/c/8087/tv-og-lyd/tv-tilbehoer/"
+     },
+     {
+      "id": 13655,
+      "name": "Veggfeste og stativ",
+      "path": "TV og lyd > Veggfeste og stativ",
+      "url": "/c/13655/tv-og-lyd/veggfeste-og-stativ/"
+     },
+     {
+      "id": 1868,
+      "name": "Streaming",
+      "path": "TV og lyd > Avspillere > Streaming",
+      "url": "/c/1868/tv-og-lyd/avspillere/streaming/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "consoles",
+   "name": "Game consoles",
+   "name_no": "Spillkonsoller",
+   "parent": "gaming",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/gaming/spillkonsoller-og-tilbehor/nintendo-switch/nintendo-konsoll",
+      "names": [
+       "Gaming",
+       "Spillkonsoller og tilbehør",
+       "Nintendo Switch",
+       "Nintendo konsoll"
+      ]
+     },
+     {
+      "path": "/gaming/spillkonsoller-og-tilbehor/playstation/ps5-playstation-5-spillkonsoll",
+      "names": [
+       "Gaming",
+       "Spillkonsoller og tilbehør",
+       "PlayStation",
+       "PS5 - PlayStation 5 spillkonsoll"
+      ]
+     },
+     {
+      "path": "/gaming/spillkonsoller-og-tilbehor/xbox/xbox-konsoll",
+      "names": [
+       "Gaming",
+       "Spillkonsoller og tilbehør",
+       "Xbox",
+       "Xbox konsoll"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 28990,
+      "path": "/category/28990/gaming/konsoller"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Spillkonsoll",
+      "catid": "spilkonsoler",
+      "url": "/Spillkonsoll"
+     }
+    ],
+    "power": [
+     {
+      "id": 8009,
+      "name": "Playstation-konsoll",
+      "path": "Gaming > Playstation > Playstation-konsoll",
+      "url": "/c/8009/gaming/playstation/playstation-konsoll/"
+     },
+     {
+      "id": 8021,
+      "name": "Xbox-konsoll",
+      "path": "Gaming > Xbox > Xbox-konsoll",
+      "url": "/c/8021/gaming/xbox/xbox-konsoll/"
+     },
+     {
+      "id": 8025,
+      "name": "Nintendo-konsoll",
+      "path": "Gaming > Nintendo > Nintendo-konsoll",
+      "url": "/c/8025/gaming/nintendo/nintendo-konsoll/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "video-games",
+   "name": "Video games",
+   "name_no": "Videospill",
+   "parent": "gaming",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/gaming/spill",
+      "names": [
+       "Gaming",
+       "Spill"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 21703,
+      "path": "/category/21703/gaming/spill"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Spill",
+      "catid": "games",
+      "url": "/Spill"
+     }
+    ],
+    "power": [
+     {
+      "id": 8015,
+      "name": "Playstation-spill",
+      "path": "Gaming > Playstation > Playstation-spill",
+      "url": "/c/8015/gaming/playstation/playstation-spill/"
+     },
+     {
+      "id": 8023,
+      "name": "Xbox-spill",
+      "path": "Gaming > Xbox > Xbox-spill",
+      "url": "/c/8023/gaming/xbox/xbox-spill/"
+     },
+     {
+      "id": 8027,
+      "name": "Nintendo-spill",
+      "path": "Gaming > Nintendo > Nintendo-spill",
+      "url": "/c/8027/gaming/nintendo/nintendo-spill/"
+     },
+     {
+      "id": 8029,
+      "name": "PC-spill",
+      "path": "Gaming > PC og tilbehør > PC-spill",
+      "url": "/c/8029/gaming/pc-og-tilbehoer/pc-spill/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "gaming-accessories",
+   "name": "Gaming accessories (controllers, chairs, VR)",
+   "name_no": "Gamingtilbehor (kontrollere, stoler, VR)",
+   "parent": "gaming",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/gaming/gaming-tilbehor",
+      "names": [
+       "Gaming",
+       "Gaming-tilbehør"
+      ]
+     },
+     {
+      "path": "/gaming/gamingstol-og-gamingpult",
+      "names": [
+       "Gaming",
+       "Gamingstol og Gamingpult"
+      ]
+     },
+     {
+      "path": "/gaming/vr-gaming",
+      "names": [
+       "Gaming",
+       "VR gaming"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 21603,
+      "path": "/category/21603/gaming/gaming-utstyr"
+     },
+     {
+      "id": 21611,
+      "path": "/category/21611/gaming/vr"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Gamingstol",
+      "catid": "gaming-stol",
+      "url": "/Gamingstol"
+     },
+     {
+      "slug": "VR-utstyr",
+      "catid": "gaming-briller",
+      "url": "/VR-utstyr"
+     }
+    ],
+    "power": [
+     {
+      "id": 8017,
+      "name": "Playstation-tilbehør",
+      "path": "Gaming > Playstation > Playstation-tilbehør",
+      "url": "/c/8017/gaming/playstation/playstation-tilbehoer/"
+     },
+     {
+      "id": 8014,
+      "name": "Playstation-kontrollere",
+      "path": "Gaming > Playstation > Playstation-kontrollere",
+      "url": "/c/8014/gaming/playstation/playstation-kontrollere/"
+     },
+     {
+      "id": 8004,
+      "name": "Annet tilbehør",
+      "path": "Gaming > Annet tilbehør",
+      "url": "/c/8004/gaming/annet-tilbehoer/"
+     },
+     {
+      "id": 4581,
+      "name": "Gamingstol",
+      "path": "Gaming > Gaming møbler > Gamingstol",
+      "url": "/c/4581/gaming/gaming-moebler/gamingstol/"
+     },
+     {
+      "id": 5350,
+      "name": "VR briller",
+      "path": "Gaming > VR briller",
+      "url": "/c/5350/gaming/vr-briller/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cameras",
+   "name": "Cameras",
+   "name_no": "Kameraer",
+   "parent": "photo",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/sport-hobby-og-fritid/kamera-og-foto/kamera",
+      "names": [
+       "Sport, hobby og fritid",
+       "Kamera og foto",
+       "Kamera"
+      ]
+     }
+    ],
+    "komplett": [],
+    "proshop": [
+     {
+      "slug": "Kamera",
+      "catid": "digitalkamera",
+      "url": "/Kamera"
+     },
+     {
+      "slug": "Actionkamera",
+      "catid": "action-camera",
+      "url": "/Actionkamera"
+     },
+     {
+      "slug": "Videokamera",
+      "catid": "videokamera",
+      "url": "/Videokamera"
+     }
+    ],
+    "power": [
+     {
+      "id": 1843,
+      "name": "Kamera",
+      "path": "Mobil og foto > Kamera",
+      "url": "/c/1843/mobil-og-foto/kamera/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "drones",
+   "name": "Drones",
+   "name_no": "Droner",
+   "parent": "photo",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/sport-hobby-og-fritid/droner-og-tilbehor",
+      "names": [
+       "Sport, hobby og fritid",
+       "Droner og tilbehør"
+      ]
+     }
+    ],
+    "komplett": [],
+    "proshop": [
+     {
+      "slug": "Droner",
+      "catid": "droner",
+      "url": "/Droner"
+     }
+    ],
+    "power": [
+     {
+      "id": 7981,
+      "name": "Droner og tilbehør",
+      "path": "Mobil og foto > Droner og tilbehør",
+      "url": "/c/7981/mobil-og-foto/droner-og-tilbehoer/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "coffee-machines",
+   "name": "Coffee machines",
+   "name_no": "Kaffemaskiner",
+   "parent": "kitchen",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/hjem-rengjoring-og-kjokkenutstyr/kaffe-og-te/kaffemaskin-og-espressomaskin",
+      "names": [
+       "Hjem, rengjøring og kjøkkenutstyr",
+       "Kaffe og te",
+       "Kaffemaskin og espressomaskin"
+      ]
+     },
+     {
+      "path": "/hjem-rengjoring-og-kjokkenutstyr/kaffe-og-te/kapselmaskin",
+      "names": [
+       "Hjem, rengjøring og kjøkkenutstyr",
+       "Kaffe og te",
+       "Kapselmaskin"
+      ]
+     },
+     {
+      "path": "/hjem-rengjoring-og-kjokkenutstyr/kaffe-og-te/kaffetrakter",
+      "names": [
+       "Hjem, rengjøring og kjøkkenutstyr",
+       "Kaffe og te",
+       "Kaffetrakter"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 736,
+      "path": "/category/736/hjem-fritid/kaffe"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Kaffe-Espresso",
+      "catid": "kaffemaskiner",
+      "url": "/Kaffe-Espresso"
+     }
+    ],
+    "power": [
+     {
+      "id": 1710,
+      "name": "Kaffe og te",
+      "path": "Kjøkkenmaskiner > Kaffe og te",
+      "url": "/c/1710/kjoekkenmaskiner/kaffe-og-te/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "air-fryers",
+   "name": "Air fryers",
+   "name_no": "Airfryere",
+   "parent": "kitchen",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/hjem-rengjoring-og-kjokkenutstyr/kjokkenapparater/airfryer",
+      "names": [
+       "Hjem, rengjøring og kjøkkenutstyr",
+       "Kjøkkenapparater",
+       "Airfryer"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 738,
+      "path": "/category/738/hjem-fritid/kjoekkenapparater/airfryer"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Airfryer",
+      "catid": "airfryer",
+      "url": "/Airfryer"
+     }
+    ],
+    "power": [
+     {
+      "id": 1724,
+      "name": "Airfryers og frityrkokere",
+      "path": "Kjøkkenmaskiner > Kjøkkenapparater > Airfryers og frityrkokere",
+      "url": "/c/1724/kjoekkenmaskiner/kjoekkenapparater/airfryers-og-frityrkokere/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "kitchen-appliances",
+   "name": "Other small kitchen appliances (blenders, mixers, kettles, toasters)",
+   "name_no": "Andre kjokkenapparater (blender, mikser, vannkoker, brodrister)",
+   "parent": "kitchen",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/hjem-rengjoring-og-kjokkenutstyr/kjokkenapparater/miksere-og-blendere",
+      "names": [
+       "Hjem, rengjøring og kjøkkenutstyr",
+       "Kjøkkenapparater",
+       "Miksere og blendere"
+      ]
+     },
+     {
+      "path": "/hjem-rengjoring-og-kjokkenutstyr/kjokkenapparater/kjokkenmaskiner-og-matlaging",
+      "names": [
+       "Hjem, rengjøring og kjøkkenutstyr",
+       "Kjøkkenapparater",
+       "Kjøkkenmaskiner og matlaging"
+      ]
+     },
+     {
+      "path": "/hjem-rengjoring-og-kjokkenutstyr/kjokkenapparater/vannkoker",
+      "names": [
+       "Hjem, rengjøring og kjøkkenutstyr",
+       "Kjøkkenapparater",
+       "Vannkoker"
+      ]
+     },
+     {
+      "path": "/hjem-rengjoring-og-kjokkenutstyr/kjokkenapparater/brodrister",
+      "names": [
+       "Hjem, rengjøring og kjøkkenutstyr",
+       "Kjøkkenapparater",
+       "Brødrister"
+      ]
+     },
+     {
+      "path": "/hjem-rengjoring-og-kjokkenutstyr/kjokkenapparater/toastjern",
+      "names": [
+       "Hjem, rengjøring og kjøkkenutstyr",
+       "Kjøkkenapparater",
+       "Toastjern"
+      ]
+     },
+     {
+      "path": "/hjem-rengjoring-og-kjokkenutstyr/kjokkenapparater/vaffeljern",
+      "names": [
+       "Hjem, rengjøring og kjøkkenutstyr",
+       "Kjøkkenapparater",
+       "Vaffeljern"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 730,
+      "path": "/category/730/hjem-fritid/kjoekkenapparater"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Kjoekkenmaskin",
+      "catid": "kokkenmaskiner",
+      "url": "/Kjoekkenmaskin"
+     },
+     {
+      "slug": "Vannkoker",
+      "catid": "el-kedler",
+      "url": "/Vannkoker"
+     },
+     {
+      "slug": "Broedrister",
+      "catid": "toast",
+      "url": "/Broedrister"
+     },
+     {
+      "slug": "Vaffeljern",
+      "catid": "vaffeljern",
+      "url": "/Vaffeljern"
+     },
+     {
+      "slug": "Mikser",
+      "catid": "miksere",
+      "url": "/Mikser"
+     },
+     {
+      "slug": "Haandmikser",
+      "catid": "handmiksere",
+      "url": "/Haandmikser"
+     },
+     {
+      "slug": "Saftpresse",
+      "catid": "saftpresser",
+      "url": "/Saftpresse"
+     },
+     {
+      "slug": "Multikoker",
+      "catid": "multicooker",
+      "url": "/Multikoker"
+     }
+    ],
+    "power": [
+     {
+      "id": 1684,
+      "name": "Kjøkkenapparater",
+      "path": "Kjøkkenmaskiner > Kjøkkenapparater",
+      "url": "/c/1684/kjoekkenmaskiner/kjoekkenapparater/"
+     },
+     {
+      "id": 8032,
+      "name": "Kjøkkenmaskiner og miksere",
+      "path": "Kjøkkenmaskiner > Kjøkkenmaskiner og miksere",
+      "url": "/c/8032/kjoekkenmaskiner/kjoekkenmaskiner-og-miksere/"
+     },
+     {
+      "id": 1720,
+      "name": "Vannkoker",
+      "path": "Kjøkkenmaskiner > Kaffe og te > Vannkoker",
+      "url": "/c/1720/kjoekkenmaskiner/kaffe-og-te/vannkoker/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "fridges-freezers",
+   "name": "Fridges & freezers",
+   "name_no": "Kjoleskap og frysere",
+   "parent": "appliances",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/hvitevarer/kjoleskap-frysere",
+      "names": [
+       "Hvitevarer",
+       "Kjøleskap & Frysere"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 197355,
+      "path": "/category/197355/hvitevarer/frysere-kjoeleskap"
+     }
+    ],
+    "proshop": [],
+    "power": [
+     {
+      "id": 7991,
+      "name": "Kjøl, frys og kombiskap",
+      "path": "Hvitevarer > Kjøl, frys og kombiskap",
+      "url": "/c/7991/hvitevarer/kjoel-frys-og-kombiskap/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "washing-machines",
+   "name": "Washing machines & dryers",
+   "name_no": "Vaskemaskiner og torketromler",
+   "parent": "appliances",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/hvitevarer/vask-og-tork",
+      "names": [
+       "Hvitevarer",
+       "Vask og tørk"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 197394,
+      "path": "/category/197394/hvitevarer/vask-toerk"
+     }
+    ],
+    "proshop": [],
+    "power": [
+     {
+      "id": 8002,
+      "name": "Klesvask",
+      "path": "Hvitevarer > Klesvask",
+      "url": "/c/8002/hvitevarer/klesvask/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "dishwashers",
+   "name": "Dishwashers",
+   "name_no": "Oppvaskmaskiner",
+   "parent": "appliances",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/hvitevarer/oppvaskmaskin",
+      "names": [
+       "Hvitevarer",
+       "Oppvaskmaskin"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 946803,
+      "path": "/category/946803/hvitevarer/oppvaskmaskin"
+     }
+    ],
+    "proshop": [],
+    "power": [
+     {
+      "id": 7992,
+      "name": "Oppvaskmaskin og tilbehør",
+      "path": "Hvitevarer > Oppvaskmaskin og tilbehør",
+      "url": "/c/7992/hvitevarer/oppvaskmaskin-og-tilbehoer/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "ovens-cooktops",
+   "name": "Ovens, cooktops & microwaves",
+   "name_no": "Ovner, platetopper og mikrobolgeovner",
+   "parent": "appliances",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/hvitevarer/komfyr-stekeovn",
+      "names": [
+       "Hvitevarer",
+       "Komfyr & Stekeovn"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 197393,
+      "path": "/category/197393/hvitevarer/komfyr-stekeovn"
+     },
+     {
+      "id": 753,
+      "path": "/category/753/hvitevarer/mikroboelgeovn"
+     },
+     {
+      "id": 946790,
+      "path": "/category/946790/hvitevarer/induksjonstopp-platetopp/induksjonstopp"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Mikroboelgeovn",
+      "catid": "mikrobolgeovne",
+      "url": "/Mikroboelgeovn"
+     }
+    ],
+    "power": [
+     {
+      "id": 7995,
+      "name": "Matlaging",
+      "path": "Hvitevarer > Matlaging",
+      "url": "/c/7995/hvitevarer/matlaging/"
+     },
+     {
+      "id": 8000,
+      "name": "Mikrobølgeovn og tilbehør",
+      "path": "Hvitevarer > Mikrobølgeovn og tilbehør",
+      "url": "/c/8000/hvitevarer/mikroboelgeovn-og-tilbehoer/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "vacuum-cleaners",
+   "name": "Vacuum cleaners & robot vacuums",
+   "name_no": "Stovsugere og robotstovsugere",
+   "parent": "appliances",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/hjem-rengjoring-og-kjokkenutstyr/stovsugere-og-rengjoring",
+      "names": [
+       "Hjem, rengjøring og kjøkkenutstyr",
+       "Støvsugere og rengjøring"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 199889,
+      "path": "/category/199889/hjem-fritid/stoevsugere-rengjoering"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Stoevsuger",
+      "catid": "stovsugere",
+      "url": "/Stoevsuger"
+     },
+     {
+      "slug": "Robotstoevsuger",
+      "catid": "robotstovsuger",
+      "url": "/Robotstoevsuger"
+     },
+     {
+      "slug": "Haandstoevsuger",
+      "catid": "haandstovsuger",
+      "url": "/Haandstoevsuger"
+     }
+    ],
+    "power": [
+     {
+      "id": 1608,
+      "name": "Rengjøring og støvsuging",
+      "path": "Hjem og hage > Rengjøring og støvsuging",
+      "url": "/c/1608/hjem-og-hage/rengjoering-og-stoevsuging/"
+     },
+     {
+      "id": 10035,
+      "name": "Robotstøvsugere",
+      "path": "Smarte hjem > Livsstil og automasjon > Robotstøvsugere",
+      "url": "/c/1610/hjem-og-hage/rengjoering-og-stoevsuging/robotstoevsuger/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "shavers-trimmers",
+   "name": "Shavers & trimmers",
+   "name_no": "Barbermaskiner og trimmere",
+   "parent": "personal-care",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/personlig-pleie-skjonnhet-og-velvare/barbering-og-harfjerning",
+      "names": [
+       "Personlig pleie, skjønnhet og velvære",
+       "Barbering og hårfjerning"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 21500,
+      "path": "/category/21500/hjem-fritid/personlig-pleie/barbering-haarfjerning"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Barbermaskin",
+      "catid": "barbermaskine",
+      "url": "/Barbermaskin"
+     },
+     {
+      "slug": "Haartrimmer",
+      "catid": "haartrimmer",
+      "url": "/Haartrimmer"
+     },
+     {
+      "slug": "Epilator",
+      "catid": "epilator",
+      "url": "/Epilator"
+     }
+    ],
+    "power": [
+     {
+      "id": 1782,
+      "name": "Hårfjerning for menn",
+      "path": "Skjønnhet og velvære > Hårfjerning for menn",
+      "url": "/c/1782/skjoennhet-og-velvaere/haarfjerning-for-menn/"
+     },
+     {
+      "id": 8088,
+      "name": "Hårfjerning for kvinner",
+      "path": "Skjønnhet og velvære > Hårfjerning for kvinner",
+      "url": "/c/8088/skjoennhet-og-velvaere/haarfjerning-for-kvinner/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "hair-care",
+   "name": "Hair dryers & stylers",
+   "name_no": "Harfonere og stylere",
+   "parent": "personal-care",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/personlig-pleie-skjonnhet-og-velvare/har-og-styling",
+      "names": [
+       "Personlig pleie, skjønnhet og velvære",
+       "Hår og styling"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 18039,
+      "path": "/category/18039/hjem-fritid/personlig-pleie/haarpleie-styling"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Haarfoener",
+      "catid": "haartorrer",
+      "url": "/Haarfoener"
+     },
+     {
+      "slug": "Kroelltang",
+      "catid": "krollejern",
+      "url": "/Kroelltang"
+     },
+     {
+      "slug": "Rettetang",
+      "catid": "glattejern",
+      "url": "/Rettetang"
+     }
+    ],
+    "power": [
+     {
+      "id": 1792,
+      "name": "Hårpleie",
+      "path": "Skjønnhet og velvære > Hårpleie",
+      "url": "/c/1792/skjoennhet-og-velvaere/haarpleie/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "oral-care",
+   "name": "Electric toothbrushes & oral care",
+   "name_no": "Elektriske tannborster",
+   "parent": "personal-care",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/personlig-pleie-skjonnhet-og-velvare/munn-og-tannpleie",
+      "names": [
+       "Personlig pleie, skjønnhet og velvære",
+       "Munn- og tannpleie"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 21508,
+      "path": "/category/21508/hjem-fritid/personlig-pleie/tannpleie"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Elektrisk-tannboerste",
+      "catid": "eltandborste",
+      "url": "/Elektrisk-tannboerste"
+     }
+    ],
+    "power": [
+     {
+      "id": 1787,
+      "name": "Tannpleie",
+      "path": "Skjønnhet og velvære > Tannpleie",
+      "url": "/c/1787/skjoennhet-og-velvaere/tannpleie/"
+     }
+    ]
+   }
+  },
+  {
+   "id": "smart-home",
+   "name": "Smart home (lighting, security, sensors)",
+   "name_no": "Smarte hjem (belysning, sikkerhet, sensorer)",
+   "parent": "smart-home",
+   "shops": {
+    "elkjop": [
+     {
+      "path": "/tv-lyd-og-smarte-hjem/smarte-hjem",
+      "names": [
+       "TV, lyd og smarte hjem",
+       "Smarte hjem"
+      ]
+     },
+     {
+      "path": "/hjem-rengjoring-og-kjokkenutstyr/sikkerhet-og-overvakning",
+      "names": [
+       "Hjem, rengjøring og kjøkkenutstyr",
+       "Sikkerhet og overvåkning"
+      ]
+     }
+    ],
+    "komplett": [
+     {
+      "id": 623295,
+      "path": "/category/623295/hjem-fritid/smart-styring"
+     },
+     {
+      "id": 30015,
+      "path": "/category/30015/hjem-fritid/alarm-sikkerhet"
+     }
+    ],
+    "proshop": [
+     {
+      "slug": "Smarthus",
+      "catid": "smart-home",
+      "url": "/Smarthus"
+     }
+    ],
+    "power": [
+     {
+      "id": 4655,
+      "name": "Smarte hjem",
+      "path": "Smarte hjem",
+      "url": "/c/4655/smarte-hjem/"
+     }
+    ]
+   }
+  }
+ ],
+ "shopFilter": {
+  "elkjop": "https://www.elkjop.no/search?q={q}&3%7ChierarchicalCategories.lvl1%5B%5D={name1}&3%7ChierarchicalCategories.lvl1%5B%5D={name2}&3%7ChierarchicalCategories.lvl1%5B%5D={name3}   (repeat the SAME key once per level of the category's display-name path = shops.elkjop[].names, url-encoded; send ALL levels, a leaf alone returns only 'articles')",
+  "komplett": "https://www.komplett.no/category/{id}/{slug-path}?q={q}   (use shops.komplett[].path exactly; a slug-less /category/{id}?q= redirects and DROPS q)",
+  "proshop": "https://www.proshop.no/?s={q}&catid={catid}   (shops.proshop[].catid)",
+  "power": "https://www.power.no/api/v2/productlists?q={q}&cat={id}&size=36&s=5&from=0&o=false&cd=false   (cat includes sub-categories; each product has categoryId/categoryName)"
+ }
+}

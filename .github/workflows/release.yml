@@ -1,0 +1,106 @@
+name: Debian release
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/test.yml
+
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - name: Select version
+        id: version
+        shell: bash
+        run: |
+          version=$(node -p "require('./package.json').version")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            version="$version-pr.$GITHUB_RUN_NUMBER"
+            npm version --no-git-tag-version --ignore-scripts "$version"
+          fi
+          if git show-ref --verify --quiet "refs/tags/v$version"; then
+            echo "::error::v$version already exists. Bump the package version before publishing."
+            exit 1
+          fi
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Build this package and the 0.10.0 upgrade baseline
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fakeroot
+          mkdir "$RUNNER_TEMP/baseline"
+          git archive v0.10.0 | tar -x -C "$RUNNER_TEMP/baseline"
+          "$RUNNER_TEMP/baseline/build.sh"
+          ./build.sh
+          mkdir release
+          cp dist/*.deb "release/browserrenderer-mcp_${VERSION}_all.deb"
+          cp install.sh release/
+          (cd release && sha256sum *.deb install.sh > SHA256SUMS)
+      - name: Verify Debian upgrade, removal and fresh installation
+        run: |
+          docker run --rm -i -e VERSION \
+            -v "$RUNNER_TEMP/baseline/dist:/old:ro" -v "$PWD/release:/new:ro" \
+            debian:13 bash -se < test/debian-lifecycle.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: debian
+          path: release/
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push'
+    needs: [tests, package]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        if: github.ref == 'refs/heads/main'
+        with:
+          sparse-checkout: releases
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: debian
+          path: release
+      - name: Publish verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.package.outputs.tag }}
+        shell: bash
+        run: |
+          (cd release && sha256sum -c SHA256SUMS)
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == dev ]]; then
+            flags+=(--prerelease --latest=false)
+          else
+            flags+=(--latest)
+          fi
+          notes="releases/${TAG#v}.md"
+          if [[ "$GITHUB_REF_NAME" == main && -s "$notes" ]]; then
+            flags+=(--notes-file "$notes")
+          else
+            flags+=(--notes "Built from $GITHUB_SHA. See INSTALL.md at this tag for upgrade instructions.")
+          fi
+          gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "$TAG" "${flags[@]}"

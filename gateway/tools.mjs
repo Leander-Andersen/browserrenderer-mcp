@@ -1,4 +1,4 @@
-// Gateway-owned tools: watchlist_* and alert_send. Input is validated strictly.
+// Gateway-owned tools: server_info, watchlist_* and alert_send. Input is validated strictly.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -40,6 +40,12 @@ const schemaOf = (s) => {
 };
 
 export const TOOL_DEFS = [
+  {
+    name: 'server_info',
+    description: 'Return the running gateway version, including prerelease suffix, and source commit when packaged.',
+    inputSchema: schemaOf(Empty),
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
   {
     name: 'watchlist_get',
     description:
@@ -85,7 +91,19 @@ export function normalizeUrl(raw) {
   return u.origin + u.pathname + u.search; // drops credentials and fragment
 }
 
-export function createGatewayTools(cfg) {
+// Snapshot only public package fields at startup. An upgrade may replace the file before restart.
+export function readBuildInfo(manifest = new URL('../package.json', import.meta.url)) {
+  try {
+    const { version, gitHead } = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    if (typeof version === 'string' && /^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/.test(version)) {
+      const commit = typeof gitHead === 'string' && /^[a-f0-9]{40}$/.test(gitHead) ? gitHead : null;
+      return commit ? { version, commit } : { version };
+    }
+  } catch { /* missing or malformed package metadata */ }
+  return { version: null };
+}
+
+export function createGatewayTools(cfg, build) {
   fs.mkdirSync(cfg.dataDir, { recursive: true, mode: 0o750 });
   const watchFile = path.join(cfg.dataDir, 'watchlist.json');
   const sentFile = path.join(cfg.dataDir, 'sent.json');
@@ -188,6 +206,10 @@ export function createGatewayTools(cfg) {
   }
 
   const handlers = {
+    server_info: (args) => {
+      const p = Empty.safeParse(args ?? {});
+      return p.success ? ok(build) : zerr(p.error);
+    },
     watchlist_get: watchlistGet,
     watchlist_add: watchlistAdd,
     watchlist_remove: watchlistRemove,

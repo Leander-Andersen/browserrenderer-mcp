@@ -1,0 +1,31 @@
+#!/usr/bin/env node
+// Reads the retail event log (see README, "Event log"): brmcp-events [--since 1h] [--site power] [--status error]
+//   [--endpoint ui-search] [--last N] [--json] [--dir /path]
+import { parseSince, readEvents, formatEvents } from '../gateway/events.mjs';
+
+const args = process.argv.slice(2);
+const opt = { since: null, site: '', status: '', endpoint: '', last: 0, json: false, dir: process.env.BRMCP_EVENTS_DIR || '/var/lib/browserrenderer-gateway/events' };
+for (let i = 0; i < args.length; i++) {
+  const a = args[i];
+  const v = () => { if (i + 1 >= args.length) { console.error(`${a} needs a value`); process.exit(2); } return args[++i]; };
+  if (a === '--since') opt.since = v();
+  else if (a === '--site') opt.site = v();
+  else if (a === '--status') opt.status = v();
+  else if (a === '--endpoint') opt.endpoint = v();
+  else if (a === '--last') opt.last = Number(v());
+  else if (a === '--dir') opt.dir = v();
+  else if (a === '--json') opt.json = true;
+  else {
+    console.error('usage: brmcp-events [--since 1h|30m|2d] [--site power] [--status error] [--endpoint ui-search] [--last N] [--json] [--dir path]');
+    process.exit(a === '--help' || a === '-h' ? 0 : 2);
+  }
+}
+let sinceMs = null;
+if (opt.since !== null) {
+  sinceMs = parseSince(opt.since);
+  if (sinceMs === null) { console.error('--since must look like 90s, 30m, 2h or 7d'); process.exit(2); }
+}
+let evs = readEvents(opt.dir, { sinceMs, site: opt.site, status: opt.status, endpoint: opt.endpoint });
+if (opt.last > 0) evs = evs.slice(-opt.last);
+if (opt.json) for (const e of evs) console.log(JSON.stringify(e));
+else console.log(evs.length ? formatEvents(evs) : `no events in ${opt.dir}`);
