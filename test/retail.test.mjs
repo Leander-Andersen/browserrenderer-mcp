@@ -427,12 +427,13 @@ test('formatCompare tldr: summary, cheapest and one short line per site, partial
   const text = formatCompare(EAN, compareRaw(), 'tldr', false);
   const lines = text.split('\n');
   assert.equal(lines[0], `EAN ${EAN}: Sony WH-1000XM5 trådløse around-ear hodetelefoner (sort/hardcase) (WH1000XM5B.CE7)`);
-  assert.equal(lines[1], 'Cheapest: komplett 3 690 kr');
-  assert.match(lines[2], /^elkjop\s+3 790 kr\s+WH1000XM5B\.CE7\s+in stock$/);
-  assert.match(lines[3], /^komplett\s+3 690 kr\s+WH1000XM5B\.CE7\s+in stock$/);
-  assert.match(lines[4], /^proshop\s+blocked by the site$/);
-  assert.match(lines[5], /^power\s+timed out$/);
-  assert.equal(lines.length, 6);
+  assert.equal(lines[1], 'Lowest advertised: komplett 3 690 kr');
+  assert.equal(lines[2], 'Cheapest online: komplett 3 690 kr');
+  assert.match(lines[3], /^elkjop\s+3 790 kr\s+WH1000XM5B\.CE7\s+in stock online  \(118 stores\)$/);
+  assert.match(lines[4], /^komplett\s+3 690 kr\s+WH1000XM5B\.CE7\s+in stock online$/);
+  assert.match(lines[5], /^proshop\s+blocked by the site$/);
+  assert.match(lines[6], /^power\s+timed out$/);
+  assert.equal(lines.length, 7);
   assert.ok(text.length < 600);
   assert.ok(!/Specs|Note|https/.test(text));
 });
@@ -442,9 +443,9 @@ test('formatCompare normal adds stock detail, before price and url; prisjakt add
   raw.sites.elkjop.detail.dyn = trimElkDyn(fj('elkjop.dyn.discount.json'));
   raw.prisjakt = { status: 'ok', ms: 5000, detail: { name: 'x', url: 'https://www.prisjakt.no/product.php?p=1', low: 2846, shops: 13 } };
   const text = formatCompare(EAN, raw, 'normal', true);
-  assert.match(text, /elkjop\s+3 690 kr \(was 4 990 kr, -26%\) {2}WH1000XM5B\.CE7 +in stock {2}\(online 100\+, 3 stores\)\n/);
+  assert.match(text, /elkjop\s+3 690 kr \(was 4 990 kr, -26%\) {2}WH1000XM5B\.CE7 +in stock online {2}\(online 100\+, 3 stores\)\n/);
   assert.match(text, /\n {2}https:\/\/www\.elkjop\.no\/p\/459129\n/);
-  assert.match(text, /\nPrisjakt: lowest 2 846 kr at 13 shops, 844 kr below the cheapest shop above$/);
+  assert.match(text, /\nPrisjakt: lowest 2 846 kr at 13 shops, 844 kr below the lowest advertised price above$/);
   raw.prisjakt = { status: 'timeout', ms: 25000 };
   assert.match(formatCompare(EAN, raw, 'tldr', true), /\nPrisjakt: timed out$/);
 });
@@ -455,8 +456,54 @@ test('formatCompare: nothing found, out-of-stock cheapest, ties', () => {
   const raw = compareRaw();
   raw.sites.komplett.detail.ld.offers[0].avail = 'http://schema.org/OutOfStock';
   const t = formatCompare(EAN, raw, 'tldr', false);
-  assert.match(t, /Cheapest: elkjop 3 790 kr/, 'out-of-stock shop is not the cheapest pick');
+  assert.match(t, /Lowest advertised: komplett 3 690 kr\nCheapest online: elkjop 3 790 kr/);
   assert.match(t, /komplett\s+3 690 kr .* out of stock/);
+});
+
+test('product_compare keeps store-only and unknown offers separate from confirmed online stock', async () => {
+  const raw = compareRaw();
+  raw.sites.elkjop.detail.dyn.online = null; // Only the store threshold is known.
+  raw.sites.komplett.detail.ld.offers[0].avail = '';
+  raw.sites.power = { status: 'ok', detail: { api: { price: 3500, stock: 0, storesStock: 5 } } };
+  raw.prisjakt = { status: 'ok', detail: { low: 3400 } };
+  const tools = createRetailTools(fakeUpstream(raw).fn, () => {});
+  for (const mode of ['tldr', 'normal']) {
+    const r = await tools.handle('product_compare', { ean: EAN, mode, prisjakt: true }, {});
+    const text = r.result.content[0].text;
+    assert.match(text, /Lowest advertised: power 3 500 kr\nCheapest online: none confirmed/);
+    assert.match(text, /elkjop .*online stock unknown .*118 stores/);
+    assert.match(text, /komplett .*online stock unknown/);
+    assert.match(text, /power .*out of stock online .*5 in stores/);
+    assert.match(text, /100 kr below the lowest advertised price above/);
+  }
+});
+
+test('formatCompare shows store stock without a count and respects store-only offers', () => {
+  const raw = compareRaw();
+  raw.sites.elkjop.detail.dyn.stores = null;
+  raw.sites.komplett.detail.ld.offers[0].avail = 'https://schema.org/InStoreOnly';
+  raw.sites.komplett.detail.md = { stock: 'På lager' };
+  for (const mode of ['tldr', 'normal']) {
+    const text = formatCompare(EAN, raw, mode, false);
+    assert.match(text, /Lowest advertised: komplett 3 690 kr\nCheapest online: elkjop 3 790 kr/);
+    assert.match(text, /elkjop .*in stock online .*\bin stores\)/);
+    assert.match(text, /komplett .*unavailable online .*\(in stores only\)/);
+  }
+});
+
+test('formatCompare lists ties in shop order, excluding stores that cannot sell online', () => {
+  const raw = compareRaw();
+  raw.sites.komplett.detail.ld.offers[0].price = '3790';
+  raw.sites.power = { status: 'ok', detail: { api: { price: 3790, stock: 2, canAdd: false } } };
+  raw.prisjakt = { status: 'ok', detail: { low: 3750 } };
+  const text = formatCompare(EAN, raw, 'tldr', true);
+  assert.match(text, /Lowest advertised: elkjop, komplett, power 3 790 kr\nCheapest online: elkjop, komplett 3 790 kr\n/);
+  raw.sites.elkjop.detail.dyn.buyable = false;
+  raw.sites.elkjop.detail.dyn.price.current = [3600];
+  const limited = formatCompare(EAN, raw, 'normal', true);
+  assert.match(limited, /Lowest advertised: elkjop 3 600 kr\nCheapest online: komplett 3 790 kr/);
+  assert.match(limited, /elkjop .*unavailable online/);
+  assert.doesNotMatch(limited, /below/);
 });
 
 test('formatLookup: product, candidates, statuses', () => {
@@ -629,15 +676,15 @@ test('formatCompare: discounted site keeps columns aligned in tldr and normal; c
     assert.match(lines[0], /^elkjop\s+3 690 kr \(was 4 990 kr, -26%\)\s+WH1000XM5B/);
     assert.match(lines[1], /^komplett\s+999 kr\s+WH1000XM5B/);
     assert.ok(!/ was 4 990 kr$/m.test(text), 'no separate trailing was part');
-    assert.match(text, /\nCheapest: komplett 999 kr\n/);
+    assert.match(text, /\nCheapest online: komplett 999 kr\n/);
   }
   const tie = compareRaw();
   tie.sites.elkjop.detail.dyn = trimElkDyn(fj('elkjop.dyn.discount.json'));
-  assert.match(formatCompare(EAN, tie, 'tldr', false), /\nCheapest: elkjop 3 690 kr \(was 4 990 kr, -26%\), komplett 3 690 kr\n/);
+  assert.match(formatCompare(EAN, tie, 'tldr', false), /\nCheapest online: elkjop 3 690 kr \(was 4 990 kr, -26%\), komplett 3 690 kr\n/);
   const solo = compareRaw();
   solo.sites.komplett.detail.ld.offers[0].price = '4000';
   solo.sites.elkjop.detail.dyn = trimElkDyn(fj('elkjop.dyn.discount.json'));
-  assert.match(formatCompare(EAN, solo, 'tldr', false), /\nCheapest: elkjop 3 690 kr \(was 4 990 kr, -26%\)\n/);
+  assert.match(formatCompare(EAN, solo, 'tldr', false), /\nCheapest online: elkjop 3 690 kr \(was 4 990 kr, -26%\)\n/);
 });
 
 // ---- candidate lists: price fill and drop ----
