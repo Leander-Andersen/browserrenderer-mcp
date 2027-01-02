@@ -79,6 +79,12 @@ test('outline: counts, headings, hint, page section, cap', () => {
   assert.equal((o2.match(/^h2 /gm) || []).length <= 25, true);
 });
 
+test('a numbered snapshot heading ("### Snapshot r1", Playwright 1.67) is not repeated in the outline', () => {
+  const plain = shapeOutline(snap());
+  assert.equal(shapeOutline(snap().replace('### Snapshot\n', '### Snapshot r12\n')), plain);
+  assert.equal((plain.match(/^### Snapshot/gm) || []).length, 1);
+});
+
 test('shapers return null without yaml fence', () => {
   assert.equal(shapeOutline('### Result\nError'), null);
   assert.equal(shapeFull('x', 10), null);
@@ -302,6 +308,8 @@ test('stripSnapshotLink: removes link-only section, keeps the rest', () => {
   assert.equal(stripSnapshotLink(`### Ran code\nx\n### Page\n- Page URL: u\n${link}`), '### Ran code\nx\n### Page\n- Page URL: u');
   assert.equal(stripSnapshotLink(`### Page\n- u\n${link}\n### Events\n- one`), '### Page\n- u\n### Events\n- one');
   assert.equal(stripSnapshotLink(link), '');
+  const numbered = '### Snapshot r3\n- [Snapshot](output/b3780c/page-2027.yml)';
+  assert.equal(stripSnapshotLink(`### Page\n- u\n${numbered}\n### Events\n- one`), '### Page\n- u\n### Events\n- one');
   const inline = '### Page\n- u\n### Snapshot\n```yaml\n- a [ref=e1]\n```';
   assert.equal(stripSnapshotLink(inline), inline);
   const other = '### Snapshot\n- [Snapshot](out/a.yml)\n- extra line';

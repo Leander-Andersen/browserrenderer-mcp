@@ -222,7 +222,7 @@
   // The open product (compare view) goes; the list behind it is not touched.
   function clearProduct() {
     if (S.pctl) S.pctl.abort();
-    S.pctl = null; S.pused = null; S.rows = new Map(); S.pjRow = null; S.done = false; S.digits = '';
+    S.pctl = null; S.pused = null; S.pids = null; S.rows = new Map(); S.pjRow = null; S.done = false; S.digits = '';
     if (info.embedded() || info.lookup()) info.close();
     $('details').hidden = false;
     $('results').hidden = true; $('rows').replaceChildren(); $('prod-foot').textContent = ''; $('prod-recheck').hidden = true; S.pcheck = null;
@@ -429,7 +429,7 @@
     applyRowSort();
     $('best-shop').textContent = pj !== null
       ? `Prisjakt (another shop)${best.length ? ` · ours: ${money(best[0].result.product.price)} at ${ours}` : ''}`
-      : best.length ? ours : (S.done ? 'None in stock' : '');
+      : best.length ? ours : (S.done ? 'Not in stock online' : '');
   }
   // Prisjakt's lowest price when it beats every shop we check (a tie goes to our shop, where stock is known); else null.
   function pjCheaper(best) {
@@ -536,6 +536,12 @@
   async function compare(digits, ctl) {
     setBackLabel();
     S.digits = digits;
+    // The list this row came from had the product at these shops. One that does not know the code, or answers it with another
+    // article than the list showed (Power sells some cartridges twice, at two prices), is asked for its own article.
+    const { ids = {}, listed = {} } = S.pids || {};
+    const other = (p, l) => !!p && !!l && String(p.id) !== l.id && p.price !== l.price;
+    const askAgain = (o) => (o.status === 'not_found' ? !!ids[o.site] : o.status === 'ok' && other(o.product, listed[o.site]));
+    const again = [];
     const ul = shopRows();
     $('cands').hidden = true; $('results').hidden = false; $('recent').hidden = true;
     $('prod-foot').textContent = '';
@@ -557,6 +563,7 @@
       let o;
       try { o = JSON.parse(line); } catch { return; }
       if (o.site && S.rows.has(o.site)) {
+        if (askAgain(o)) { again.push(o); return; }
         const r = S.rows.get(o.site);
         r.result = o;
         fillRow(r.li, o.site, o);
@@ -565,7 +572,7 @@
         S.pjRow.result = o.prisjakt;
         fillPrisjakt(S.pjRow.li, o.prisjakt);
         renderHeader();
-      } else if (o.done) closeRows(false);
+      }
     };
     for (;;) {
       const { value, done } = await reader.read();
@@ -575,7 +582,13 @@
       while ((i = buf.indexOf('\n')) >= 0) { handle(buf.slice(0, i)); buf = buf.slice(i + 1); }
     }
     if (buf.trim()) handle(buf);
-    if (!S.done) closeRows(false);
+    for (const o of again) {
+      const r = await lookup({ site: o.site, id: ids[o.site] }, ctl.signal).catch((e) => { if (ctl.signal.aborted) throw e; return {}; });
+      const row = S.rows.get(o.site);
+      row.result = r.product && (!o.product || typeof r.product.price === 'number') ? { site: o.site, status: 'ok', product: r.product } : o;
+      fillRow(row.li, o.site, row.result);
+    }
+    closeRows(false);
     const best = [...S.rows.values()].some((r) => r.result && r.result.status === 'ok');
     if (!best) {
       if (S.under) S.under.noShop = true; else showNoShop(digits);
@@ -1682,7 +1695,9 @@
     if (!$('groc').hidden) holdGroceries(Math.max(0, S.cur));
     cancelChecks(); // an open product has the request slots; the list's checks go on when it is back
     clearProduct();
-    S.pused = S.used && S.used.spec === spec ? S.used.by : null;
+    const own = S.used && S.used.spec === spec ? S.used : null;
+    S.pused = own ? own.by : null;
+    S.pids = own ? own : null;
     const grocery = !!S.lq && S.lq.in === 'food' && detect(S.lq.q).kind === 'text';
     if ((asCode || grocery) && S.infoOk && /^\d{8,14}$/.test(spec) && isCode(spec)) { note(''); return showLookup(spec); }
     $('cands').hidden = true; $('recent').hidden = true;
@@ -1714,7 +1729,7 @@
     if (g.outletOnly && g.refs.elkjop && code && isCode(code)) spec = `elkjop:${g.refs.elkjop}:${code}`;
     const by = new Map(); // each shop's cheapest outlet copy (g.copies is cheapest first)
     for (const c of g.copies) if (!by.has(c.shop)) by.set(c.shop, { price: c.price, url: c.url });
-    S.used = { spec, by };
+    S.used = { spec, by, ids: g.outletOnly ? {} : g.refs, listed: g.outletOnly ? {} : Object.fromEntries(g.shops.map((s) => [s.site, s])) };
     holdList(id);
     navPush(S.lq, spec);
     await showProduct(spec);
