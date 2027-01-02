@@ -328,6 +328,27 @@ test('a row with only outlet copies opens the new product by the shop\'s own num
   });
 });
 
+test('a shop that had the product in the list but does not know its code is asked for its own article number', { skip }, async () => {
+  const mock = outletMock();
+  const inner = mock.call;
+  const asked = [];
+  mock.call = async (slot, name, args) => {
+    const P = JSON.parse(/const P = (\{.*\});\n/.exec(args.code)[1]);
+    if (P.kind === 'query' || P.outletOnly || P.outletOf) return inner(slot, name, args);
+    const site = P.sites[0];
+    asked.push([site, P.kind, P.value]);
+    const o = site === 'elkjop' && P.kind === 'id' ? { status: 'ok', ms: 1, detail: { id: P.value, url: `https://www.elkjop.no/product/tv/${P.value}`, dyn: { title: 'TV', mpn: MODEL, gtin: EAN, price: { current: [27990, null] } } } } : { status: 'not_found', ms: 1 };
+    return { content: [{ type: 'text', text: `### Result\n${JSON.stringify({ v: 1, ms: 1, sites: { [site]: o } })}\n### Ran Playwright code\n` }] };
+  };
+  await withPage(mock, async (page) => {
+    await search(page, 'samsung tv');
+    await page.evaluate(() => [...document.querySelectorAll('#cands-list > li')].find((li) => /Elkjøp/.test(li.textContent)).click());
+    await page.waitForFunction(() => { const li = document.querySelectorAll('#rows > li'); return li.length === 4 && ![...li].some((x) => x.getAttribute('aria-busy')) && !document.querySelector('#results').hidden; });
+    assert.match(await page.$eval('#rows > li[data-site="elkjop"]', (li) => li.textContent.replace(/\s+/g, ' ')), /27 990 kr/);
+    assert.ok(asked.some(([s, k]) => s === 'elkjop' && k === 'ean') && asked.some(([s, k]) => s === 'elkjop' && k === 'id'), JSON.stringify(asked));
+  });
+});
+
 test('the outlet panel is readable at phone width: no sideways scroll, every value labelled', { skip }, async () => {
   await withPage(outletMock(), async (page) => {
     await search(page, 'samsung tv');

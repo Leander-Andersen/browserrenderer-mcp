@@ -6,7 +6,7 @@
 // Only what the shops serve to any anonymous visitor is read: no logins, no cookies, no tricks.
 import { randomBytes } from 'node:crypto';
 import { errorResult, textResult, resultText, parseEvalResult, BUSY_TEXT } from './shape.mjs';
-import { buildRetailCode, cleanText, parseMoney, gtin14, brandKey, brandCanon, brandMatch, brandFacets } from './retail-page.mjs';
+import { buildRetailCode, cleanText, parseMoney, gtin14, brandKey, brandCanon, brandMatch, brandFacets, modelBase } from './retail-page.mjs';
 import { validateCategories, categorySpecs } from './categories.mjs';
 import { siteEvent, sanitizeErr } from './events.mjs';
 
@@ -208,10 +208,14 @@ const catsFor = (id, sites) => {
   for (const s of sites) cats[s] = categorySpecs(id, s);
   return cats;
 };
+// Elkjøp's search also returns products it has no price for (sorted by price they can fill most of the first page), and candidates
+// without a price are left out: read more than asked for.
+const readLimit = (v) => (v.kind === 'query' && v.site === 'elkjop' ? (v.sort ? 48 : Math.min(48, (v.limit || 5) + 10)) : v.limit);
 export function lookupParams(v, opts) {
   const g = v.kind === 'ean' ? checkGtin(v.value) : null;
+  const limit = readLimit(v);
   return {
-    sites: [v.site], kind: v.kind, value: g ? g.search : v.value, ...(g ? { g14: g.g14, alt: altSearches(g) } : {}), need: NEED[v.mode], ...(v.limit ? { limit: v.limit } : {}), prisjakt: false, perSiteMs: PER_SITE_MS, totalMs: TOTAL_MS,
+    sites: [v.site], kind: v.kind, value: g ? g.search : v.value, ...(g ? { g14: g.g14, alt: altSearches(g) } : {}), need: NEED[v.mode], ...(limit ? { limit } : {}), prisjakt: false, perSiteMs: PER_SITE_MS, totalMs: TOTAL_MS,
     ...(directOn(v, opts, [v.site]) ? { elkDirect: true } : {}), ...(v.categories ? { cats: catsFor(v.categories, [v.site]) } : {}), ...(v.sort ? { sort: v.sort } : {}),
   };
 }
@@ -612,7 +616,7 @@ export function formatProduct(p, mode) {
   if (mode !== 'tldr') {
     out.push(`Brand: ${p.brand || '?'}  Article no: ${p.id || '?'}`);
     if (p.campaign) out.push(`Note: ${p.campaign}`);
-    out.push(`Availability: ${stockWord(p.inStock)}${p.stock ? ` (${p.stock})` : ''}`);
+    out.push(`Availability: ${stockWord(p.inStock)}${/^online /.test(p.stock || '') && p.inStock !== null ? ' online' : ''}${p.stock ? ` (${p.stock})` : ''}`);
   }
   out.push(p.url || '');
   if (mode === 'full') {
@@ -633,21 +637,31 @@ const statusText = (s) => (s.status === 'blocked' && s.paused ? `blocked by the 
 const pauseFields = (s) => (s && s.status === 'blocked' && s.paused && s.retry_in_s ? { paused_until: String(s.paused_until || ''), retry_in_s: s.retry_in_s } : {});
 
 // Lookup of one site -> result text.
-export function formatLookup(site, raw, mode, limit = 5) {
+// A shop's search answers an unknown model code with its nearest product. True when `asked` is one model code (letters and
+// digits, no spaces) that the product does not carry, with or without a region suffix.
+export function otherModel(asked, p) {
+  const flat = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const q = String(asked || '').trim();
+  if (/\s/.test(q) || flat(q).length < 5 || !/[A-Za-z]/.test(q) || !/\d/.test(q)) return false;
+  const has = flat(`${p.name} ${p.mpn} ${p.id} ${p.ean}`);
+  return ![q, modelBase(q)].some((m) => m && has.includes(flat(m)));
+}
+export function formatLookup(site, raw, mode, limit = 5, asked = '') {
   const s = raw && raw.sites ? raw.sites[site] : null;
   if (!s) return { text: `${site}: no result`, isError: true };
   if (s.status !== 'ok') return { text: `${site}: ${statusText(s)}${s.err ? ` (${T(s.err, 120)})` : ''}`, isError: s.status === 'error' };
   if (s.detail) {
     const p = normalizeDetail(site, s.detail);
     if (!p) return { text: `${site}: unexpected page data`, isError: true };
-    return { text: formatProduct(p, mode), isError: false };
+    const note = otherModel(asked, p) ? `No exact match for "${T(asked, 60)}" on ${site}. The shop's search only gave this other product:\n` : '';
+    return { text: note + formatProduct(p, mode), isError: false };
   }
   const all = (Array.isArray(s.items) ? s.items : []).map((i) => normalizeItem(site, i)).filter(Boolean);
   if (!all.length) return { text: `${site}: not found`, isError: false };
   // Candidates without a price are left out.
   const items = all.filter((i) => typeof i.price === 'number').slice(0, limit);
   if (!items.length) return { text: `${site}: no priced matches`, isError: false };
-  const lines = items.map((i) => `${i.id}  ${i.name}  ${priceText(i)}  ${i.url}`);
+  const lines = items.map((i) => `${i.id}  ${i.name}  ${priceText(i)}${i.used ? ' [outlet copy]' : ''}  ${i.url}`);
   return { text: `${items.length} candidates on ${site} (article no, name, price, url); look up one with id:\n${lines.join('\n')}`, isError: false };
 }
 
@@ -1016,7 +1030,7 @@ export function createRetailTools(callUpstream, log = () => {}, opts = {}) {
     }
     const r = await run(lookupParams(v.value, opts), extra, { endpoint: 'mcp-lookup', rid: rid(), arg: v.value.value, cat: v.value.categories ? v.value.categories.join(',') : '' });
     if (r.error) return { result: errorResult(r.error), rawTextChars: r.rawTextChars };
-    const f = formatLookup(v.value.site, r.raw, v.value.mode, v.value.limit);
+    const f = formatLookup(v.value.site, r.raw, v.value.mode, v.value.limit, v.value.kind === 'query' ? v.value.value : '');
     return { result: f.isError ? errorResult(f.text) : textResult(f.text), rawTextChars: r.rawTextChars, capped: true };
   }
 

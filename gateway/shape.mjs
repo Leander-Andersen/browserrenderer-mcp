@@ -68,9 +68,9 @@ export function splitSnapshot(text) {
   return { head: text.slice(0, open.index), yaml, after: after.replace(/^\n+/, '') };
 }
 
-// The part of `head` before the "### Snapshot" heading (the "### Page" section etc).
+// The part of `head` before the "### Snapshot" heading (the "### Page" section etc). Playwright may number it: "### Snapshot r1".
 function pageSection(head) {
-  const i = head.search(/^### Snapshot\s*$/m);
+  const i = head.search(/^### Snapshot(?: r\d+)?\s*$/m);
   return (i >= 0 ? head.slice(0, i) : head).trim();
 }
 
@@ -433,7 +433,7 @@ export function compactFind(yaml, { text, regex, maxChars }) {
 
 // ---- action results: drop the server-side snapshot file link ----
 
-const SNAP_LINK_RE = /(^|\n)### Snapshot\n- \[[^\]\n]*\]\([^)\n]*\.yml\)[ \t]*(?:\n+(?=### )|\n*$)/;
+const SNAP_LINK_RE = /(^|\n)### Snapshot(?: r\d+)?\n- \[[^\]\n]*\]\([^)\n]*\.yml\)[ \t]*(?:\n+(?=### )|\n*$)/;
 
 // Remove a "### Snapshot" section whose body is only a link to a .yml file (unreachable for remote clients).
 export function stripSnapshotLink(text) {

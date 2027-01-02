@@ -79,15 +79,15 @@ test('elkjop page path: a slow page (the rest of the tiles after 3.5 s, as under
 
 // A filtered page renders the unfiltered hits first and swaps them when its filtered query answers.
 const ALGO = 'https://z0fl7r8ubh-dsn.algolia.net/1/indexes/*/queries';
-const FILTERED = (nb, ids) => `<!doctype html><title>Søk</title><body><div id="g">${tiles(0, 48)}</div>
+const FILTERED = (nb, ids, req = { query: 'x', facetFilters: [['hierarchicalCategories.lvl1:A']] }) => `<!doctype html><title>Søk</title><body><div id="g">${tiles(0, 48)}</div>
 <script>setTimeout(function () {
-  fetch(${JSON.stringify(ALGO)}, { method: 'POST', body: JSON.stringify({ requests: [{ query: 'x', facetFilters: [['hierarchicalCategories.lvl1:A']] }] }) })
+  fetch(${JSON.stringify(ALGO)}, { method: 'POST', body: JSON.stringify({ requests: [${JSON.stringify(req)}] }) })
     .then(function (r) { return r.json(); }).then(function () {
       setTimeout(function () { document.getElementById('g').innerHTML = ${JSON.stringify(ids.map((id) => `<a href="/product/x/y/${id}">P ${id}</a>`).join(''))}; }, 500);
     });
 }, 200);</script></body>`;
 
-async function filteredRun(nb, ids) {
+async function filteredRun(nb, ids, req, extra = { cats: { elkjop: [{ names: ['A'] }] } }) {
   if (!browser) browser = await chromium.launch({ executablePath: exe, headless: true, args: ['--no-sandbox'] });
   const ctx = await browser.newContext();
   const handler = async (route) => {
@@ -95,7 +95,7 @@ async function filteredRun(nb, ids) {
     if (u.hostname.endsWith('algolia.net')) {
       return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ results: [{ nbHits: nb, hits: ids.map((id) => ({ articleNumber: String(id) })) }] }) });
     }
-    if (u.pathname === '/search') return route.fulfill({ status: 200, contentType: 'text/html', body: FILTERED(nb, ids) });
+    if (u.pathname === '/search') return route.fulfill({ status: 200, contentType: 'text/html', body: FILTERED(nb, ids, req) });
     if (u.pathname.startsWith('/api/trpc/')) {
       const input = JSON.parse(u.searchParams.get('input'));
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(Object.values(input).map((v) => ({ result: { data: { sku: v.sku, content: { title: `P ${v.sku}` }, price: { current: [100, 80] } } } }))) });
@@ -110,7 +110,7 @@ async function filteredRun(nb, ids) {
       return new Proxy(page, { get: (t, k) => (k === 'route' ? async () => {} : (typeof t[k] === 'function' ? t[k].bind(t) : t[k])) });
     },
   };
-  const out = await retailMain({ context: () => wrapped }, { sites: ['elkjop'], kind: 'query', value: 'philips', list: true, offset: 0, limit: 10, need: 'basic', prisjakt: false, perSiteMs: 20000, totalMs: 25000, cats: { elkjop: [{ names: ['A'] }] } });
+  const out = await retailMain({ context: () => wrapped }, { sites: ['elkjop'], kind: 'query', value: 'philips', list: true, offset: 0, limit: 10, need: 'basic', prisjakt: false, perSiteMs: 20000, totalMs: 25000, ...extra });
   await ctx.close();
   return out.sites.elkjop;
 }
@@ -124,4 +124,10 @@ test('elkjop filtered page path: waits for the filtered answer instead of taking
 test('elkjop filtered page path: a filter nothing matches is not found, whatever the page showed first', { skip }, async () => {
   const s = await filteredRun(0, []);
   assert.equal(s.status, 'not_found');
+});
+
+test('elkjop sorted page path: waits for the sorted answer instead of taking the tiles in the shop\'s own order', { skip }, async () => {
+  const s = await filteredRun(4, [200009, 200003, 200007, 200001], { indexName: 'commerce_b2c_OCNOELK_price-asc', query: 'x' }, { sort: 'price_asc' });
+  assert.equal(s.status, 'ok');
+  assert.deepEqual(s.items.map((i) => i.id), ['200009', '200003', '200007', '200001']);
 });

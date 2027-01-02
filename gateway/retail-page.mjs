@@ -985,8 +985,10 @@ export async function retailMain(page, P) {
         // A filtered page first renders the UNFILTERED hits and replaces them when its filtered query answers: wait for
         // that answer (it also tells at once when nothing matches) and for its first hit to be on the page.
         let answered = null;
-        if (spec && typeof tab.waitForResponse === 'function') {
-          answered = tab.waitForResponse((r) => /algolia\.net\/1\/indexes/.test(r.url()) && r.request().method() === 'POST' && /facetFilters/.test(r.request().postData() || ''), { timeout: 12000 }).catch(() => null);
+        // The same for a sorted page: it first shows the hits in the shop's own order.
+        if ((spec || q.sort) && typeof tab.waitForResponse === 'function') {
+          const mine = (body) => (!spec || /facetFilters/.test(body)) && (!q.sort || body.includes(elkSortIndex(q.sort)));
+          answered = tab.waitForResponse((r) => /algolia\.net\/1\/indexes/.test(r.url()) && r.request().method() === 'POST' && mine(r.request().postData() || ''), { timeout: spec ? 12000 : 8000 }).catch(() => null);
         }
         await open(tab, base + (n > 1 ? '/search/page-' + n : '/search') + '?q=' + ENC(q.value) + (spec ? elkCatQuery(spec.names) : '') + elkSortParam(q.sort));
         // A query the shop sends to its own category page ("tv"): the filtered answer never comes. With a category filter that
@@ -1665,9 +1667,10 @@ export async function retailMain(page, P) {
         bkeys: Array.isArray(P.brands) ? P.brands.map((b) => brandKey(b)).filter(Boolean).slice(0, 10) : [],
       });
       // A code the shop's search did not find is tried in its other spellings (a 12-digit UPC, an EAN-8) before "not found".
+      // Elkjøp too: it lists some UPCs as 12 digits and others with a leading 0, and its search only knows the spelling listed.
       const work = (async () => {
         let r = await SITES[site](tab, query(P.value));
-        if (P.kind === 'ean' && site !== 'prisjakt' && site !== 'elkjop' && Array.isArray(P.alt)) {
+        if (P.kind === 'ean' && site !== 'prisjakt' && Array.isArray(P.alt)) {
           for (const v of P.alt.slice(0, 2)) {
             if (!r || r.status !== 'not_found') break;
             r = await SITES[site](tab, query(v));

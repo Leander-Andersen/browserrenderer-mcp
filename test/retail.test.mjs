@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import {
   RETAIL_DEFS, RETAIL_NAMES, validateLookup, validateCompare, lookupParams, compareParams, parseMoney, formatPrice,
-  normalizeDetail, normalizeItem, formatProduct, checkGtin, priceText, formatLookup, formatCompare, createRetailTools, stockTextIn, idFromUrl,
+  normalizeDetail, normalizeItem, formatProduct, checkGtin, priceText, formatLookup, formatCompare, createRetailTools, stockTextIn, idFromUrl, otherModel,
 } from '../gateway/retail.mjs';
 import {
   buildRetailCode, cleanText, gtin14, trimLd, ldFromHtml, trimElkDyn, trimPower, parseKomplettMd, parsePrisjakt, retailMain,
@@ -391,7 +391,7 @@ test('formatProduct tldr / normal / full', () => {
   assert.ok(!/Before/.test(normal));
   assert.match(normal, /^Price: 3 790 kr \(was 4 990 kr, -24%\)$/m);
   assert.match(normal, /Note: Tilbud til 30\.11/);
-  assert.match(normal, /Availability: in stock \(online 100\+, 118 stores\)/);
+  assert.match(normal, /Availability: in stock online \(online 100\+, 118 stores\)/);
   assert.ok(!/Specs|Description/.test(normal));
   const full = formatProduct(p, 'full');
   assert.match(full, /Specs \(1\):\nVekt: 247 g/);
@@ -615,6 +615,52 @@ test('code parameters carry the shop search form and the 14-digit form of the co
   assert.equal(lookupParams(validateLookup({ site: 'power', query: 'x' }).value).g14, undefined);
   assert.equal(gtin14('3600029'), '', 'too short');
   assert.equal(gtin14('0036000291452'), '00036000291452');
+});
+
+test('elkjop: a UPC its search does not know with a leading 0 is asked for as 12 digits (live: 889894860743, HP 304)', async () => {
+  const P = compareParams(validateCompare({ ean: '0889894860743', sites: ['elkjop'] }).value);
+  const asked = [];
+  const tab = {
+    route: async () => {}, close: async () => {}, title: async () => '0 resultater',
+    goto: async (u) => { const q = new URL(u).searchParams.get('q'); if (q) asked.push(q); return null; },
+    waitForSelector: async () => {}, waitForFunction: async () => ({ jsonValue: async () => (asked.at(-1) === '889894860743' ? 'found' : 'empty') }),
+    url: () => 'https://www.elkjop.no/search?q=x',
+    $$eval: async () => [{ id: 'HP304BL', href: '/product/x/HP304BL' }],
+    evaluate: async (fn, a) => {
+      if (!Array.isArray(a) || !/trpc/.test(String(a[0]))) return null;
+      const input = JSON.parse(new URL(a[0], 'https://www.elkjop.no').searchParams.get('input'));
+      return Object.values(input).map((v) => ({ result: { data: { sku: v.sku, content: { title: 'HP 304' }, classifications: { gtin: '889894860743' }, price: { current: [257, 205] } } } }));
+    },
+  };
+  const out = await retailMain({ context: () => ({ request: {}, newPage: async () => tab }) }, { ...P, perSiteMs: 4000, totalMs: 6000 });
+  assert.deepEqual(asked, ['0889894860743', '889894860743']);
+  assert.equal(out.sites.elkjop.detail && out.sites.elkjop.detail.id, 'HP304BL', JSON.stringify(out.sites.elkjop));
+});
+
+test('lookup by query: Elkjøp is read further than asked (products without a price are left out), the others are not', () => {
+  const lim = (a) => lookupParams(validateLookup(a).value).limit;
+  assert.equal(lim({ site: 'elkjop', query: 'kaffetrakter', limit: 10, sort: 'price_asc' }), 48);
+  assert.equal(lim({ site: 'elkjop', query: 'kaffetrakter', limit: 10 }), 20);
+  assert.equal(lim({ site: 'power', query: 'kaffetrakter', limit: 10, sort: 'price_asc' }), 10);
+  const items = Array.from({ length: 30 }, (_, i) => ({ id: String(1000 + i), url: 'https://www.elkjop.no/product/x/1', dyn: trimElkDyn({ sku: String(1000 + i), content: { title: 'K' }, price: i % 2 ? { current: [100 + i, 80] } : {} }) }));
+  assert.match(formatLookup('elkjop', { sites: { elkjop: { status: 'ok', items } } }, 'normal', 10).text, /^10 candidates/);
+});
+
+test('candidates: an outlet copy says so', () => {
+  const ob = { t: 'Canon CLI-581XL', br: 'Canon', mp: '2052C004', ean: '', pa: 200, ap: 322, alt: 'CLI581XLBKB01', gt: 'Som ny', sw: [] };
+  const items = [{ id: '1138679', url: 'https://www.elkjop.no/product/outlet/x/1138679', ob }, { id: 'CLI581XLBK', url: 'https://www.elkjop.no/product/x/CLI581XLBK', dyn: trimElkDyn({ sku: 'CLI581XLBK', content: { title: 'Canon CLI-581XL' }, price: { current: [322, 250] } }) }];
+  const t = formatLookup('elkjop', { sites: { elkjop: { status: 'ok', items } } }, 'normal').text.split('\n');
+  assert.match(t[1], /200 kr .*\[outlet copy\]/);
+  assert.doesNotMatch(t[2], /outlet/);
+});
+
+test('a model code the shop answers with another product is not passed off as a match', () => {
+  const p = { name: 'LG 48" OLED48B68LA', mpn: 'OLED48B68LA.AEU', id: '3400001', ean: '8806096000000' };
+  assert.equal(otherModel('OLED48B6ELC', p), true);
+  for (const ok of ['OLED48B68LA', 'oled48b68la.aeu', 'OLED48B68LA.AEN', 'LG OLED48B6ELC', 'nespresso', '3400001', 'B68']) assert.equal(otherModel(ok, p), false, ok);
+  const raw = { sites: { proshop: { status: 'ok', detail: { id: p.id, url: 'https://www.proshop.no/x/3400001', ld: { name: p.name, mpn: p.mpn, sku: p.id, gtin: p.ean, offers: [] }, dom: {} } } } };
+  assert.match(formatLookup('proshop', raw, 'normal', 5, 'OLED48B6ELC').text, /^No exact match for "OLED48B6ELC" on proshop\./);
+  assert.match(formatLookup('proshop', raw, 'normal', 5, 'OLED48B68LA').text, /^LG 48/);
 });
 
 test('an EAN given as UPC-A matches a shop that stores it as 13 digits with a leading 0', async () => {
