@@ -3,11 +3,9 @@
 [Roadmap](ROADMAP.md) · [Install and upgrade](INSTALL.md)
 
 A Debian package that runs Microsoft's stock [`@playwright/mcp`](https://github.com/microsoft/playwright-mcp)
-(pinned, currently 0.0.83) as a hardened systemd service, fronted by a small custom
-**gateway** MCP server. The gateway is the public endpoint: it proxies every browser
-tool of the stock server unchanged (results passed through verbatim, including
-images) and adds its own tools for a deal watchlist and email alerts, so one
-claude.ai connector can browse, manage the watchlist and send alerts. Intended for
+(pinned in `package.json`) as a hardened systemd service, fronted by a small custom
+**gateway** MCP server. The gateway is the public endpoint. It proxies the stock browser
+tools and adds session diagnostics, a deal watchlist and email alerts. Intended for
 Debian 13 (trixie), fronted by a tunnel or reverse proxy. The MCP endpoint is
 `http://<BRMCP_BIND>:<BRMCP_PORT>/mcp` (streamable HTTP only, no `/sse`).
 
@@ -34,6 +32,26 @@ Debian 13 (trixie), fronted by a tunnel or reverse proxy. The MCP endpoint is
   qualifies. Clients such as claude.ai never close their sessions, so the cap would otherwise fill
   up. If the backend is down, `tools/list` still returns the
   gateway tools and browser calls return a clear error.
+
+## Checking browser continuity
+
+If a successful navigation is followed by `about:blank`, check whether the client reuses
+the same MCP session. Opening a new session for each call gives each call its own browser.
+Keep the client's transport open and reuse the session for navigation and follow-up reads.
+
+Call `browser_session_info {}` before and after a browser action. The check opens no page.
+Clients that receive tool metadata can compare `_meta["browserrenderer/session"]` on
+browser results directly, even if the client starts a new session for every call.
+
+- A changed `sessionLabel` means a new MCP session. This random label cannot resume a session.
+- Within one session, `generation` increases on each detected reset. `lastReset` records
+  `browser_close` or `backend_disconnected` and starts as `null`.
+- `context` starts as `fresh`, becomes `used` after a successful browser call and shows
+  `reset` after a detected reset until the next successful browser call. The gateway
+  cannot detect every page change or a browser closed inside custom code.
+
+An expired, closed or unknown session returns HTTP 404. Initialize a new session and
+navigate again. A reset within a live session only requires navigating again.
 
 ## Gateway tools
 

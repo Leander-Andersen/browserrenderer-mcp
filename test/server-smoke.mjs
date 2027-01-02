@@ -83,11 +83,47 @@ try {
     assert.ok(!page.isError, JSON.stringify(page.content));
     assert.match(page.content[0].text, /Look up/i);
 
+    assert.ok(tools.some(t => t.name === 'browser_session_info'));
+    const diagnostics = async c => {
+      const reply = await c.callTool({ name: 'browser_session_info', arguments: {} });
+      assert.ok(!reply.isError);
+      assert.deepEqual(JSON.parse(reply.content[0].text), reply.structuredContent);
+      return reply.structuredContent;
+    };
+    const used = await diagnostics(client);
+    assert.equal(used.context, 'used');
+    assert.equal(used.generation, 0);
+    assert.deepEqual(nav._meta['browserrenderer/session'], used);
+    assert.deepEqual(page._meta['browserrenderer/session'], used);
+    assert.ok(!JSON.stringify(used).includes(transport.sessionId));
+
+    const other = new Client({ name: 'server-smoke-second', version: '1.0.0' });
+    const second = new StreamableHTTPClientTransport(endpoint);
+    try {
+      await other.connect(second);
+      await other.listTools();
+      const fresh = await diagnostics(other);
+      assert.equal(fresh.context, 'fresh');
+      assert.notEqual(fresh.sessionLabel, used.sessionLabel);
+      const blank = await other.callTool({ name: 'browser_evaluate', arguments: { function: '() => location.href' } });
+      assert.ok(!blank.isError);
+      assert.match(blank.content[0].text, /about:blank/);
+      assert.deepEqual(await diagnostics(client), used);
+      await second.terminateSession();
+    } finally {
+      await other.close();
+    }
+
+    const closed = await client.callTool({ name: 'browser_more', arguments: { tool: 'browser_close', args: {} } });
+    assert.ok(!closed.isError, JSON.stringify(closed.content));
+    assert.deepEqual(await diagnostics(client), { ...used, context: 'reset', generation: 1, lastReset: 'browser_close' });
+
     const id = transport.sessionId;
     assert.ok(id);
     await transport.terminateSession();
     const stale = await fetch(endpoint, { method: 'DELETE', headers: { 'mcp-session-id': id } });
     assert.equal(stale.status, 404);
+    assert.match((await stale.json()).error.message, /expired.*Initialize a new MCP session/);
     console.log('Gateway, upstream, browser navigation, page text and session cleanup passed.');
   } finally {
     await client.close();
