@@ -19,6 +19,11 @@ mkdir -p "$STAGE/opt/browserrenderer-mcp/bin" "$STAGE/opt/browserrenderer-mcp/ga
 APP="$STAGE/opt/browserrenderer-mcp"
 cp package.json package-lock.json "$APP/"
 (cd "$APP" && npm ci --omit=dev --no-audit --no-fund --ignore-scripts)
+# Only stamp the packaged copy. Source archives may have no Git metadata.
+if [ "$(git rev-parse --show-toplevel 2>/dev/null)" = "$ROOT" ]; then
+  revision=$(git rev-parse --verify HEAD)
+  (cd "$APP" && npm pkg set gitHead="$revision")
+fi
 cp packaging/bin/brmcp-events packaging/bin/start.sh packaging/bin/install-bundled-chromium packaging/bin/identity.mjs packaging/bin/identity-lib.mjs "$APP/bin/"
 cp gateway/*.mjs gateway/categories.json "$APP/gateway/"
 cp gateway/ui/* "$APP/gateway/ui/"
