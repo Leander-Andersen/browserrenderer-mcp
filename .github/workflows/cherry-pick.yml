@@ -1,4 +1,4 @@
-name: Cherry-pick v0.1.3
+name: Cherry-pick v0.2.0
 run-name: ${{ inputs.source }} → ${{ inputs.base }} · ${{ inputs.title }}
 on:
   workflow_dispatch:
@@ -14,6 +14,10 @@ on:
       commits:
         description: Paste commit SHAs in any order, separated by spaces or commas
         required: true
+        type: string
+      paths:
+        description: Only these paths (optional, comma-separated files or folders, blank for whole commits)
+        required: false
         type: string
       title:
         description: Pull request title
@@ -35,6 +39,7 @@ jobs:
           SOURCE: ${{ inputs.source }}
           BASE: ${{ inputs.base }}
           COMMITS: ${{ inputs.commits }}
+          PICK_PATHS: ${{ inputs.paths }}
           TITLE: ${{ inputs.title }}
         shell: bash
         run: |
@@ -107,13 +112,50 @@ jobs:
             ' "$selected" - > "$ordered"
 
           count=$(wc -l < "$ordered")
-          echo "Applying $count commits from $SOURCE to $BASE."
-          git cherry-pick -x --stdin < "$ordered"
+          if [[ -z $PICK_PATHS ]]; then
+            echo "Applying $count commits from $SOURCE to $BASE."
+            if ! git cherry-pick -x --stdin < "$ordered"; then
+              git diff --name-only --diff-filter=U
+              echo "For a partial pick, rerun with Only these paths set to the files or folders you want." >&2
+              exit 1
+            fi
+            body="Cherry-picked $count commits from $SOURCE into $BASE."
+          else
+            mapfile -t paths < <(printf '%s\n' "$PICK_PATHS" | tr ',' '\n' |
+              sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+            for path in "${paths[@]}"; do
+              if [[ -z $path || $path == /* || $path == :* || /$path/ == */../* || /$path/ == */./* ]]; then
+                echo "Enter repository-relative file or folder names." >&2
+                exit 1
+              fi
+            done
+
+            # Restrict the parent-to-commit patch before merging it into the target.
+            patch="$RUNNER_TEMP/pick.patch"
+            applied=0
+            while read -r sha; do
+              git --literal-pathspecs diff-tree --root --no-commit-id --binary --no-renames \
+                -p "$sha" -- "${paths[@]}" > "$patch"
+              if [[ ! -s $patch ]]; then
+                echo "Skipping $sha because it has no selected paths."
+                continue
+              fi
+              echo "Applying selected paths from $sha."
+              git apply --3way --index "$patch"
+              if git diff --cached --quiet; then
+                echo "Selected changes from $sha are already present."
+                continue
+              fi
+              git commit -C "$sha" --trailer "Cherry-picked-from: $sha"
+              (( applied += 1 ))
+            done < "$ordered"
+            body="Applied selected paths from $applied of $count commits on $SOURCE into $BASE. Paths: $PICK_PATHS"
+          fi
           if git diff --quiet "refs/remotes/origin/$BASE" HEAD; then
             echo "The selected commits produced no changes." >&2
             exit 1
           fi
           git push origin "HEAD:refs/heads/$branch"
           url=$(gh pr create --repo "$repo" --head "$branch" --base "$BASE" --title "$TITLE" \
-            --body "Cherry-picked $count commits from $SOURCE into $BASE.")
+            --body "$body")
           echo "$url" | tee -a "$GITHUB_STEP_SUMMARY"
