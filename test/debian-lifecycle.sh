@@ -52,4 +52,6 @@ brmcp --help
 test "$(brmcp channel)" = stable
 test -r "/opt/$pkg/gateway/categories.json"
 test -x "/opt/$pkg/bin/start.sh"
+grep -Fx '# PolyForm Noncommercial License 1.0.0' "/usr/share/doc/$pkg/copyright"
+test -s "/opt/$pkg/gateway/ui/zxing.LICENSE.txt"
 brmcp uninstall

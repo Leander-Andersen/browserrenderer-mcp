@@ -41,7 +41,7 @@ case "$1" in
     stage=$(mktemp -d /opt/.brmcp-stage.XXXXXXXX)
     trap 'rm -rf "$stage"' EXIT
     mkdir -p "$stage/bin" "$stage/gateway/ui" "$ETC"
-    cp package.json package-lock.json "$stage/"
+    cp package.json package-lock.json LICENSE "$stage/"
     (cd "$stage" && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --omit=dev --no-audit --no-fund --ignore-scripts)
     install -m 0644 gateway/*.mjs gateway/categories.json "$stage/gateway/"
     install -m 0644 gateway/ui/* "$stage/gateway/ui/"
