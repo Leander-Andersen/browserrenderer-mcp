@@ -148,6 +148,30 @@ test('a rendered Elkjøp search keeps the outlet price off the new product even 
   assert.equal(byEan.sites.elkjop.detail.id, '906372');
 });
 
+test('a retry that first identifies an Elkjøp outlet still returns a used copy', async () => {
+  const hit = fx('elkjop.outlet.algolia.json').results[0].hits[0];
+  let requests = 0;
+  const tab = {
+    route: async () => {}, goto: async () => ({ status: () => 200 }), close: async () => {}, waitForFunction: async () => ({ jsonValue: async () => 'found' }),
+    $$eval: async () => [{ id: hit.articleNumber, href: hit.productUrl }],
+    evaluate: async (_, arg) => {
+      if (!Array.isArray(arg)) return null;
+      if (++requests === 1) return [null];
+      return [{ result: { data: {
+        sku: hit.articleNumber, content: { title: hit.title }, price: { current: [15867] },
+        classifications: { gtin: hit.GTIN, isOutletProduct: true }, relationships: { parentArticle: { sku: '906372' } },
+        sellability: { isBuyableOnline: false, isBuyableInStore: true },
+      } } }];
+    },
+  };
+  const list = await run(ctxOf(tab), P('elkjop'));
+  assert.equal(requests, 2);
+  const [used] = searchResult('elkjop', list).items;
+  assert.deepEqual([used.id, used.used, used.ean, used.price], ['989412', true, '8806097077336', 15867]);
+  const [copy] = used.copies;
+  assert.deepEqual([copy.newId, copy.condition, copy.online, copy.inStore], ['906372', 'Outlet', false, true]);
+});
+
 test('algoliaBody: the Outlet facet is its own inner array, so category filters stay ANDed with it', () => {
   const cat = ['TV, lyd og smarte hjem', 'TV og tilbehør', 'TV'];
   assert.deepEqual(algoliaBody('i', 'oled', 0, 48, null, true).requests[0].facetFilters, [['hierarchicalCategories.lvl1:Outlet']]);

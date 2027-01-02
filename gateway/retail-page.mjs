@@ -1094,6 +1094,18 @@ export async function retailMain(page, P) {
     const ds = needDyn.length ? await dyn(needDyn.map((f) => f.id)) : [];
     const dynOf = new Map(needDyn.map((f, i) => [f.id, ds[i]]));
     for (const f of newOnes) if (f.dyn0) dynOf.set(f.id, f.dyn0);
+    // Rendered results can include outlet units, even when only the retry identifies them.
+    // Keep those copies out of new-offer EAN comparisons and the new product's price.
+    const setProductData = (item, d) => {
+      if (!d?.outlet) { item.dyn = d; return; }
+      delete item.dyn;
+      delete item.cb;
+      delete item.sp;
+      item.ob = {
+        t: d.title, br: d.brand, mp: d.mpn, ean: d.gtin, pa: d.price.current?.[0], alt: d.outlet.parent,
+        gt: 'Outlet', onl: d.buyable, ins: d.outlet.inStore,
+      };
+    };
     let names = null;
     const items = [];
     for (const f of found) {
@@ -1101,15 +1113,9 @@ export async function retailMain(page, P) {
         if (!names) names = await storeNames();
         items.push({ id: f.id, url: new URL(f.href, base).href, ob: { ...f.ob, st: f.ob.sw.map((id) => [id, names[id] || '']) } });
       } else {
-        const d = dynOf.get(f.id);
-        const url = new URL(f.href, base).href;
-        // A rendered search can also list outlet units. Keep them out of new-offer EAN comparisons.
-        if (d?.outlet) {
-          items.push({ id: f.id, url, ob: {
-            t: d.title, br: d.brand, mp: d.mpn, ean: d.gtin, pa: d.price.current?.[0], alt: d.outlet.parent,
-            gt: 'Outlet', onl: d.buyable, ins: d.outlet.inStore,
-          } });
-        } else items.push({ id: f.id, url, dyn: d, ...(f.sp ? { sp: f.sp } : {}), ...(f.cb ? { cb: f.cb } : {}) });
+        const item = { id: f.id, url: new URL(f.href, base).href, ...(f.sp ? { sp: f.sp } : {}), ...(f.cb ? { cb: f.cb } : {}) };
+        setProductData(item, dynOf.get(f.id));
+        items.push(item);
       }
     }
     let hit = null;
@@ -1126,7 +1132,7 @@ export async function retailMain(page, P) {
     const noPrice = items.filter((x) => !x.ob && !(x.dyn && x.dyn.price && x.dyn.price.current && typeof x.dyn.price.current[0] === 'number'));
     if (noPrice.length) {
       const ds2 = await dyn(noPrice.map((x) => x.id)).catch(() => []);
-      noPrice.forEach((x, i) => { if (ds2[i] && ds2[i].price && ds2[i].price.current) x.dyn = ds2[i]; });
+      noPrice.forEach((x, i) => { if (ds2[i]?.price.current) setProductData(x, ds2[i]); });
     }
     const more = approx ? approxMore : (total !== null ? OFF + found.length < total : found.length >= LIM);
     return LIST ? { status: 'ok', items: items.slice(0, LIM), more, total, ...brandsOut, ...(approx ? { brandBy: 'name' } : {}) } : { status: 'ok', items: items.slice(0, LIM) };
