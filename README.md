@@ -226,9 +226,12 @@ Used and demo units are listed beside the new product they belong to. One outlet
 `{ shop, kind: 'used', newKey (EAN, else "<shop>:<id of the new product>"), price, newPrice, condition, store, storeId, online, inStore, url, id }`;
 the page never shows shop codes, only the grade title or the reason text ("Som ny", "Tidligere utstilling", "Demo").
 
-- **Elkjøp** (the quick path only; the outlet records exist only in the search index): a copy is its own record
+- **Elkjøp** article and URL lookups keep the outlet listing's price, condition and stock. Both normal and fast
+  lookups decode a 16-digit outlet identifier (`10` + grade digit + EAN-13) only when the EAN check digit is valid.
+  If no EAN can be resolved, the tool shows `?`. Used units stay separate from new offers in EAN comparisons.
+  The quick search index also provides a record per copy
   (`hierarchicalCategories.lvl1 = Outlet`, a `bItem` with grade, grade title and the new price, `altArticleNumber` =
-  new article number + grade, a 16 character GTIN "10" + grade digit + EAN-13 that is cut back to the EAN, the stores
+  new article number + grade, the stores
   that hold it, `isBuyableOnline`). The new product carries `cheapestBItem`, which gives the "Outlet from" chip for
   free. Store names come from `/api/stores` (230 KB, fetched once per day and server process). `onDisplayAmount`
   (units on the shop floor) is not for sale and is not shown.

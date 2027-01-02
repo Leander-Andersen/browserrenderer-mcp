@@ -39,14 +39,14 @@ export function gtin14(s) {
 }
 
 // JSON-LD script texts -> trimmed schema.org Product objects (@graph, arrays and ItemList entries are walked).
-export function trimLd(texts, max) {
+export function trimLd(texts, max, decodeGtin) {
   const cap = typeof max === 'number' && max > 0 ? Math.min(max, 80) : 12;
   const out = [];
   const slim = (n) => {
     const b = n.brand && typeof n.brand === 'object' ? n.brand.name : n.brand;
     let gtin = '';
     for (const k of ['gtin13', 'gtin', 'gtin14', 'gtin12', 'gtin8']) {
-      const v = cleanText(n[k], 20).replace(/\D/g, '');
+      const v = decodeGtin ? decodeGtin(n[k]) : cleanText(n[k], 20).replace(/\D/g, '');
       if (v.length >= 8 && v.length <= 14) { gtin = v; break; }
     }
     const rawOffers = Array.isArray(n.offers) ? n.offers : (n.offers && typeof n.offers === 'object' ? [n.offers] : []);
@@ -107,14 +107,18 @@ export function trimElkDyn(d) {
   const se = d.sellability || {};
   const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
   const pair = (a) => (Array.isArray(a) ? [num(a[0]), num(a[1])] : null);
-  const gt = cleanText(c.gtin, 20).replace(/\D/g, '');
+  const outlet = c.isOutletProduct === true || /^10\d{14}$/.test(cleanText(c.gtin, 20));
   const th = av.stockThreshold && typeof av.stockThreshold === 'object' ? av.stockThreshold : null;
   const os = se.onlineStock && typeof se.onlineStock === 'object' ? se.onlineStock : null;
   return {
     sku: cleanText(d.sku, 40),
     title: cleanText(d.content && d.content.title, 200),
     desc: cleanText(d.content && d.content.description, 700),
-    gtin: gt.length >= 8 && gt.length <= 14 ? gt : '',
+    gtin: elkEan(c.gtin),
+    ...(outlet ? { outlet: {
+      parent: cleanText(d.relationships?.parentArticle?.sku, 20),
+      inStore: typeof se.isBuyableInStore === 'boolean' ? se.isBuyableInStore : null,
+    } } : {}),
     mpn: cleanText(c.manufacturerPartNumber, 80),
     brand: cleanText(d.brand && d.brand.name, 80),
     price: {
@@ -192,10 +196,17 @@ export function trimPowerDocs(p) {
 }
 
 // Elkjøp outlet records carry a 16 character GTIN: "10" + the grade digit + the EAN-13 of the new product.
-// -> the EAN (digits) for those, the plain digits (14 at most) for anything else.
+// Only unwrap an exact match with a valid GS1 check digit. Never truncate an unknown identifier.
 export function elkEan(s) {
-  const d = typeof s === 'string' || typeof s === 'number' ? String(s).replace(/\D/g, '') : '';
-  return d.length === 16 && d.startsWith('10') ? d.slice(3) : d.slice(0, 14);
+  const raw = cleanText(s, 20);
+  if (/^10\d{14}$/.test(raw)) {
+    const ean = raw.slice(3);
+    let sum = 0;
+    for (let i = 0; i < ean.length; i++) sum += Number(ean[i]) * (i % 2 ? 3 : 1);
+    return sum && sum % 10 === 0 ? ean : '';
+  }
+  const d = raw.replace(/[ -]/g, '');
+  return /^\d+$/.test(d) && [8, 12, 13, 14].includes(d.length) ? d : '';
 }
 
 // komplett.no /md/product/{id}: stock line and the Spesifikasjoner list.
@@ -717,7 +728,7 @@ export async function retailMain(page, P) {
     if (r && r.status() >= 400) HTTP.set(tab, r.status());
     return r ? r.status() : 0;
   };
-  const lds = async (tab, max) => trimLd(await tab.$$eval('script[type="application/ld+json"]', (els) => els.map((e) => e.textContent || '')).catch(() => []), max);
+  const lds = async (tab, max, decodeGtin) => trimLd(await tab.$$eval('script[type="application/ld+json"]', (els) => els.map((e) => e.textContent || '')).catch(() => []), max, decodeGtin);
   const sameFetch = async (tab, url, asText) => tab.evaluate(async ([u, text]) => {
     const c = new AbortController();
     const tm = setTimeout(() => c.abort(), 10000);
@@ -800,7 +811,7 @@ export async function retailMain(page, P) {
       if (!pg) return undefined;
       if (pg.s === 404) return null;
       if (pg.s !== 200 || !hostOk(pg.u, 'www.elkjop.no')) return undefined;
-      const ld = trimLd(ldFromHtml(pg.t)).find((p) => p.sku || p.name);
+      const ld = trimLd(ldFromHtml(pg.t), undefined, elkEan).find((p) => p.sku || p.name);
       if (!ld) return undefined;
       const sku = ld.sku || id;
       const [d] = await dyn([sku]);
@@ -815,7 +826,7 @@ export async function retailMain(page, P) {
         if (st === 404) return null;
         throw fail('timeout');
       }
-      const ld = (await lds(tab)).find((p) => p.sku || p.name);
+      const ld = (await lds(tab, undefined, elkEan)).find((p) => p.sku || p.name);
       if (!ld) return null;
       const sku = ld.sku || id;
       const [d] = await dyn([sku]);
@@ -1096,13 +1107,29 @@ export async function retailMain(page, P) {
     const ds = needDyn.length ? await dyn(needDyn.map((f) => f.id)) : [];
     const dynOf = new Map(needDyn.map((f, i) => [f.id, ds[i]]));
     for (const f of newOnes) if (f.dyn0) dynOf.set(f.id, f.dyn0);
+    // Rendered results can include outlet units, even when only the retry identifies them.
+    // Keep those copies out of new-offer EAN comparisons and the new product's price.
+    const setProductData = (item, d) => {
+      if (!d?.outlet) { item.dyn = d; return; }
+      delete item.dyn;
+      delete item.cb;
+      delete item.sp;
+      item.ob = {
+        t: d.title, br: d.brand, mp: d.mpn, ean: d.gtin, pa: d.price.current?.[0], alt: d.outlet.parent,
+        gt: 'Outlet', onl: d.buyable, ins: d.outlet.inStore,
+      };
+    };
     let names = null;
     const items = [];
     for (const f of found) {
       if (f.ob) {
         if (!names) names = await storeNames();
         items.push({ id: f.id, url: new URL(f.href, base).href, ob: { ...f.ob, st: f.ob.sw.map((id) => [id, names[id] || '']) } });
-      } else items.push({ id: f.id, url: new URL(f.href, base).href, dyn: dynOf.get(f.id), ...(f.sp ? { sp: f.sp } : {}), ...(f.cb ? { cb: f.cb } : {}) });
+      } else {
+        const item = { id: f.id, url: new URL(f.href, base).href, ...(f.sp ? { sp: f.sp } : {}), ...(f.cb ? { cb: f.cb } : {}) };
+        setProductData(item, dynOf.get(f.id));
+        items.push(item);
+      }
     }
     let hit = null;
     if (!LIST) {
@@ -1118,7 +1145,7 @@ export async function retailMain(page, P) {
     const noPrice = items.filter((x) => !x.ob && !(x.dyn && x.dyn.price && x.dyn.price.current && typeof x.dyn.price.current[0] === 'number'));
     if (noPrice.length) {
       const ds2 = await dyn(noPrice.map((x) => x.id)).catch(() => []);
-      noPrice.forEach((x, i) => { if (ds2[i] && ds2[i].price && ds2[i].price.current) x.dyn = ds2[i]; });
+      noPrice.forEach((x, i) => { if (ds2[i]?.price.current) setProductData(x, ds2[i]); });
     }
     const more = approx ? approxMore : (total !== null ? OFF + found.length < total : found.length >= LIM);
     return LIST ? { status: 'ok', items: items.slice(0, LIM), more, total, ...brandsOut, ...(approx ? { brandBy: 'name' } : {}) } : { status: 'ok', items: items.slice(0, LIM) };
