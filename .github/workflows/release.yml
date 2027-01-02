@@ -74,6 +74,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v6
+        if: github.ref == 'refs/heads/main'
+        with:
+          sparse-checkout: releases
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: debian
@@ -88,7 +93,14 @@ jobs:
           flags=()
           if [[ "$GITHUB_REF_NAME" == dev ]]; then
             flags+=(--prerelease --latest=false)
+          else
+            flags+=(--latest)
+          fi
+          notes="releases/${TAG#v}.md"
+          if [[ "$GITHUB_REF_NAME" == main && -s "$notes" ]]; then
+            flags+=(--notes-file "$notes")
+          else
+            flags+=(--notes "Built from $GITHUB_SHA. See INSTALL.md at this tag for upgrade instructions.")
           fi
           gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --title "$TAG" "${flags[@]}" \
-            --notes "Built from $GITHUB_SHA. See INSTALL.md at this tag for upgrade instructions."
+            --target "$GITHUB_SHA" --title "$TAG" "${flags[@]}"

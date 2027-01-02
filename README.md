@@ -1,17 +1,40 @@
 # browserrenderer-mcp
 
-[Roadmap](ROADMAP.md) · [Install and upgrade](INSTALL.md)
+[Download the latest stable release](https://github.com/Leander-Andersen/browserrenderer-mcp/releases/latest) · [Install and upgrade](INSTALL.md) · [Roadmap](ROADMAP.md) · [License](LICENSE)
 
-A Debian package that runs Microsoft's stock [`@playwright/mcp`](https://github.com/microsoft/playwright-mcp)
-(pinned in `package.json`) as a hardened systemd service, fronted by a small custom
-**gateway** MCP server. The gateway is the public endpoint. It proxies the stock browser
-tools and adds session diagnostics, a deal watchlist and email alerts. Intended for
-Debian 13 (trixie), fronted by a tunnel or reverse proxy. The MCP endpoint is
-`http://<BRMCP_BIND>:<BRMCP_PORT>/mcp` (streamable HTTP only, no `/sse`).
+Self-host a Playwright MCP gateway and a barcode scanner on Debian 13. Use a phone,
+an external scanner or a keyboard to look up products in a browser. MCP clients can
+use the same retailer lookups and browse the web in isolated sessions.
+
+| Where | What you can do |
+| --- | --- |
+| [Price page](#price-compare-page) at `/` | Compare Norwegian shops by price, online stock and store availability. Switch between Auto, Electronics and Groceries to repeat a lookup with the same code. |
+| [MCP gateway](#gateway-tools) at `/mcp` | Browse with [Playwright MCP](https://github.com/microsoft/playwright-mcp), look up products, manage a watchlist and send email alerts. The endpoint uses Streamable HTTP. |
+| [Admin page](#admin-page) at `/admin/` | Check service health, review activity and adjust settings. Protect this route separately with Cloudflare Access. |
+
+## Stable release 0.10.1
+
+[Release notes](releases/0.10.1.md) cover product matching, price comparison,
+session diagnostics and the new `brmcp` commands. [Find item and the admin updater](ROADMAP.md)
+are planned for 0.11.0.
+
+Already running a 0.10.1 prerelease with `brmcp`? Back up the instance, then run
+these commands as root to install the latest stable build and remember that channel.
+
+```sh
+brmcp upgrade --stable
+brmcp channel
+systemctl is-active browserrenderer-mcp browserrenderer-gateway
+```
+
+For a [fresh installation](INSTALL.md#debian-packages) or an [upgrade from 0.10.0](INSTALL.md#existing-server-on-0100),
+follow the installer guide. Before exposing the gateway, configure authentication
+at your reverse proxy or tunnel and isolate the browser from private networks.
+See [Security notes](#security-notes).
 
 ## Architecture and security split
 
-    claude.ai -> Cloudflare tunnel + Access (OAuth) -> gateway (BRMCP_BIND:BRMCP_PORT, user brgateway)
+    MCP client -> Cloudflare tunnel + Access (OAuth) -> gateway (BRMCP_BIND:BRMCP_PORT, user brgateway)
                                                           -> playwright-mcp (127.0.0.1:BRMCP_UPSTREAM_PORT, user browserrenderer)
 
 - `browserrenderer-mcp.service`: the stock server, bound to loopback only
@@ -29,8 +52,7 @@ Debian 13 (trixie), fronted by a tunnel or reverse proxy. The MCP endpoint is
   frees the browser context. At `BRMCP_MAX_SESSIONS` (default 20) a new client evicts one idle
   session (not in flight, idle at least `BRMCP_SESSION_EVICT_IDLE_MS`, default 2 min; sessions that
   never used the browser first, then the least recently active), and only gets 503 when none
-  qualifies. Clients such as claude.ai never close their sessions, so the cap would otherwise fill
-  up. If the backend is down, `tools/list` still returns the
+  qualifies. Some clients leave sessions open, so the cap would otherwise fill up. If the backend is down, `tools/list` still returns the
   gateway tools and browser calls return a clear error.
 
 ## Checking browser continuity
@@ -624,8 +646,8 @@ version. The gateway reports the installed package version.
 - Merge the tested changes into `main` when ready for a stable release.
   A push to main publishes the package version without a suffix. Existing
   tags are protected against reuse. Before the next cycle, set the next
-  target on dev with `npm version patch --no-git-tag-version` and commit both
-  package files.
+  target on dev with `npm version minor --no-git-tag-version` for features or
+  `npm version patch --no-git-tag-version` for fixes. Commit both package files.
 - Pull requests build and test without publishing. Releases include the
   Debian package, standalone installer and SHA-256 checksums.
 
@@ -669,8 +691,7 @@ The file is a conffile, so edits survive upgrades and new settings are not added
 `/usr/share/doc/browserrenderer-mcp/browserrenderer-mcp.env.default` always lists every
 current setting.
 Other options: port, upstream (loopback) port, session idle timeout, session limit and eviction, `isolated|persistent`
-profile, browser path, sandbox toggle, viewport, navigation timeout (default 30 s, under
-claude.ai's ~60 s per-call limit), extra flags (for the backend), listen address. The
+profile, browser path, sandbox toggle, viewport, navigation timeout (default 30 s), extra flags (for the backend), listen address. The
 listen address defaults to `127.0.0.1`; set `BRMCP_BIND=0.0.0.0` only when the tunnel
 connector runs on another host, and firewall the port so only that host can connect.
 
@@ -760,3 +781,8 @@ the matching Chromium (with OS deps) via the vendored Playwright CLI into
 - The Chromium sandbox is on (`--sandbox`; Playwright's own default is off). It needs
   user namespaces. If Chromium cannot start sandboxed in your container, set `BRMCP_NO_SANDBOX=1`;
   that weakens isolation from hostile web pages, so rely on the container boundary.
+
+## License
+
+The project is distributed under the [PolyForm Noncommercial License 1.0.0](LICENSE).
+Third-party components retain their own licenses, including the [bundled barcode decoder](https://github.com/Leander-Andersen/browserrenderer-mcp/blob/main/gateway/ui/zxing.LICENSE.txt).

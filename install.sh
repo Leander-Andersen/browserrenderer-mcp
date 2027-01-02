@@ -1,4 +1,5 @@
 #!/bin/sh
+# PolyForm Noncommercial License 1.0.0 https://polyformproject.org/licenses/noncommercial/1.0.0
 # Standalone Debian installer. Also shipped as /usr/bin/brmcp.
 set -eu
 die() { echo "brmcp: $*" >&2; exit 1; }

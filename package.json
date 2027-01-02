@@ -1,11 +1,12 @@
 {
   "name": "browserrenderer-mcp-vendor",
   "version": "0.10.1",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "private": true,
   "scripts": {
     "test": "node --test test/*.test.mjs"
   },
-  "description": "Vendored stock @playwright/mcp for the browserrenderer-mcp package",
+  "description": "Self-hosted Playwright MCP gateway and Norwegian product comparison on Debian",
   "dependencies": {
     "nodemailer": "11.1.0",
     "@modelcontextprotocol/sdk": "1.32.3",
