@@ -247,6 +247,23 @@ test('elkjop outlet only: the Outlet facet filter, records straight from the ind
   delete globalThis.__brmcpElk;
 });
 
+test('elkjop: a copy of a product with letters in its article number leads to that product, with or without the grade', () => {
+  const ob = { t: 'Canon CLI-581XL', mp: '2053C001', ean: '8714574652221', pa: 315, ap: 409, st: [] };
+  assert.equal(normalizeCopies('elkjop', { id: '83724', url: 'https://www.elkjop.no/product/outlet/x/83724', ob: { ...ob, alt: 'CLI581XLPBB01' } })[0].newId, 'CLI581XLPB');
+  assert.equal(normalizeCopies('elkjop', { id: '83724', url: 'https://www.elkjop.no/product/outlet/x/83724', ob: { ...ob, alt: 'ABCB20', nid: 'ABCB20' } })[0].newId, 'ABCB20', 'a parent number is not cut');
+  assert.equal(validateOutlet({ model: '2053C001', elk: 'CLI581XLPB' }).value.elk, 'CLI581XLPB');
+  assert.match(validateOutlet({ model: '2053C001', power: 'CLI581XLPB' }).error, /power must be 4-10 digits$/);
+  // the copy has an older barcode than the new product: the article number still joins them
+  const m = createMerger();
+  m.add('elkjop', [
+    { id: '83724', name: 'Canon CLI-581XL', price: 315, ean: '8714574652221', mpn: '2053C001', rank: 1, used: true, copies: normalizeCopies('elkjop', { id: '83724', url: '', ob: { ...ob, alt: 'CLI581XLPBB01' } }) },
+    { id: 'CLI581XLPB', name: 'Canon CLI-581XL', price: 409, ean: '4549292087055', mpn: '2053C001', rank: 2 },
+  ]);
+  const rows = m.view();
+  assert.equal(rows.length, 1);
+  assert.deepEqual([rows[0].outletOnly, rows[0].price, rows[0].ean, rows[0].outlet.price], [false, 409, '4549292087055', 315]);
+});
+
 test('elkjop outlet only: stores are fetched once and cached (24 h); without the direct path the shop reports fast_only and asks nothing', { skip }, async () => {
   delete globalThis.__brmcpElk;
   const t1 = await elkTab();
@@ -495,7 +512,7 @@ test('validateOutlet / outletParams: needs an EAN or a model; ids are 4-10 digit
   assert.match(validateOutlet({ ean: '8806097077337' }).error, /check digit/);
   assert.match(validateOutlet({ model: 'x'.repeat(90) }).error, /model must be/);
   assert.match(validateOutlet({ model: 'a\u0000bcd' }).error, /model must be/);
-  assert.match(validateOutlet({ model: 'ABCD1', elk: '12' }).error, /elk must be 4-10 digits/);
+  assert.match(validateOutlet({ model: 'ABCD1', elk: '12' }).error, /elk must be 4-10 digits, or 3-20 capital letters and digits/);
   assert.match(validateOutlet({ model: 'ABCD1', evil: '1' }).error, /Unknown argument: evil/);
   assert.equal(validateOutlet({ model: 'NA352/00' }).value.model, 'NA352/00');
   const v = validateOutlet({ model: 'ABCD1', elk: '906372', fast: true }).value;

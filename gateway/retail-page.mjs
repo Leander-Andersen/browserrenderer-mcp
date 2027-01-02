@@ -402,9 +402,9 @@ export function parseAlgolia(j) {
   for (const h of r.hits) {
     if (!h || typeof h !== 'object') return null;
     const id = typeof h.articleNumber === 'string' || typeof h.articleNumber === 'number' ? String(h.articleNumber) : '';
-    // A hit without a numeric article number (a marketplace item, seen at the top of the cheapest-first list) has no
-    // product page the rest of the code can read; the shop's own page links only numbered products too, so it is skipped.
-    if (!/^\d{4,10}$/.test(id)) { skipped++; continue; }
+    // Article numbers are digits ("906372") or capital letters and digits ("CLI581XLPB": ink, white goods, batteries). Outlet
+    // copies always have digits, so refusing letters would leave only the copies. Anything else has no product page we can read.
+    if (!/^(?:\d{4,10}|(?=[A-Z0-9]*[A-Z])[A-Z0-9]{3,20})$/.test(id)) { skipped++; continue; }
     const hit = {
       id, url: typeof h.productUrl === 'string' ? h.productUrl.slice(0, 400) : '',
       gtin: elkEan(h.GTIN),
@@ -937,7 +937,7 @@ export async function retailMain(page, P) {
     const settle = async () => {
       try {
         await tab.evaluate(() => new Promise((res) => {
-          const count = () => new Set(Array.from(document.querySelectorAll('a[href*="/product/"]'), (a) => (a.getAttribute('href') || '').match(/\/product\/[^?#]*\/(\d{4,10})(?:[/?#]|$)/)).filter(Boolean).map((m) => m[1])).size;
+          const count = () => new Set(Array.from(document.querySelectorAll('a[href*="/product/"]'), (a) => (a.getAttribute('href') || '').match(/\/product\/[^?#]*\/(\d{4,10}|(?=[A-Z0-9]*[A-Z])[A-Z0-9]{3,20})(?:[/?#]|$)/)).filter(Boolean).map((m) => m[1])).size;
           const t0 = Date.now();
           let last = -1;
           let same = 0;
@@ -1010,11 +1010,11 @@ export async function retailMain(page, P) {
           let x = null;
           try { x = ar ? (await ar.json()).results[0] : null; } catch (e) { x = null; }
           if (x && x.nbHits === 0) { if (n > first) break; return { empty: true, total: 0 }; }
-          const want = x && Array.isArray(x.hits) ? x.hits.map((h) => String(h && h.articleNumber)).filter((id) => /^\d{4,10}$/.test(id)).slice(0, 48) : [];
+          const want = x && Array.isArray(x.hits) ? x.hits.map((h) => String(h && h.articleNumber)).filter((id) => /^(?:\d{4,10}|(?=[A-Z0-9]*[A-Z])[A-Z0-9]{3,20})$/.test(id)).slice(0, 48) : [];
           if (want.length) {
             // every hit of the filtered answer is on the page and the stale unfiltered tiles are gone
             await tab.waitForFunction((ids) => {
-              const found = new Set(Array.from(document.querySelectorAll('a[href*="/product/"]'), (a) => (a.getAttribute('href') || '').match(/\/product\/[^?#]*\/(\d{4,10})(?:[/?#]|$)/)).filter(Boolean).map((m) => m[1]));
+              const found = new Set(Array.from(document.querySelectorAll('a[href*="/product/"]'), (a) => (a.getAttribute('href') || '').match(/\/product\/[^?#]*\/(\d{4,10}|(?=[A-Z0-9]*[A-Z])[A-Z0-9]{3,20})(?:[/?#]|$)/)).filter(Boolean).map((m) => m[1]));
               return ids.every((id) => found.has(id)) && found.size <= ids.length + 4;
             }, want, { timeout: 7000, polling: 100 }).catch(() => null);
           }
@@ -1033,7 +1033,7 @@ export async function retailMain(page, P) {
           const out = [];
           for (const a of els) {
             const href = a.getAttribute('href') || '';
-            const m = /\/product\/[^?#]*\/(\d{4,10})(?:[/?#]|$)/.exec(href);
+            const m = /\/product\/[^?#]*\/(\d{4,10}|(?=[A-Z0-9]*[A-Z])[A-Z0-9]{3,20})(?:[/?#]|$)/.exec(href);
             if (!m || seen.has(m[1])) continue;
             seen.add(m[1]);
             out.push({ id: m[1], href });
@@ -1115,7 +1115,7 @@ export async function retailMain(page, P) {
       delete item.cb;
       delete item.sp;
       item.ob = {
-        t: d.title, br: d.brand, mp: d.mpn, ean: d.gtin, pa: d.price.current?.[0], alt: d.outlet.parent,
+        t: d.title, br: d.brand, mp: d.mpn, ean: d.gtin, pa: d.price.current?.[0], alt: d.outlet.parent, nid: d.outlet.parent,
         gt: 'Outlet', onl: d.buyable, ins: d.outlet.inStore,
       };
     };

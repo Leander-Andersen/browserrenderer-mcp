@@ -270,7 +270,7 @@ A match shows the cheapest copy as a chip ("Outlet from 17 990 kr (-36%), 3 copi
 colour). `u` or a click on the chip opens a panel with every copy (shop, store, condition, price, saving in kr and %,
 online / in store, link), cheapest first: arrows move, Enter opens the shop page, Esc closes. It is fetched on demand
 from `GET /ui/api/outlet?ean=&model=&elk=&power=&proshop=` (an EAN or a model is required; `elk`, `power`, `proshop`
-are the shops' ids of the NEW product, 4-10 digits; `fast=1` for Elkjøp): NDJSON, one line
+are the shops' ids of the NEW product (4-10 digits; Elkjøp also uses capital letters, `CLI581XLPB`); `fast=1` for Elkjøp): NDJSON, one line
 `{ site, status, copies }` per shop (Elkjøp, Power, Proshop), then `{ done: true }`. Same Access check, same-origin
 rule, [price page limits](#price-page-limits) and 10-minute cache as the other endpoints.
 

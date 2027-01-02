@@ -222,7 +222,7 @@
   // The open product (compare view) goes; the list behind it is not touched.
   function clearProduct() {
     if (S.pctl) S.pctl.abort();
-    S.pctl = null; S.rows = new Map(); S.pjRow = null; S.done = false; S.digits = '';
+    S.pctl = null; S.pused = null; S.rows = new Map(); S.pjRow = null; S.done = false; S.digits = '';
     if (info.embedded() || info.lookup()) info.close();
     $('details').hidden = false;
     $('results').hidden = true; $('rows').replaceChildren(); $('prod-foot').textContent = ''; $('prod-recheck').hidden = true; S.pcheck = null;
@@ -292,11 +292,11 @@
     } else c.append(el('span', 'none', '—'));
     return c;
   }
-  function statusRow(site, text) {
+  function statusRow(site, text, href = '') {
     const row = el('div', 'row');
     const st = cell('c-status', 'Status');
     st.append(el('span', 'status-text', text));
-    row.append(shopCell(site), st, linkCell('', shopName(site)));
+    row.append(shopCell(site), st, linkCell(href, shopName(site)));
     return row;
   }
 
@@ -347,9 +347,12 @@
       li.dataset.price = typeof p.price === 'number' ? String(p.price) : '';
     } else {
       const text = r.status === 'blocked' && r.retry_in_s ? pausedText(r.retry_in_s) : (STATUS_TEXT[r.status] || 'Error');
-      row = statusRow(site, text);
-      label += text.toLowerCase();
-      li.dataset.url = ''; li.dataset.price = '';
+      // the product was opened from a row with outlet copies at this shop: "Not found" would be wrong
+      const used = r.status === 'not_found' && S.pused ? S.pused.get(site) : null;
+      const href = used ? safeUrl(used.url) : '';
+      row = statusRow(site, used ? `Outlet only, from ${money(used.price)}` : text, href);
+      label += used ? `outlet only, from ${money(used.price)}` : text.toLowerCase();
+      li.dataset.url = href; li.dataset.price = '';
     }
     li.replaceChildren(row);
     li.setAttribute('aria-label', label);
@@ -1679,19 +1682,21 @@
     if (!$('groc').hidden) holdGroceries(Math.max(0, S.cur));
     cancelChecks(); // an open product has the request slots; the list's checks go on when it is back
     clearProduct();
+    S.pused = S.used && S.used.spec === spec ? S.used.by : null;
     const grocery = !!S.lq && S.lq.in === 'food' && detect(S.lq.q).kind === 'text';
     if ((asCode || grocery) && S.infoOk && /^\d{8,14}$/.test(spec) && isCode(spec)) { note(''); return showLookup(spec); }
     $('cands').hidden = true; $('recent').hidden = true;
     setBackLabel();
     const ctl = new AbortController(); S.pctl = ctl;
     await runSafe(async () => {
-      const m = /^(elkjop|komplett|proshop|power):(\d{4,10})$/.exec(spec);
+      const m = /^(elkjop|komplett|proshop|power):([A-Z\d]{3,20})(?::(\d{8,14}))?$/.exec(spec); // shop:article[:code to fall back on]
       if (/^\d{8,14}$/.test(spec) && isCode(spec)) return compare(spec, ctl);
       if (m) {
         note('Looking up the product...');
         const r = await lookup({ site: m[1], id: m[2] }, ctl.signal);
         note('');
-        return fromProduct(r, ctl);
+        const code = r.product && r.product.ean ? r.product.ean.replace(/\D/g, '') : '';
+        return !isCode(code) && m[3] && isCode(m[3]) ? compare(m[3], ctl) : fromProduct(r, ctl);
       }
       note('That product link is not valid.', true);
       return undefined;
@@ -1704,7 +1709,12 @@
     // an outlet-only row is looked up through its NEW product: the code, else the shop's id of the new product
     if (g.outletOnly) { const site = ['power', 'proshop', 'elkjop'].find((s) => g.refs[s]); if (site) pick = { site, id: g.refs[site] }; }
     const code = g.ean.replace(/\D/g, '');
-    const spec = code && isCode(code) ? code : `${pick.site}:${pick.id}`;
+    let spec = code && isCode(code) ? code : `${pick.site}:${pick.id}`;
+    // Elkjøp's outlet copies can carry an older barcode than the new product: its own article number finds the current one.
+    if (g.outletOnly && g.refs.elkjop && code && isCode(code)) spec = `elkjop:${g.refs.elkjop}:${code}`;
+    const by = new Map(); // each shop's cheapest outlet copy (g.copies is cheapest first)
+    for (const c of g.copies) if (!by.has(c.shop)) by.set(c.shop, { price: c.price, url: c.url });
+    S.used = { spec, by };
     holdList(id);
     navPush(S.lq, spec);
     await showProduct(spec);
