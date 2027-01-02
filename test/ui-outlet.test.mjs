@@ -107,7 +107,7 @@ test('/ui/api/outlet: same origin only, GET only, parameters validated', async (
     for (const v of ['cross-site', 'same-site', 'none']) assert.equal((await h.get(`/ui/api/outlet?${Q}`, { 'sec-fetch-site': v })).status, 403, v);
     assert.equal((await h.get(`/ui/api/outlet?${Q}`, { 'sec-fetch-site': undefined, origin: h.base.replace('http://', 'http://evil.') })).status, 403);
     assert.equal((await h.get(`/ui/api/outlet?${Q}`, {}, { method: 'POST' })).status, 405);
-    for (const [q, msg] of [['', /ean or a model/], ['ean=8806097077337', /check digit/], ['model=a%00bcd', /model must be/], ['model=ABCD1&elk=12', /elk must be 4-10 digits/], ['model=ABCD1&power=abc', /power must be/], ['model=ABCD1&x=1', /Unknown parameter: x/], ['model=ABCD1&fast=2', /fast must be 0 or 1/]]) {
+    for (const [q, msg] of [['', /ean or a model/], ['ean=8806097077337', /check digit/], ['model=a%00bcd', /model must be/], ['model=ABCD1&elk=12', /elk must be 4-10 digits, or/], ['model=ABCD1&power=abc', /power must be/], ['model=ABCD1&x=1', /Unknown parameter: x/], ['model=ABCD1&fast=2', /fast must be 0 or 1/]]) {
       const r = await h.get(`/ui/api/outlet?${q}`);
       assert.equal(r.status, 400, q);
       assert.match((await r.json()).error, msg, q);
@@ -282,6 +282,49 @@ test('u (or a click on the chip) opens the outlet panel: every copy, cheapest fi
     await page.mouse.click(5, 5);
     assert.equal(await page.$eval('#outlet', (o) => o.hidden), true);
     assert.ok(await page.$eval('#help', (hh) => hh.textContent.includes('Every outlet copy')), 'u is in the shortcut help');
+  });
+});
+
+test('a row with only outlet copies opens the new product by the shop\'s own number; a shop with only copies says so', { skip }, async () => {
+  const mock = outletMock();
+  const inner = mock.call;
+  const NEW_EAN = '4549292087055';
+  let gone = false;
+  mock.call = async (slot, name, args) => {
+    const P = JSON.parse(/const P = (\{.*\});\n/.exec(args.code)[1]);
+    const site = P.sites[0];
+    const done = (o) => ({ content: [{ type: 'text', text: `### Result\n${JSON.stringify({ v: 1, ms: 1, sites: { [site]: o } })}\n### Ran Playwright code\n` }] });
+    if (P.outletOnly || P.outletOf) return inner(slot, name, args);
+    mock.calls.push(P);
+    if (site === 'elkjop' && P.kind === 'id' && !gone) return done({ status: 'ok', ms: 1, detail: { id: P.value, url: `https://www.elkjop.no/product/tv/${P.value}`, dyn: { title: 'TV', mpn: MODEL, gtin: NEW_EAN, price: { current: [27990, null] } } } });
+    return done({ status: 'not_found', ms: 1 });
+  };
+  const open = async (fn) => {
+    mock.calls.length = 0;
+    await withPage(mock, async (page) => {
+      await page.check('#out');
+      await search(page, 'samsung tv');
+      await page.keyboard.press('j');
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => { const li = document.querySelectorAll('#rows > li'); return li.length === 4 && ![...li].some((x) => x.getAttribute('aria-busy')) && !document.querySelector('#results').hidden; });
+      const row = (site) => page.$eval(`#rows > li[data-site="${site}"]`, (li) => [li.textContent.replace(/\s+/g, ' '), li.dataset.url]);
+      await fn(row, (kind) => [...new Set(mock.calls.filter((c) => c.kind === kind && !c.outletOnly).map((c) => c.value))]);
+    });
+  };
+  // still sold new: found by its article number and compared by the code it has now, not the old one on the copy
+  await open(async (row, asked) => {
+    assert.deepEqual(asked('id'), ['906372']);
+    assert.deepEqual(asked('ean'), [NEW_EAN]);
+    assert.match((await row('elkjop'))[0], /27 990 kr/);
+  });
+  // no longer sold new: the code on the copy is the fallback, and the shop is not "Not found"
+  gone = true;
+  await open(async (row, asked) => {
+    assert.deepEqual(asked('ean'), [EAN]);
+    const [text, url] = await row('elkjop');
+    assert.match(text, /Outlet only, from 17 990 kr/);
+    assert.equal(url, 'https://www.elkjop.no/product/outlet/samsung/989500');
+    assert.match((await row('komplett'))[0], /Not found/);
   });
 });
 

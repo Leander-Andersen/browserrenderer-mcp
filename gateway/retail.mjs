@@ -41,7 +41,7 @@ export const RETAIL_DEFS = [
       properties: {
         site: { type: 'string', enum: SITE_NAMES },
         url: { type: 'string', maxLength: 500, description: 'Product page URL on that shop' },
-        id: { type: 'string', description: "Shop's article number (4-10 digits)" },
+        id: { type: 'string', description: "Shop's article number" },
         ean: { type: 'string', description: 'EAN, UPC or GTIN' },
         query: { type: 'string', maxLength: 100 },
         limit: { type: 'integer', minimum: 1, maximum: 20, description: 'query only: how many candidates, default 5' },
@@ -103,13 +103,16 @@ export function altSearches(g) {
   return out.slice(0, 2);
 }
 const ID_RE = /^\d{4,10}$/;
+// Elkjøp also has article numbers in capital letters and digits ("CLI581XLPB").
+const ELK_ID_RE = /^(?:\d{4,10}|(?=[A-Z0-9]*[A-Z])[A-Z0-9]{3,20})$/;
+const idRule = (site) => (site === 'elkjop' ? [ELK_ID_RE, '4-10 digits, or 3-20 capital letters and digits'] : [ID_RE, '4-10 digits']);
 // eslint-disable-next-line no-control-regex
 const CONTROL_RE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 
 // Product id out of a (validated) shop URL, or '' when the URL is not a product page.
 export function idFromUrl(site, pathname) {
   let m;
-  if (site === 'elkjop') m = /\/product\/(?:[^/]+\/)*(\d{4,10})\/?$/.exec(pathname);
+  if (site === 'elkjop') m = /\/product\/(?:[^/]+\/)*(\d{4,10}|(?=[A-Z0-9]*[A-Z])[A-Z0-9]{3,20})\/?$/.exec(pathname);
   else if (site === 'komplett') m = /^\/product\/(\d{4,10})(?:\/|$)/.exec(pathname);
   else if (site === 'proshop') m = /\/(\d{4,10})\/?$/.exec(pathname);
   else if (site === 'power') m = /\/p-(\d{4,10})\/?$/.exec(pathname) || /^\/product\/p-(\d{4,10})\/?$/.exec(pathname);
@@ -152,7 +155,8 @@ export function validateLookup(args) {
     return { value: { site: a.site, kind: 'ean', value: g.digits, mode, ...extra } };
   }
   if (kind === 'id') {
-    if (!ID_RE.test(v)) return { error: 'id must be 4-10 digits' };
+    const [re, rule] = idRule(a.site);
+    if (!re.test(v)) return { error: `id must be ${rule}` };
     return { value: { site: a.site, kind: 'id', value: v, mode, ...extra } };
   }
   if (kind === 'query') {
@@ -452,7 +456,7 @@ export function normalizeCopies(site, it) {
   if (site === 'elkjop') {
     const o = it.ob;
     if (o && typeof o === 'object') {
-      const newId = T(String(o.alt || '').replace(/B\d{2,}$/, ''), 20);
+      const newId = T(o.nid || String(o.alt || '').replace(/B\d{2,}$/, ''), 20); // nid = the new product itself, alt = it + the grade
       const ean = String(o.ean || '').replace(/\D/g, '');
       const stores = Array.isArray(o.st) && o.st.length ? o.st : [['', '']];
       for (const [sid, name] of stores) {
@@ -880,7 +884,8 @@ export function validateOutlet(args) {
   }
   for (const k of ['elk', 'power', 'proshop']) {
     if (a[k] === undefined) continue;
-    if (typeof a[k] !== 'string' || !ID_RE.test(a[k])) return { error: `${k} must be 4-10 digits` };
+    const [re, rule] = idRule(k === 'elk' ? 'elkjop' : k);
+    if (typeof a[k] !== 'string' || !re.test(a[k])) return { error: `${k} must be ${rule}` };
     v[k] = a[k];
   }
   if (!v.ean && !v.model) return { error: 'Give an ean or a model' };

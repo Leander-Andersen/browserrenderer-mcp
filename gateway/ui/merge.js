@@ -220,7 +220,8 @@
         for (const e of g.entries) refs[e.site] = e.id;
         for (const c of copies) if (c.newId && !refs[c.shop]) refs[c.shop] = c.newId;
         let ean = '';
-        for (const e of byRank) if (gtin14(e.ean)) { ean = e.ean.replace(/\D/g, ''); break; }
+        // a new product's own code first: an outlet copy may still carry an older one
+        for (const e of outletOnly ? byRank : [...byRank.filter((x) => g.entries.includes(x)), ...byRank]) if (gtin14(e.ean)) { ean = e.ean.replace(/\D/g, ''); break; }
         rows.push({
           id: g.id,
           name: byRank[0].name,

@@ -83,6 +83,11 @@ test('idFromUrl', () => {
   assert.equal(idFromUrl('komplett', '/product/1213311'), '1213311');
   assert.equal(idFromUrl('komplett', '/category/10896/x'), '');
   assert.equal(idFromUrl('elkjop', '/brand/sony'), '');
+  assert.equal(idFromUrl('elkjop', '/product/skriver/blekkpatroner/canon-blekkpatron-cli-581xl-gul/CLI581XLY'), 'CLI581XLY');
+  assert.equal(idFromUrl('elkjop', '/product/skriver/blekkpatroner/canon-blekkpatron'), '', 'a name is not an article number');
+  assert.equal(validateLookup({ site: 'elkjop', id: 'CLI581XLY' }).value.value, 'CLI581XLY');
+  assert.ok(validateLookup({ site: 'elkjop', id: 'cli/../x' }).error);
+  assert.ok(validateLookup({ site: 'komplett', id: 'CLI581XLY' }).error);
 });
 
 // ---- code template ----

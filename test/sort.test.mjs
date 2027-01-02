@@ -244,10 +244,10 @@ test('/ui/api/search: sort is validated, sent to every shop, and part of the cac
   } finally { h.close(); }
 });
 
-test('parseAlgolia skips a hit without a numeric article number (seen in the cheapest-first list) but still refuses a page of nothing readable', () => {
+test('parseAlgolia keeps article numbers with letters, skips unreadable ones, and refuses a page of nothing readable', () => {
   const ok = (id) => ({ articleNumber: id, productUrl: `https://www.elkjop.no/product/x/${id}`, GTIN: '' });
-  const p = parseAlgolia({ results: [{ nbHits: 3, hits: [ok('1001'), ok('SANUUSB256GB'), ok('1002')] }] });
-  assert.deepEqual(p.hits.map((h) => h.id), ['1001', '1002']);
-  assert.equal(parseAlgolia({ results: [{ nbHits: 1, hits: [ok('SANUUSB256GB')] }] }), null);
+  const p = parseAlgolia({ results: [{ nbHits: 3, hits: [ok('1001'), ok('CLI581XLPB'), ok('TN2420'), ok('../x'), ok('1002')] }] });
+  assert.deepEqual(p.hits.map((h) => h.id), ['1001', 'CLI581XLPB', 'TN2420', '1002']);
+  assert.equal(parseAlgolia({ results: [{ nbHits: 1, hits: [ok('a b')] }] }), null);
   assert.deepEqual(parseAlgolia({ results: [{ nbHits: 0, hits: [] }] }).hits, []);
 });
