@@ -1,4 +1,4 @@
-name: Cherry-pick v0.2.0
+name: Cherry-pick v0.3.0
 run-name: ${{ inputs.source }} → ${{ inputs.base }} · ${{ inputs.title }}
 on:
   workflow_dispatch:
@@ -112,11 +112,51 @@ jobs:
             ' "$selected" - > "$ordered"
 
           count=$(wc -l < "$ordered")
+          summary="$GITHUB_STEP_SUMMARY"
+          repo_url="$GITHUB_SERVER_URL/$repo"
+
+          # Keep commit subjects and filenames in indented Markdown code blocks.
+          pick_failed() {
+            local sha=$1 position subject conflicts other
+            position=$(grep -nFx "$sha" "$ordered" | cut -d: -f1)
+            subject=$(git show -s --format=%s "$sha")
+            conflicts=$(git diff --name-only --diff-filter=U)
+            {
+              echo "## Stopped on commit $position of $count"
+              printf '\n    %.12s — %s\n    From: %s → To: %s\n\n' "$sha" "$subject" "$SOURCE" "$BASE"
+              if [[ -n $conflicts ]]; then
+                echo "Git could not combine the changes in these files with the target branch:"
+                printf '\n%s\n\n' "$conflicts" | sed '/./s/^/    /'
+                other=$(git diff --cached --name-only --diff-filter=u)
+                if [[ -n $other ]]; then
+                  echo "These files applied cleanly in the same commit:"
+                  printf '\n%s\n\n' "$other" | sed '/./s/^/    /'
+                  echo "To keep just those changes, rerun with **Only these paths** set to the files or folder you want."
+                  echo
+                fi
+                echo "If you need the conflicting changes, resolve them on a new branch based on the target."
+              elif git diff-tree --root --quiet "$sha"; then
+                echo "This commit contains no file changes. Remove it from the list and rerun."
+              elif [[ -z $PICK_PATHS ]] && git diff --cached --quiet && git diff --quiet; then
+                echo "These changes are already present on the target or were applied earlier in this batch. Remove this SHA and rerun the rest of the batch."
+              else
+                echo "Git could not apply the change. Check the step log for the Git error and include any prerequisite commits."
+              fi
+              echo
+              echo "[View the source commit]($repo_url/commit/$sha)"
+              echo
+              echo "Nothing was pushed. No PR was opened."
+            } >> "$summary"
+            exit 1
+          }
+
           if [[ -z $PICK_PATHS ]]; then
             echo "Applying $count commits from $SOURCE to $BASE."
             if ! git cherry-pick -x --stdin < "$ordered"; then
-              git diff --name-only --diff-filter=U
-              echo "For a partial pick, rerun with Only these paths set to the files or folders you want." >&2
+              if failed=$(git rev-parse --verify -q CHERRY_PICK_HEAD); then
+                pick_failed "$failed"
+              fi
+              echo "Git stopped before pushing a branch. Check the step log for the failure." >> "$summary"
               exit 1
             fi
             body="Cherry-picked $count commits from $SOURCE into $BASE."
@@ -133,6 +173,7 @@ jobs:
             # Restrict the parent-to-commit patch before merging it into the target.
             patch="$RUNNER_TEMP/pick.patch"
             applied=0
+            present=0
             while read -r sha; do
               git --literal-pathspecs diff-tree --root --no-commit-id --binary --no-renames \
                 -p "$sha" -- "${paths[@]}" > "$patch"
@@ -141,21 +182,46 @@ jobs:
                 continue
               fi
               echo "Applying selected paths from $sha."
-              git apply --3way --index "$patch"
+              git apply --3way --index "$patch" || pick_failed "$sha"
               if git diff --cached --quiet; then
                 echo "Selected changes from $sha are already present."
+                (( present += 1 ))
                 continue
               fi
               git commit -C "$sha" --trailer "Cherry-picked-from: $sha"
               (( applied += 1 ))
             done < "$ordered"
+            if (( applied == 0 )); then
+              if (( present > 0 )); then
+                echo "All matching changes are already present on the target branch." >> "$summary"
+              else
+                echo "No selected commits changed the requested paths. Check the filenames and folder names." >> "$summary"
+              fi
+              printf '\n    %s\n\nNothing was pushed. No PR was opened.\n' "$PICK_PATHS" >> "$summary"
+              exit 1
+            fi
             body="Applied selected paths from $applied of $count commits on $SOURCE into $BASE. Paths: $PICK_PATHS"
           fi
           if git diff --quiet "refs/remotes/origin/$BASE" HEAD; then
-            echo "The selected commits produced no changes." >&2
+            echo "The batch left the target files unchanged. Nothing was pushed. No PR was opened." >> "$summary"
             exit 1
           fi
           git push origin "HEAD:refs/heads/$branch"
-          url=$(gh pr create --repo "$repo" --head "$branch" --base "$BASE" --title "$TITLE" \
-            --body "$body")
-          echo "$url" | tee -a "$GITHUB_STEP_SUMMARY"
+          if ! url=$(gh pr create --repo "$repo" --head "$branch" --base "$BASE" --title "$TITLE" \
+            --body "$body" 2> "$RUNNER_TEMP/pr-error"); then
+            cat "$RUNNER_TEMP/pr-error" >&2
+            base_url=$(python3 -c 'import os, urllib.parse; print(urllib.parse.quote(os.environ["BASE"]))')
+            {
+              echo "## Branch pushed, PR creation failed"
+              printf '\n    From: %s\n    Into: %s\n\n' "$branch" "$BASE"
+              echo "[Open PR]($repo_url/compare/$base_url...$branch?expand=1) from the pushed branch without rerunning the workflow."
+              echo
+              if grep -Eqi 'GitHub Actions is not permitted to create (or approve )?pull requests' "$RUNNER_TEMP/pr-error"; then
+                echo "GitHub blocked Actions from creating a PR. For future runs, enable **Allow GitHub Actions to create and approve pull requests** under [Settings → Actions → General]($repo_url/settings/actions) → **Workflow permissions** and save."
+              else
+                echo "Check the step log for the GitHub error before retrying."
+              fi
+            } >> "$summary"
+            exit 1
+          fi
+          echo "$url" | tee -a "$summary"
