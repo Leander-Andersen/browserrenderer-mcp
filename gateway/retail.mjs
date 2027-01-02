@@ -350,6 +350,7 @@ const NORMALIZERS = {
       name: T((ld && ld.name) || (dy && dy.title), 200),
       mpn: T((ld && ld.mpn) || (dy && dy.mpn), 80),
       ean: (ld && ld.gtin) || (dy && dy.gtin) || '',
+      ...(dy?.outlet || /\/product\/outlet\//.test(d.url) ? { condition: 'Outlet' } : {}),
       brand: T((ld && ld.brand) || (dy && dy.brand), 80),
       price,
       before,
@@ -613,6 +614,7 @@ function formatSpecs(specs) {
 export function formatProduct(p, mode) {
   const out = [`${p.name || '(no name)'} [${p.site}]`];
   out.push(`Model: ${p.mpn || '?'}  EAN: ${p.ean || '?'}`);
+  if (p.condition) out.push(`Condition: ${p.condition}`);
   out.push(`Price: ${priceText(p)}`);
   if (mode !== 'tldr') {
     out.push(`Brand: ${p.brand || '?'}  Article no: ${p.id || '?'}`);

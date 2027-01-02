@@ -9,7 +9,7 @@ import {
   retailMain, buildRetailCode, pageGet, elkAlgolia, elkStores, parseAlgolia, algoliaBody, powerUrl, trimPower, trimPowerOutlet, elkEan, gtin14,
 } from '../gateway/retail-page.mjs';
 import {
-  normalizeItem, normalizeCopies, searchResult, validateSearch, searchParams, validateOutlet, outletParams, outletResult,
+  normalizeItem, normalizeCopies, normalizeDetail, formatLookup, searchResult, validateSearch, searchParams, validateOutlet, outletParams, outletResult,
 } from '../gateway/retail.mjs';
 
 await import('../gateway/ui/merge.js');
@@ -90,6 +90,62 @@ test('Elkjøp outlet GTIN (16 characters: "10" + grade digit + EAN-13) is reduce
   assert.equal(elkEan('00012345678905'), '00012345678905');
   assert.equal(elkEan(undefined), '');
   assert.equal(gtin14(elkEan('1018806097077336')), '08806097077336');
+});
+
+test('Elkjøp does not invent an EAN by truncating unknown codes or accepting a corrupt outlet identifier', () => {
+  for (const code of ['1018806097077337', '2018806097077336', '101880609707733', '1010000000000000', '101x8806097077336']) {
+    assert.equal(elkEan(code), '', code);
+  }
+});
+
+// The listing and price belong to 989412. Only its EAN is shared with the new TV (906372).
+test('Elkjøp article lookup resolves the same outlet EAN from fetched or rendered JSON-LD and dynamic data', async () => {
+  const item = fx('elkjop.outlet.algolia.json').results[0].hits[0];
+  for (const [fast, render, source] of [[false, false, 'both'], [true, false, 'dyn'], [false, true, 'ld'], [true, true, 'invalid']]) {
+    const gtin = source === 'invalid' ? '1018806097077337' : item.GTIN;
+    const ld = JSON.stringify({ '@type': 'Product', sku: item.articleNumber, name: item.title, mpn: item.manufacturerArticleNumber,
+      gtin: source === 'dyn' ? '' : gtin, itemCondition: 'https://schema.org/UsedCondition' });
+    const data = { sku: item.articleNumber, classifications: { gtin: source === 'ld' ? '' : gtin, isOutletProduct: true },
+      price: { current: [15867, 12693.6] }, availability: { availableStoreStockCount: 1 }, sellability: { onlineStock: { inStock: false } } };
+    const tab = {
+      route: async () => {}, goto: async () => ({ status: () => 200 }), url: () => item.productUrl, title: async () => 'x', close: async () => {},
+      waitForSelector: async () => true, $$eval: async () => [ld],
+      evaluate: async (_, arg) => Array.isArray(arg) ? [{ result: { data } }] : render ? null :
+        { s: 200, u: item.productUrl, t: `<script type="application/ld+json">${ld}</script>` },
+    };
+    const params = P('elkjop', { kind: 'id', value: item.articleNumber, list: false, elkDirect: fast, need: 'detail' });
+    const execute = new Function(`return (${buildRetailCode(params)})`)();
+    const out = await execute({ context: () => ctxOf(tab) });
+    const p = normalizeDetail('elkjop', out.sites.elkjop.detail);
+    assert.equal(p.ean, source === 'invalid' ? '' : '8806097077336', source);
+    assert.deepEqual([p.id, p.mpn, p.url, p.price, p.inStock, p.stock], ['989412', 'TQ55S95FATXXC', item.productUrl, 15867, false, 'online no, 1 stores']);
+    for (const mode of ['tldr', 'normal', 'full']) {
+      const { text } = formatLookup('elkjop', out, mode);
+      assert.ok(text.includes(`EAN: ${p.ean || '?'}`));
+      assert.match(text, /Condition: Outlet/);
+    }
+  }
+});
+
+test('a rendered Elkjøp search keeps the outlet price off the new product even when its EAN matches', async () => {
+  const hits = fx('elkjop.outlet.algolia.json').results[0].hits.filter((h) => h.articleNumber !== '989500');
+  const tab = {
+    route: async () => {}, goto: async () => ({ status: () => 200 }), close: async () => {}, waitForFunction: async () => ({ jsonValue: async () => 'found' }),
+    $$eval: async () => hits.map((h) => ({ id: h.articleNumber, href: h.productUrl })),
+    evaluate: async (_, arg) => Array.isArray(arg) ? hits.map((h) => ({ result: { data: {
+      sku: h.articleNumber, content: { title: h.title }, price: { current: [h.price.amount] }, classifications: { gtin: h.GTIN },
+      ...(h.bItem ? { relationships: { parentArticle: { sku: '906372' } }, sellability: { isBuyableOnline: false, isBuyableInStore: true } } : {}),
+    } } })) : null,
+  };
+  const ctx = ctxOf(tab);
+  const list = await run(ctx, P('elkjop'));
+  assert.equal(list.sites.elkjop.status, 'ok', JSON.stringify(list));
+  const [used, nw] = searchResult('elkjop', list).items;
+  assert.deepEqual([used.used, used.ean, used.price, nw.ean, nw.price], [true, '8806097077336', 20993, '8806097077336', 27990]);
+  const [copy] = used.copies;
+  assert.deepEqual([copy.newId, copy.condition, copy.online, copy.inStore], ['906372', 'Outlet', false, true]);
+  const byEan = await run(ctx, P('elkjop', { list: false, kind: 'ean', value: nw.ean, g14: gtin14(nw.ean) }));
+  assert.equal(byEan.sites.elkjop.detail.id, '906372');
 });
 
 test('algoliaBody: the Outlet facet is its own inner array, so category filters stay ANDed with it', () => {
